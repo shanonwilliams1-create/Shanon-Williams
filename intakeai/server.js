@@ -412,6 +412,155 @@ async function deepgramTranscribe(recordingUrl) {
 app.use(express.json());
 app.use(express.urlencoded({ extended: false })); // Twilio webhooks send form-encoded POST
 
+// ── Client dashboard change alerts ────────────────────────────────────────────
+// Every settings/config change a client makes in the dashboard is emailed to
+// Brantvale so we can confirm the request actually went through: green when
+// the server accepted and saved it, red when it didn't (validation error,
+// server error, or the request never finished). Changes from one firm within
+// a minute are batched into a single email. Brantvale's own owner account
+// is excluded, as are AI tools, lead work, and read receipts.
+const CHANGE_ALERT_EMAIL    = process.env.CHANGE_ALERT_EMAIL || 'hello@brantvale.com';
+const CHANGE_ALERT_BATCH_MS = 60 * 1000;
+
+// Settings/configuration a client changes in the dashboard.
+const CHANGE_ALERT_ROUTES = [
+  /^\/api\/attorney\/(phone-settings|availability|bypass-code|dnd|ooo|vip-contacts|specializations|me|court-reminders|google-calendar\/disconnect|trusted-devices)(\/|$)/,
+  /^\/api\/firm\/(attorneys|rules)(\/|$)/,
+  /^\/api\/enterprise\/(offices|attorneys|distribution-rules|escalation-rules|followup-sequences|forms|intake-scripts|roles|webhooks|workflow-rules|hot-alerts\/config|settings|outreach\/templates|doc-templates)(\/|$)/,
+  /^\/api\/(widget-settings|custom-requests|billing|connectors|automations|marketing\/my-spend)(\/|$)/,
+  /^\/api\/card\/(upload-logo|logo)$/,
+];
+// Actions under those routes that don't change anything.
+const CHANGE_ALERT_SKIP = /\/(test|run|generate|preview|scan|search|analyze|read|read-all)$/;
+const CHANGE_ALERT_REDACT = /pass|secret|token|card|cvv|cvc|ssn|api.?key|auth|nonce|source_?id|refresh|signature/i;
+
+const _changeAlertBatches = new Map(); // client_token → { events, timer }
+
+function isChangeAlertRoute(method, path) {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return false;
+  if (CHANGE_ALERT_SKIP.test(path)) return false;
+  return CHANGE_ALERT_ROUTES.some(re => re.test(path));
+}
+
+// "PUT /api/firm/attorneys/abc123/settings" → "Updated firm › attorneys › settings"
+function describeChange(method, path) {
+  const verb = { POST: 'Added / submitted', PUT: 'Updated', PATCH: 'Updated', DELETE: 'Removed' }[method] || method;
+  const parts = path.replace(/^\/api\//, '').split('/')
+    .filter(p => p && !/^[A-Za-z0-9_-]{12,}$/.test(p) && !/^\d+$/.test(p)) // drop ids/tokens
+    .map(p => p.replace(/-/g, ' '));
+  return `${verb}: ${parts.join(' › ')}`;
+}
+
+function redactChangeBody(body) {
+  if (!body || typeof body !== 'object') return [];
+  return Object.entries(body).slice(0, 25).map(([k, v]) => {
+    if (CHANGE_ALERT_REDACT.test(k)) return [k, '•••• (hidden)'];
+    let s = typeof v === 'string' ? v : JSON.stringify(v);
+    if (s === undefined) s = String(v);
+    return [k, s.length > 300 ? `${s.slice(0, 300)}…` : s];
+  });
+}
+
+function queueChangeAlert(clientToken, event) {
+  let batch = _changeAlertBatches.get(clientToken);
+  if (!batch) {
+    batch = { events: [] };
+    batch.timer = setTimeout(() => flushChangeAlerts(clientToken).catch(e => console.error('[change-alert] flush error:', e.message)), CHANGE_ALERT_BATCH_MS);
+    _changeAlertBatches.set(clientToken, batch);
+  }
+  batch.events.push(event);
+}
+
+async function flushChangeAlerts(clientToken) {
+  const batch = _changeAlertBatches.get(clientToken);
+  _changeAlertBatches.delete(clientToken);
+  if (!batch?.events.length) return;
+  let firm = { firm_name: '', plan: '', subscription_status: '' };
+  if (dbPool) {
+    try {
+      const { rows } = await dbPool.query(
+        `SELECT firm_name, plan, subscription_status FROM intakeai_clients WHERE client_token=$1`, [clientToken]);
+      if (rows[0]) firm = rows[0];
+    } catch (e) { console.error('[change-alert] firm lookup:', e.message); }
+  }
+  const failed = batch.events.filter(e => !e.accepted);
+  const firmLabel = firm.firm_name || `Firm ${clientToken.slice(0, 6)}`;
+  const n = batch.events.length;
+  const subject = failed.length
+    ? `❌ ${firmLabel}: ${failed.length} of ${n} dashboard change${n === 1 ? '' : 's'} NOT saved — action needed`
+    : `✅ ${firmLabel}: ${n} dashboard change${n === 1 ? '' : 's'} saved`;
+
+  const fmtTime = d => d.toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' }) + ' CT';
+  const rowsHtml = batch.events.map(e => {
+    const badge = e.accepted
+      ? '<span style="display:inline-block;background:#dcfce7;color:#166534;border:1px solid #86efac;border-radius:999px;padding:3px 10px;font-weight:700;font-size:12px">✓ ACCEPTED &amp; SAVED</span>'
+      : '<span style="display:inline-block;background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;border-radius:999px;padding:3px 10px;font-weight:700;font-size:12px">✗ NOT SAVED</span>';
+    const details = e.fields.length
+      ? `<table style="margin-top:8px;border-collapse:collapse;font-size:12px">${e.fields.map(([k, v]) =>
+          `<tr><td style="padding:2px 10px 2px 0;color:#6b7280;vertical-align:top">${escapeHtml(k)}</td><td style="padding:2px 0;color:#111827;word-break:break-word">${escapeHtml(v)}</td></tr>`).join('')}</table>`
+      : (e.upload ? '<p style="margin:6px 0 0;font-size:12px;color:#6b7280">(file upload)</p>' : '');
+    return `<tr><td style="padding:14px 16px;border-top:1px solid #e5e7eb;border-left:5px solid ${e.accepted ? '#16a34a' : '#dc2626'};background:${e.accepted ? '#f0fdf4' : '#fef2f2'}">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <strong style="font-size:14px;color:#111827">${escapeHtml(e.label)}</strong>${badge}
+      </div>
+      <p style="margin:4px 0 0;font-size:12px;color:#4b5563">${escapeHtml(fmtTime(e.at))} · by ${escapeHtml(e.who)} · ${escapeHtml(`${e.method} ${e.path}`)} · HTTP ${e.status}</p>
+      ${e.accepted ? '' : `<p style="margin:8px 0 0;font-size:13px;color:#991b1b;font-weight:600">Problem: ${escapeHtml(e.problem || 'The server did not confirm the change.')}</p>`}
+      ${details}
+    </td></tr>`;
+  }).join('');
+
+  const html = `<div style="font-family:-apple-system,Segoe UI,sans-serif;max-width:680px;margin:0 auto">
+    <div style="padding:18px 20px;border-radius:14px 14px 0 0;background:${failed.length ? '#dc2626' : '#16a34a'};color:#fff">
+      <div style="font-size:18px;font-weight:800">${failed.length ? '❌ Work needed' : '✅ All changes saved'}</div>
+      <div style="font-size:13px;opacity:.9;margin-top:2px">${escapeHtml(firmLabel)}${firm.plan ? ` · ${escapeHtml(firm.plan)} plan` : ''}${firm.subscription_status ? ` · ${escapeHtml(firm.subscription_status)}` : ''}</div>
+    </div>
+    <table style="width:100%;border-collapse:collapse;border:1px solid #e5e7eb;border-top:0">${rowsHtml}</table>
+    <p style="font-size:11px;color:#9ca3af;margin-top:10px">Green = the system accepted and saved the change. Red = it did not, and the client's request still needs attention. Sensitive values are hidden.</p>
+  </div>`;
+  const text = [subject, `${firmLabel} (${firm.plan || '?'} / ${firm.subscription_status || '?'})`, '',
+    ...batch.events.map(e => `${e.accepted ? '[SAVED]' : '[NOT SAVED]'} ${e.label} — ${fmtTime(e.at)} — ${e.who} — HTTP ${e.status}${e.accepted ? '' : ` — ${e.problem || ''}`}`)].join('\n');
+
+  const sent = await sendHtmlEmail(CHANGE_ALERT_EMAIL, subject, html, text);
+  if (!sent) console.error(`[change-alert] could not email ${CHANGE_ALERT_EMAIL} about ${n} change(s) for ${firmLabel}:\n${text}`);
+}
+
+// Observes (never alters) client dashboard requests; registered before routes
+// so it sees the final status and response of every one.
+app.use((req, res, next) => {
+  if (!isChangeAlertRoute(req.method, req.path)) return next();
+  let responseBody;
+  const origJson = res.json.bind(res);
+  res.json = body => { responseBody = body; return origJson(body); };
+  const bodySnapshot = redactChangeBody(req.body);
+  const upload = /multipart\/form-data/i.test(req.headers['content-type'] || '');
+  let recorded = false;
+  const record = finished => {
+    if (recorded) return;
+    recorded = true;
+    const atty = req.attorney;
+    if (!atty?.client_token) return; // not signed in (401 etc.) — nothing to attribute
+    if (atty.phone && OWNER_PHONE && normalizePhone(atty.phone) === normalizePhone(OWNER_PHONE)) return; // Brantvale's own account
+    const status = res.statusCode;
+    const bodyError = responseBody && typeof responseBody === 'object'
+      ? (responseBody.error || (responseBody.ok === false ? (responseBody.message || 'Server reported ok: false') : null))
+      : null;
+    const accepted = finished && status < 400 && !bodyError;
+    queueChangeAlert(atty.client_token, {
+      at: new Date(), method: req.method, path: req.path, label: describeChange(req.method, req.path),
+      who: [atty.name, atty.email].filter(Boolean).join(' — ') || atty.attorney_token,
+      status: finished ? status : 'no response',
+      accepted,
+      problem: !finished ? 'The request never finished (connection dropped or timed out).'
+             : bodyError ? String(bodyError).slice(0, 400)
+             : status >= 400 ? `Server returned HTTP ${status}.` : null,
+      fields: bodySnapshot, upload,
+    });
+  };
+  res.on('finish', () => record(true));
+  res.on('close', () => record(res.writableFinished));
+  next();
+});
+
 // ── Intrusion detection middleware ────────────────────────────────────────────
 // Tracks 401 responses to API routes to detect unauthenticated scanning
 app.use((req, res, next) => {
@@ -6904,9 +7053,62 @@ app.put('/api/firm/attorneys/:token/win-rate', requireAttorneyAuth, async (req, 
 // max_concurrent_leads: integer or null (unlimited).
 app.put('/api/firm/attorneys/:token/settings', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const { max_daily_calls, languages, max_concurrent_leads } = req.body || {};
+  const { max_daily_calls, languages, max_concurrent_leads, live_transfer, transfer_phone, calendar_url } = req.body || {};
   const updates = [];
   const params  = [];
+
+  // ── Live transfer (receptionist tiers) ──
+  if (transfer_phone !== undefined) {
+    if (transfer_phone === null || String(transfer_phone).trim() === '') {
+      updates.push(`transfer_phone=NULL`);
+    } else {
+      const digits = String(transfer_phone).replace(/\D/g, '');
+      if (digits.length < 10 || digits.length > 15) return res.status(400).json({ error: `"${transfer_phone}" isn't a valid phone number — enter the full number including area code.` });
+      params.push(toE164(transfer_phone));
+      updates.push(`transfer_phone=$${params.length}`);
+    }
+  }
+  if (calendar_url !== undefined) {
+    const raw = String(calendar_url || '').trim();
+    if (!raw) {
+      updates.push(`calendar_url=NULL`);
+    } else {
+      const url = raw.replace(/^webcal:\/\//i, 'https://');
+      if (!/^https:\/\//i.test(url)) return res.status(400).json({ error: 'The calendar link must start with https:// (or webcal://).' });
+      // Make sure it's actually a readable calendar before accepting it —
+      // Rachel's live-transfer check depends on reading it.
+      try {
+        const r = await fetch(url, { headers: { 'User-Agent': 'IntakeAI-Calendar/1.0' }, signal: AbortSignal.timeout(8000) });
+        if (!r.ok) return res.status(400).json({ error: `That calendar link couldn't be opened (HTTP ${r.status}). Use the calendar's secret/private iCal address.` });
+        if (!/BEGIN:VCALENDAR/i.test(await r.text())) return res.status(400).json({ error: "That link opened, but it isn't a calendar feed. Use the calendar's iCal (.ics) address." });
+      } catch (e) {
+        return res.status(400).json({ error: `That calendar link couldn't be reached (${e.message}).` });
+      }
+      params.push(url);
+      updates.push(`calendar_url=$${params.length}`);
+    }
+  }
+  if (live_transfer !== undefined) {
+    if (typeof live_transfer !== 'boolean') return res.status(400).json({ error: 'live_transfer must be true or false' });
+    if (live_transfer) {
+      const limits = await getClientPlanLimits(req.attorney.client_token);
+      if (!limits.live_transfer) return res.status(403).json({ error: 'Live transfer is included with the Pro, Elite, and Enterprise plans.' });
+      // Must have somewhere to ring — the number being saved now, or one on file.
+      const savingNumber = typeof transfer_phone === 'string' && transfer_phone.trim() !== '';
+      if (!savingNumber) {
+        const clearingNumber = transfer_phone !== undefined; // null/'' in this same request
+        const { rows: cur } = await dbPool.query(
+          `SELECT phone, transfer_phone FROM intakeai_attorneys WHERE attorney_token=$1 AND client_token=$2`,
+          [req.params.token, req.attorney.client_token]);
+        const hasNumber = cur[0] && (cur[0].phone || (!clearingNumber && cur[0].transfer_phone));
+        if (cur[0] && !hasNumber) {
+          return res.status(400).json({ error: 'Add a transfer number first — this person has no phone number on file for Rachel to ring.' });
+        }
+      }
+    }
+    params.push(live_transfer);
+    updates.push(`live_transfer=$${params.length}`);
+  }
 
   if (max_daily_calls !== undefined) {
     if (max_daily_calls === null) {
@@ -6944,13 +7146,16 @@ app.put('/api/firm/attorneys/:token/settings', requireAttorneyAuth, async (req, 
   params.push(req.params.token, req.attorney.client_token);
   try {
     const { rows } = await dbPool.query(
-      `UPDATE intakeai_attorneys SET ${updates.join(',')} WHERE attorney_token=$${params.length - 1} AND client_token=$${params.length} RETURNING name, max_daily_calls, max_concurrent_leads, languages`,
+      `UPDATE intakeai_attorneys SET ${updates.join(',')} WHERE attorney_token=$${params.length - 1} AND client_token=$${params.length} RETURNING name, max_daily_calls, max_concurrent_leads, languages, live_transfer, transfer_phone, calendar_url`,
       params
     );
     if (!rows.length) return res.status(404).json({ error: 'Attorney not found' });
     res.json({
       ok: true,
       name: rows[0].name,
+      live_transfer: rows[0].live_transfer,
+      transfer_phone: rows[0].transfer_phone,
+      calendar_url: rows[0].calendar_url,
       max_daily_calls: rows[0].max_daily_calls,
       max_concurrent_leads: rows[0].max_concurrent_leads,
       languages: JSON.parse(rows[0].languages || '["en"]'),
@@ -12591,7 +12796,8 @@ app.get('/api/firm/attorneys', requireAttorneyAuth, async (req, res) => {
               bio, case_count, win_rate, languages,
               max_daily_calls, max_concurrent_leads, is_firm_admin, office_id, states_licensed,
               CASE WHEN daily_call_date::text=$2 THEN daily_call_count ELSE 0 END AS daily_call_count,
-              rotation_order, calendar_url
+              rotation_order, calendar_url, live_transfer, transfer_phone,
+              (google_refresh_token IS NOT NULL) AS google_connected
        FROM intakeai_attorneys WHERE client_token=$1 ORDER BY rotation_order ASC, id ASC`,
       [req.attorney.client_token, today]
     );
@@ -12601,6 +12807,7 @@ app.get('/api/firm/attorneys', requireAttorneyAuth, async (req, res) => {
       seat_count: rows.length,
       max_seats:  limits.max_attorneys,
       plan_managed: limits.managed,
+      live_transfer_enabled: !!limits.live_transfer,
     });
   } catch (e) {
     res.status(500).json({ error: e.message });

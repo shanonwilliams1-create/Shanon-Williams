@@ -374,6 +374,148 @@ function GatherRow({ item, caseId, onToggle, onDelete }) {
   );
 }
 
+// ── Live Transfer settings (Rachel tab) ─────────────────────────────────────────
+// Who Rachel may live-transfer callers to during business hours, the number to
+// ring, and the calendar she checks first. Each save is validated server-side
+// (and reported to Brantvale), so errors shown here are real rejections.
+function LiveTransferSettings() {
+  const [data, setData]     = useState(null);   // { attorneys, live_transfer_enabled } | { error }
+  const [drafts, setDrafts] = useState({});     // token → { live_transfer, transfer_phone, calendar_url }
+  const [saving, setSaving] = useState({});
+  const [msg, setMsg]       = useState({});     // token → { ok, text }
+
+  const draftFrom = a => ({ live_transfer: !!a.live_transfer, transfer_phone: a.transfer_phone || '', calendar_url: a.calendar_url || '' });
+
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch('/api/firm/attorneys', { credentials: 'include' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Could not load your staff.');
+      setData(d);
+      setDrafts(Object.fromEntries((d.attorneys || []).map(a => [a.attorney_token, draftFrom(a)])));
+    } catch (e) { setData({ error: e.message }); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const setDraft = (token, key, value) => {
+    setDrafts(prev => ({ ...prev, [token]: { ...prev[token], [key]: value } }));
+    setMsg(prev => ({ ...prev, [token]: null }));
+  };
+
+  const save = async (a) => {
+    const token = a.attorney_token;
+    const d = drafts[token];
+    const body = {};
+    if (d.transfer_phone.trim() !== (a.transfer_phone || '')) body.transfer_phone = d.transfer_phone.trim() || null;
+    if (d.calendar_url.trim() !== (a.calendar_url || ''))     body.calendar_url   = d.calendar_url.trim();
+    if (d.live_transfer !== !!a.live_transfer)               body.live_transfer  = d.live_transfer;
+    if (!Object.keys(body).length) { setMsg(prev => ({ ...prev, [token]: { ok: true, text: 'Nothing changed.' } })); return; }
+    setSaving(prev => ({ ...prev, [token]: true }));
+    try {
+      const r = await fetch(`/api/firm/attorneys/${token}/settings`, {
+        method: 'PUT', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const res = await r.json().catch(() => ({}));
+      if (!r.ok || res.error) throw new Error(res.error || `Couldn't save (HTTP ${r.status}).`);
+      const updated = { ...a, live_transfer: res.live_transfer, transfer_phone: res.transfer_phone, calendar_url: res.calendar_url };
+      setData(prev => ({ ...prev, attorneys: prev.attorneys.map(x => x.attorney_token === token ? updated : x) }));
+      setDrafts(prev => ({ ...prev, [token]: draftFrom(updated) }));
+      setMsg(prev => ({ ...prev, [token]: { ok: true, text: '✓ Saved' } }));
+    } catch (e) {
+      setMsg(prev => ({ ...prev, [token]: { ok: false, text: e.message } }));
+    } finally {
+      setSaving(prev => ({ ...prev, [token]: false }));
+    }
+  };
+
+  return (
+    <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
+      <div>
+        <p className="text-sm font-bold text-gray-900">📲 Live Transfer</p>
+        <p className="text-xs text-gray-500 mt-1">
+          During business hours, right after a caller agrees to texts, Rachel offers to transfer them to the people turned on below —
+          only if their calendar shows they&rsquo;re in the office. If nobody picks up within 4 rings, Rachel comes back and finishes the intake.
+        </p>
+      </div>
+
+      {!data ? (
+        <p className="text-sm text-gray-400">Loading…</p>
+      ) : data.error ? (
+        <p className="text-sm text-red-600">{data.error}</p>
+      ) : !data.live_transfer_enabled ? (
+        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          Live transfer is included with the Pro, Elite, and Enterprise plans.
+        </p>
+      ) : !(data.attorneys || []).length ? (
+        <p className="text-sm text-gray-400">No staff on your account yet.</p>
+      ) : (
+        <div className="space-y-3">
+          {data.attorneys.map(a => {
+            const d = drafts[a.attorney_token] || draftFrom(a);
+            const m = msg[a.attorney_token];
+            const noCalendar = !a.google_connected && !d.calendar_url.trim();
+            return (
+              <div key={a.attorney_token} className="border border-gray-200 rounded-xl p-4 space-y-3 bg-gray-50">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <p className="text-sm font-semibold text-gray-900">{a.name || 'Unnamed'}</p>
+                    <p className="text-xs text-gray-500 capitalize">{(a.role || 'associate').replace(/_/g, ' ')}{a.phone ? ` · ${a.phone}` : ''}</p>
+                  </div>
+                  <label className="flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer">
+                    <input type="checkbox" checked={d.live_transfer}
+                      onChange={e => setDraft(a.attorney_token, 'live_transfer', e.target.checked)}
+                      className="accent-violet-600 w-4 h-4" />
+                    Rachel can transfer callers to this person
+                  </label>
+                </div>
+
+                {d.live_transfer && (
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1">
+                        Transfer number <span className="font-normal text-gray-400">(blank = {a.phone || 'mobile on file'})</span>
+                      </label>
+                      <input type="tel" value={d.transfer_phone}
+                        onChange={e => setDraft(a.attorney_token, 'transfer_phone', e.target.value)}
+                        placeholder="Direct line or cell"
+                        className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-violet-400 bg-white" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1">
+                        Calendar link (iCal) {a.google_connected && <span className="font-normal text-green-700">· Google Calendar connected ✓</span>}
+                      </label>
+                      <input type="url" value={d.calendar_url}
+                        onChange={e => setDraft(a.attorney_token, 'calendar_url', e.target.value)}
+                        placeholder="https://…/basic.ics"
+                        className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-violet-400 bg-white" />
+                    </div>
+                  </div>
+                )}
+
+                {d.live_transfer && noCalendar && (
+                  <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5">
+                    No calendar connected — Rachel can&rsquo;t tell when this person is in court or out of the office, so she&rsquo;ll only check their status and out-of-office dates.
+                  </p>
+                )}
+
+                <div className="flex items-center gap-3">
+                  <button onClick={() => save(a)} disabled={!!saving[a.attorney_token]}
+                    className="px-4 py-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors">
+                    {saving[a.attorney_token] ? 'Saving…' : 'Save'}
+                  </button>
+                  {m && <span className={`text-xs font-medium ${m.ok ? 'text-green-600' : 'text-red-600'}`}>{m.text}</span>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function AttorneyDashboard() {
   const nav = useNavigate();
   const [attorney, setAttorney]         = useState(null);
@@ -5689,6 +5831,8 @@ export default function AttorneyDashboard() {
                 </div>
               </>
             )}
+
+            <LiveTransferSettings />
           </div>
         )}
 
