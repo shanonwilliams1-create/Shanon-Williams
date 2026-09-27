@@ -198,21 +198,51 @@
       .goog-te-banner-frame.skiptranslate { display: none !important; }
       body { top: 0 !important; }
 
-      /* Style the translate dropdown to match the site */
-      .goog-te-gadget { font-family: inherit !important; font-size: 0 !important; }
-      .goog-te-gadget .goog-te-combo {
-        font-size: 12px !important;
-        font-family: inherit !important;
-        padding: 5px 8px !important;
-        border: 1px solid #e5e7eb !important;
+      /* Newer Translate builds inject their top banner as this iframe. Only the
+         banner — the language menu is a different iframe and must stay. */
+      iframe.VIpgJd-ZVi9od-ORHb-OEVmcd { display: none !important; }
+
+      /* Language picker in the (dark) site header. The widget uses the SIMPLE
+         layout, which renders .goog-te-gadget-simple — a white link box by
+         default — not a <select>, so it's styled here to match the nav. */
+      #google_translate_element .goog-te-gadget { font-family: inherit !important; font-size: 0 !important; line-height: 1 !important; }
+      #google_translate_element .goog-te-gadget-simple {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 6px;
+        white-space: nowrap !important;
+        background: transparent !important;
+        border: 1px solid rgba(255, 255, 255, 0.14) !important;
         border-radius: 8px !important;
-        background: white !important;
-        color: #6b7280 !important;
-        cursor: pointer !important;
-        outline: none !important;
-        max-width: 130px;
+        padding: 6px 10px !important;
+        font-size: 12px !important;
+        line-height: 1 !important;
+        cursor: pointer;
+        transition: border-color .15s;
       }
-      .goog-te-gadget .goog-te-combo:hover { border-color: #8b5cf6 !important; color: #7c3aed !important; }
+      #google_translate_element .goog-te-gadget-simple:hover { border-color: #8b5cf6 !important; }
+      #google_translate_element .goog-te-gadget-icon {
+        width: 14px !important; height: 14px !important; margin: 0 !important;
+        background-size: 14px 14px !important; border-radius: 3px; opacity: .85;
+      }
+      #google_translate_element .goog-te-gadget-simple > span { display: inline-flex !important; align-items: center; }
+      #google_translate_element .goog-te-gadget-simple a,
+      #google_translate_element .goog-te-gadget-simple a span {
+        display: inline-flex !important;
+        align-items: center;
+        gap: 4px;
+        color: #9ca3af !important;
+        font-family: inherit !important;
+        font-size: 12px !important;
+        font-weight: 500;
+        text-decoration: none !important;
+        border: none !important;
+        white-space: nowrap !important;
+      }
+      #google_translate_element .goog-te-gadget-simple:hover a,
+      #google_translate_element .goog-te-gadget-simple:hover a span { color: #ffffff !important; }
+      /* Google's divider images between the label and the arrow */
+      #google_translate_element .goog-te-gadget-simple a img { display: none !important; }
     </style>
   </head>
   <body>
