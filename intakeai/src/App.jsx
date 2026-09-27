@@ -16,8 +16,6 @@ import AttorneyVerify from './pages/attorney/AttorneyVerify.jsx';
 import AttorneyDashboard from './pages/attorney/AttorneyDashboard.jsx';
 import SetPassword from './pages/attorney/SetPassword.jsx';
 import SchedulePage from './pages/SchedulePage.jsx';
-import QuoteCalculator from './pages/QuoteCalculator.jsx';
-import WidgetSignupPage from './pages/WidgetSignupPage.jsx';
 import IntakeFormPage from './pages/IntakeFormPage.jsx';
 import BusinessCardPage from './pages/BusinessCardPage.jsx';
 import StickerStorePage from './pages/StickerStorePage.jsx';
@@ -58,8 +56,6 @@ export default function App() {
         <Route path="/attorney/verify"       element={<AttorneyVerify />} />
         <Route path="/attorney/dashboard"    element={<AttorneyDashboard />} />
         <Route path="/attorney/set-password" element={<SetPassword />} />
-        <Route path="/quote"          element={<QuoteCalculator />} />
-        <Route path="/get-widget"     element={<WidgetSignupPage />} />
         <Route path="*"               element={<LandingPage />} />
         </Routes>
       </BrowserRouter>
