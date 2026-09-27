@@ -20387,10 +20387,9 @@ app.get('/alexa-skill-model.json', (req, res) => {
 // ── Public paid SEO / AI Visibility Checker ───────────────────────────────────
 // Same audit engine as the owner-only tool (runSeoAuditCore), reached from a
 // standalone public page (/seo-checker) instead of the attorney dashboard.
-// $2 charged via Square before the audit runs — real payment required is the
-// abuse guard (no rate limiter needed; Square's own fraud detection covers
-// stolen-card patterns), and it doubles as lead capture: every paid check
-// records the visitor's email and website for follow-up.
+// Free to use. Each check runs paid AI web searches, so a per-IP daily limit
+// is the abuse guard; every check still records the visitor's email and
+// website for follow-up.
 async function ensurePublicSeoCheckTable() {
   if (!dbPool) return;
   await dbPool.query(`
@@ -20415,35 +20414,25 @@ async function ensurePublicSeoCheckTable() {
   `);
 }
 
-const PUBLIC_SEO_CHECK_PRICE_CENTS = 1399; // $13.99
+const PUBLIC_SEO_CHECK_DAILY_LIMIT = 3; // free checks per IP per 24h
+const _publicSeoChecks = new Map();     // ip -> { count, windowStart }
 
-// POST /api/public/seo-check — charge $13.99, then run the audit
+// POST /api/public/seo-check — free; runs the audit
 app.post('/api/public/seo-check', async (req, res) => {
-  const { token, email, website: rawWebsite, city, practice_area } = req.body || {};
-  if (!token)   return res.status(400).json({ error: 'Payment token required' });
+  const { email, website: rawWebsite, city, practice_area } = req.body || {};
   if (!email || !email.includes('@')) return res.status(400).json({ error: 'A valid email is required' });
   if (!rawWebsite) return res.status(400).json({ error: 'Website URL is required' });
   if (!dbPool) return res.status(503).json({ error: 'Service temporarily unavailable' });
 
-  let paymentId = null;
-  if (SQUARE_TOKEN && SQUARE_LOC_ID) {
-    try {
-      const result = await squarePost('/payments', {
-        idempotency_key:     `seocheck-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-        amount_money:        { amount: PUBLIC_SEO_CHECK_PRICE_CENTS, currency: 'USD' },
-        source_id:           token,
-        location_id:         SQUARE_LOC_ID,
-        buyer_email_address: email,
-        note:                `Website SEO/AI Visibility Check — ${rawWebsite}`,
-        reference_id:        `seocheck-${Date.now()}`,
-      });
-      paymentId = result.payment?.id;
-    } catch (e) {
-      console.error('Public SEO check payment error:', e.message);
-      return res.status(402).json({ error: e.message || 'Payment failed' });
-    }
+  const ip  = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+  const now = Date.now();
+  const rec = _publicSeoChecks.get(ip);
+  if (!rec || now - rec.windowStart > 86400000) {
+    _publicSeoChecks.set(ip, { count: 1, windowStart: now });
+  } else if (rec.count >= PUBLIC_SEO_CHECK_DAILY_LIMIT) {
+    return res.status(429).json({ error: `You've used your ${PUBLIC_SEO_CHECK_DAILY_LIMIT} free checks for today. Please try again tomorrow.` });
   } else {
-    console.warn('Public SEO check: Square not configured — running without charging');
+    rec.count++;
   }
 
   try {
@@ -20456,12 +20445,12 @@ app.post('/api/public/seo-check', async (req, res) => {
     const { rows: saved } = await dbPool.query(
       `INSERT INTO intakeai_public_seo_checks (email, website, firm_name, city, practice_area, report, detected_platform, amount_cents, square_payment_id)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, created_at`,
-      [email, website, firmName, report.city || null, report.practice_area, JSON.stringify(report), report.detectedPlatform || 'custom', PUBLIC_SEO_CHECK_PRICE_CENTS, paymentId]
+      [email, website, firmName, report.city || null, report.practice_area, JSON.stringify(report), report.detectedPlatform || 'custom', 0, null]
     );
 
     if (NOTIFY_EMAIL && emailConfigured()) {
-      sendNotification(NOTIFY_EMAIL, `💰 New $13.99 SEO Check — ${email}`,
-        `New paid website check:\n\nEmail: ${email}\nWebsite: ${website}\nDetected platform: ${fixOrderPlatformLabel(report.detectedPlatform)}\nAI-recommendation likelihood: ${report.aiAssessment?.likelihood || 'n/a'}\nSquare payment: ${paymentId || 'n/a (Square not configured)'}\n\nFollow up — this is a real lead who just paid to find out their site needs work.`
+      sendNotification(NOTIFY_EMAIL, `🔎 New Free SEO Check — ${email}`,
+        `New website check:\n\nEmail: ${email}\nWebsite: ${website}\nDetected platform: ${fixOrderPlatformLabel(report.detectedPlatform)}\nAI-recommendation likelihood: ${report.aiAssessment?.likelihood || 'n/a'}\n\nFollow up — this is a real lead who just checked whether their site needs work.`
       ).catch(() => {});
     }
 
@@ -20472,8 +20461,7 @@ app.post('/api/public/seo-check', async (req, res) => {
 // POST /api/public/seo-check/:id/fix — generates the actual ready-to-paste
 // fix content (title tag, meta description, JSON-LD schema) from the
 // already-computed findings. No new web search needed — cheap, text-only
-// Claude call — so it's free to the visitor as part of what they already
-// paid, not a second charge. Requires the same email used at checkout so a
+// Claude call — so it's free to the visitor. Requires the same email used for the check so a
 // guessed id can't pull someone else's report.
 app.post('/api/public/seo-check/:id/fix', async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
@@ -21060,7 +21048,7 @@ initSquare();
 </html>`);
 });
 
-// ── Public paid SEO / AI Visibility Checker page — /seo-checker ─────────────
+// ── Public free SEO / AI Visibility Checker page — /seo-checker ─────────────
 app.get('/seo-checker', (req, res) => {
   const sqAppId  = SQUARE_APP_ID || '';
   const sqLocId  = SQUARE_LOC_ID || '';
@@ -21071,7 +21059,7 @@ app.get('/seo-checker', (req, res) => {
 <head>
 ${GA_TAG}
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Is Your Website Actually Working? — $13.99 AI Visibility Check</title>
+<title>Is Your Website Actually Working? — Free AI Visibility Check</title>
 ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` : ''}
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
@@ -21143,7 +21131,7 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
   <div class="hero">
     <div style="font-size:44px;margin-bottom:10px">🔎</div>
     <h1>Is Your Website Actually Working — Or Just Sitting There?</h1>
-    <p>$13.99. Real results in under a minute. We check your site, real Google visibility, and whether AI assistants like ChatGPT would even recommend you.</p>
+    <p>Free. Real results in under a minute. We check your site, real Google visibility, and whether AI assistants like ChatGPT would even recommend you.</p>
     <ul class="hero-list">
       <li>✅ A free, step-by-step guide to fix it yourself</li>
       <li>✅ A downloadable copy-paste file with the exact fixes</li>
@@ -21160,15 +21148,7 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
     <label>City <span style="color:#9ca3af;font-weight:400">(optional)</span></label>
     <input id="fCity" placeholder="e.g. Austin, TX" />
 
-    ${hasSquare ? `
-    <div class="price-row"><span>One-time check</span><span>$13.99</span></div>
-    <div id="card-container"></div>
-    <button class="pay-btn" id="pay-btn" onclick="payAndCheck()">Pay $13.99 & Check My Site</button>
-    ` : `
-    <div style="margin-top:20px;background:#fef9c3;border-radius:10px;padding:12px 14px;font-size:13px;color:#92400e">
-      Payment isn't configured yet — check back soon.
-    </div>
-    `}
+    <button class="pay-btn" id="pay-btn" onclick="runCheck()">Check My Site — Free</button>
     <div class="err" id="err-msg"></div>
   </div>
 
@@ -21278,20 +21258,18 @@ function renderResults(d) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-async function payAndCheck() {
+async function runCheck() {
   const d = getFormData();
   if (!d.website) { showErr('Enter your website.'); return; }
   if (!d.email || !d.email.includes('@')) { showErr('Enter a valid email.'); return; }
   const btn = document.getElementById('pay-btn');
-  btn.disabled = true; btn.textContent = 'Processing…';
+  btn.disabled = true; btn.textContent = 'Checking…';
   try {
-    const result = await cardMethod.tokenize();
-    if (result.status !== 'OK') throw new Error(result.errors?.[0]?.message || 'Card declined');
     document.getElementById('form-card').style.display = 'none';
     document.getElementById('loading-card').style.display = 'block';
     const r = await fetch('/api/public/seo-check', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: result.token, ...d }),
+      body: JSON.stringify(d),
     });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Something went wrong');
@@ -21301,7 +21279,7 @@ async function payAndCheck() {
     document.getElementById('form-card').style.display = 'block';
     showErr(e.message);
   }
-  btn.disabled = false; btn.textContent = 'Pay $13.99 & Check My Site';
+  btn.disabled = false; btn.textContent = 'Check My Site — Free';
 }
 
 async function getFix() {
@@ -21484,11 +21462,6 @@ async function submitFixOrder() {
 
 async function initSquare() {
   if (!${hasSquare ? 'true' : 'false'} || !window.Square) return;
-  try {
-    payments = window.Square.payments('${sqAppId}', '${sqLocId}');
-    cardMethod = await payments.card();
-    await cardMethod.attach('#card-container');
-  } catch (e) { console.error('Square init error:', e); }
   try {
     fixOrderPayments = window.Square.payments('${sqAppId}', '${sqLocId}');
     fixOrderCardMethod = await fixOrderPayments.card();

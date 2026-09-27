@@ -488,7 +488,7 @@ export default function AttorneyDashboard() {
   const [seoHistory, setSeoHistory]             = useState([]);
   const [seoHistoryOpen, setSeoHistoryOpen]     = useState(false);
 
-  // Leads captured through the public $2 SEO checker (brantvale.com/seo-checker)
+  // Leads captured through the public free SEO checker (brantvale.com/seo-checker)
   const [publicChecks, setPublicChecks]         = useState(null);
   const [publicChecksOpen, setPublicChecksOpen] = useState(false);
 
@@ -6496,7 +6496,7 @@ export default function AttorneyDashboard() {
               );
             })()}
 
-            {/* Leads from the public $2 SEO checker — brantvale.com/seo-checker */}
+            {/* Leads from the public free SEO checker — brantvale.com/seo-checker */}
             {effectiveIsOwner && (
               <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-3">
                 <div className="flex items-center justify-between">
@@ -6504,7 +6504,7 @@ export default function AttorneyDashboard() {
                     <p className="font-bold text-gray-900 text-sm flex items-center gap-2">
                       💰 Public $2 Checker Leads <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">Owner only</span>
                     </p>
-                    <p className="text-xs text-gray-500 mt-1">Everyone who paid $2 at brantvale.com/seo-checker — real leads, follow up.</p>
+                    <p className="text-xs text-gray-500 mt-1">Everyone who ran a free check at brantvale.com/seo-checker — real leads, follow up.</p>
                   </div>
                   <button onClick={() => { setPublicChecksOpen(o => !o); if (!publicChecks) fetchPublicChecks(); }}
                     className="text-xs text-violet-600 hover:underline">
