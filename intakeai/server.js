@@ -3019,6 +3019,8 @@ app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
     customScripts,            // firm-specific intake scripts per practice area
   };
   intakeSessions.set(id, session);
+  // Add-on usage metering — Alex on a law firm's site only (not fleet bots).
+  if (clientToken && !clientId) recordUsage(clientToken, 'alex', `chat-${id}`).catch(() => {});
 
   // Fleet bots get a personal "I'm here to help you" opening.
   // Law firm intake bots keep their professional intake opening.
@@ -8023,6 +8025,8 @@ app.post('/api/phone/inbound', async (req, res) => {
       [callSid, clientToken || null, from || null]
     ).catch(e => console.error('[call-log] insert error:', e.message));
   }
+  // Add-on usage metering — firm lines only (no token = demo line, not metered).
+  if (clientToken) recordUsage(clientToken, 'rachel', callSid).catch(() => {});
 
   // Register caller for post-call SMS (fire and forget)
   const callerState = req.body?.FromState || req.body?.CallerState || '';
@@ -14239,6 +14243,298 @@ app.post('/api/billing/update-payment', requireAttorneyAuth, async (req, res) =>
   }
 });
 
+// ── Add-On Usage Boxes ────────────────────────────────────────────────────────
+// Each plan includes a monthly allowance (Rachel: answered calls, Alex: website
+// chats). At 80% of the allowance the firm's billing contact gets an email +
+// text suggesting a $50 add-on box. Buying a box charges the card on file ONCE,
+// and only after the charge succeeds does the limit go up. A box only lasts
+// until the end of the billing month it was bought in — nothing renews.
+// Every purchase is written to intakeai_addon_purchases with a timestamp, and
+// the owner gets an email + text naming the firm and who bought it.
+// Usage is never blocked at 100% — a law firm's caller must never be dropped.
+const ADDON_PRODUCTS = {
+  rachel: {
+    key: 'rachel', label: 'Rachel', unit: 'calls',
+    box_units: 25, box_price_cents: 5000,
+    // Monthly calls included per plan. Plans not listed aren't metered.
+    included: { pro: 150 },
+  },
+  alex: {
+    key: 'alex', label: 'Alex', unit: 'chats',
+    box_units: 150, box_price_cents: 5000,
+    // Monthly chats included per plan ($100 Alex plan: 300).
+    included: { alex: 300 },
+  },
+};
+const USAGE_ALERT_PCT = 0.8;
+
+// Billing month anchored on the day the plan started (the subscription's
+// renewal day), falling back to the calendar month. Day 31 in a 30-day month
+// clamps to the last day, the same way card billing does.
+function billingPeriod(anchor, now = new Date()) {
+  const a = anchor ? new Date(anchor) : null;
+  const day = a && !isNaN(a) ? a.getUTCDate() : 1;
+  const at = (y, m) => {
+    const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(y, m, Math.min(day, last)));
+  };
+  let start = at(now.getUTCFullYear(), now.getUTCMonth());
+  if (start > now) start = at(now.getUTCFullYear(), now.getUTCMonth() - 1);
+  const end = at(start.getUTCFullYear(), start.getUTCMonth() + 1);
+  return { start, end };
+}
+
+async function getFirmUsage(clientToken) {
+  const { rows } = await dbPool.query(
+    `SELECT firm_name, plan, plan_activated_at, created_at, billing_attorney_token
+       FROM intakeai_clients WHERE client_token=$1`, [clientToken]
+  );
+  const client = rows[0];
+  if (!client) return null;
+  const period = billingPeriod(client.plan_activated_at || client.created_at);
+  const [{ rows: used }, { rows: boxes }] = await Promise.all([
+    dbPool.query(
+      `SELECT product, COUNT(*)::int AS n FROM intakeai_usage_events
+        WHERE client_token=$1 AND created_at >= $2 AND created_at < $3 GROUP BY product`,
+      [clientToken, period.start, period.end]
+    ),
+    dbPool.query(
+      `SELECT product, COALESCE(SUM(units),0)::int AS units, COUNT(*)::int AS n FROM intakeai_addon_purchases
+        WHERE client_token=$1 AND status='paid' AND period_end > NOW() AND period_start <= NOW() GROUP BY product`,
+      [clientToken]
+    ),
+  ]);
+  const products = {};
+  for (const p of Object.values(ADDON_PRODUCTS)) {
+    const included = p.included[client.plan] ?? null;
+    const extra    = boxes.find(b => b.product === p.key)?.units || 0;
+    const count    = used.find(u => u.product === p.key)?.n || 0;
+    const limit    = included != null ? included + extra : null;
+    products[p.key] = {
+      key: p.key, label: p.label, unit: p.unit,
+      on_plan: included != null || extra > 0,
+      used: count, included, extra_units: extra,
+      boxes_this_period: boxes.find(b => b.product === p.key)?.n || 0,
+      limit, pct: limit ? Math.round((count / limit) * 100) : null,
+      box_units: p.box_units, box_price: p.box_price_cents / 100,
+    };
+  }
+  return { client, period, products };
+}
+
+// Billing contact: the attorney the firm chose (set at onboarding / in the
+// Add-On Usage tab), else the managing partner, else the first active attorney.
+async function getBillingContact(clientToken, billingAttorneyToken) {
+  const { rows } = await dbPool.query(
+    `SELECT attorney_token, name, email, phone, role FROM intakeai_attorneys
+      WHERE client_token=$1 AND COALESCE(active, true)=true
+      ORDER BY (attorney_token = $2) DESC, (role = 'managing_partner') DESC, id ASC LIMIT 1`,
+    [clientToken, billingAttorneyToken || '']
+  );
+  return rows[0] || null;
+}
+
+// Record one unit of usage and fire the 80% alert the first time it's crossed
+// for the current limit. Fire-and-forget from the call / chat paths — it must
+// never slow down or break a live call or chat. `ref` (call SID / chat id) makes
+// Twilio webhook retries count once.
+async function recordUsage(clientToken, product, ref) {
+  if (!dbPool || !clientToken || !ADDON_PRODUCTS[product]) return;
+  try {
+    const ins = await dbPool.query(
+      `INSERT INTO intakeai_usage_events (client_token, product, ref) VALUES ($1,$2,$3)
+       ON CONFLICT (product, ref) DO NOTHING`,
+      [clientToken, product, ref || randomBytes(12).toString('hex')]
+    );
+    if (!ins.rowCount) return;
+    const u = await getFirmUsage(clientToken);
+    const p = u?.products[product];
+    if (!p?.limit || p.used < Math.ceil(p.limit * USAGE_ALERT_PCT)) return;
+    // One alert per limit level per billing month. Buying a box raises the
+    // limit, so crossing 80% of the new limit alerts again.
+    const claim = await dbPool.query(
+      `INSERT INTO intakeai_usage_alerts (client_token, product, period_start, limit_at_alert, used_at_alert)
+       VALUES ($1,$2,$3,$4,$5) ON CONFLICT (client_token, product, period_start, limit_at_alert) DO NOTHING
+       RETURNING id`,
+      [clientToken, product, u.period.start, p.limit, p.used]
+    );
+    if (!claim.rowCount) return;
+    const contact = await getBillingContact(clientToken, u.client.billing_attorney_token);
+    const firm = u.client.firm_name || 'your firm';
+    const ends = u.period.end.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+    const link = `${APP_URL}/attorney/dashboard?tab=addons`;
+    const msg  = `Brantvale: ${firm} has used ${p.used} of ${p.limit} ${p.label} ${p.unit} (${p.pct}%) this billing month, which ends ${ends}. ` +
+                 `This would be a good time to add a usage box: $${p.box_price} for ${p.box_units} more ${p.unit}. Add one in your dashboard: ${link}`;
+    console.log(`[usage] ${firm} ${product} at ${p.used}/${p.limit} — 80% alert to ${contact?.name || 'no contact'}`);
+    if (contact?.email) {
+      const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:560px;margin:24px auto;color:#1f2937">
+        <h2 style="margin:0 0 12px;font-size:20px">You've used ${p.pct}% of your ${escapeHtml(p.label)} ${p.unit}</h2>
+        <p style="font-size:15px;line-height:1.5">${escapeHtml(firm)} has used <b>${p.used} of ${p.limit}</b> ${escapeHtml(p.label)} ${p.unit} this billing month (ends ${ends}).</p>
+        <p style="font-size:15px;line-height:1.5">This would be a good time to add a usage box: <b>$${p.box_price} for ${p.box_units} more ${p.unit}</b>, good through the end of this billing month. It's a one-time charge to your card on file and won't repeat.</p>
+        ${emailButton(link, '#7c3aed', '📦 Add a Usage Box')}
+      </div>`;
+      sendHtmlEmail(contact.email, `${p.label} usage at ${p.pct}% — add a usage box?`, html, msg).catch(() => {});
+    }
+    if (contact?.phone) sendSMS(contact.phone, msg).catch(() => {});
+  } catch (e) { console.error('[usage] record error:', e.message); }
+}
+
+// Charge a one-time amount to the firm's card on file. Returns { ok, id, error }.
+async function chargeCardOnFile(client, cents, note, idempotencyKey) {
+  if (USE_SQUARE && client.square_customer_id) {
+    const { cards = [] } = await squareGet(`/cards?customer_id=${encodeURIComponent(client.square_customer_id)}`);
+    const card = cards.find(c => c.enabled !== false);
+    if (!card) return { ok: false, error: 'No card on file. Add a card in Billing first.' };
+    if (!SQUARE_LOC_ID) return { ok: false, error: 'Payments are not set up yet (missing Square location).' };
+    const { payment } = await squarePost('/payments', {
+      idempotency_key: idempotencyKey,
+      source_id: card.id, customer_id: client.square_customer_id, location_id: SQUARE_LOC_ID,
+      amount_money: { amount: cents, currency: 'USD' }, autocomplete: true, note: note.slice(0, 500),
+    });
+    return payment?.status === 'COMPLETED'
+      ? { ok: true, id: payment.id, provider: 'square' }
+      : { ok: false, error: `Payment ${payment?.status || 'failed'}`, id: payment?.id };
+  }
+  if (!USE_SQUARE && STRIPE_SECRET && client.stripe_customer_id) {
+    const cust = await stripeGet(`/customers/${client.stripe_customer_id}`);
+    const pm = cust.invoice_settings?.default_payment_method || cust.default_source;
+    if (!pm) return { ok: false, error: 'No card on file. Add a card in Billing first.' };
+    const r = await fetch('https://api.stripe.com/v1/payment_intents', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${STRIPE_SECRET}`, 'Content-Type': 'application/x-www-form-urlencoded', 'Idempotency-Key': idempotencyKey },
+      body: new URLSearchParams({ amount: String(cents), currency: 'usd', customer: client.stripe_customer_id,
+        payment_method: pm, confirm: 'true', off_session: 'true', description: note }).toString(),
+    });
+    const pi = await r.json();
+    return pi.status === 'succeeded'
+      ? { ok: true, id: pi.id, provider: 'stripe' }
+      : { ok: false, error: pi.error?.message || `Payment ${pi.status || 'failed'}`, id: pi.id };
+  }
+  return { ok: false, error: 'No card on file. Add a card in Billing first.' };
+}
+
+// GET /api/usage — this firm's usage, boxes, purchase history, billing contact
+app.get('/api/usage', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const ct = req.attorney.client_token;
+    const u = await getFirmUsage(ct);
+    if (!u) return res.status(404).json({ error: 'Firm not found' });
+    const [{ rows: purchases }, { rows: attorneys }, contact] = await Promise.all([
+      dbPool.query(
+        `SELECT id, product, units, amount_cents, attorney_name, status, error, payment_id,
+                period_start, period_end, created_at, paid_at
+           FROM intakeai_addon_purchases WHERE client_token=$1 ORDER BY created_at DESC LIMIT 100`, [ct]),
+      dbPool.query(
+        `SELECT attorney_token, name, role FROM intakeai_attorneys
+          WHERE client_token=$1 AND COALESCE(active,true)=true ORDER BY name`, [ct]),
+      getBillingContact(ct, u.client.billing_attorney_token),
+    ]);
+    res.json({
+      firm_name: u.client.firm_name, plan: u.client.plan,
+      period_start: u.period.start, period_end: u.period.end,
+      products: u.products, purchases, attorneys,
+      billing_contact: contact ? { attorney_token: contact.attorney_token, name: contact.name, chosen: !!u.client.billing_attorney_token } : null,
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PUT /api/usage/billing-contact — pick who gets the 80% usage alerts
+app.put('/api/usage/billing-contact', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const token = String(req.body?.attorney_token || '');
+  try {
+    if (token) {
+      const { rows } = await dbPool.query(
+        `SELECT 1 FROM intakeai_attorneys WHERE attorney_token=$1 AND client_token=$2`, [token, req.attorney.client_token]);
+      if (!rows.length) return res.status(400).json({ error: 'That attorney is not part of this firm.' });
+    }
+    await dbPool.query(`UPDATE intakeai_clients SET billing_attorney_token=$1 WHERE client_token=$2`,
+      [token || null, req.attorney.client_token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/usage/addon { product } — buy one box: charge $50 once, then raise
+// the limit through the end of this billing month.
+app.post('/api/usage/addon', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const product = ADDON_PRODUCTS[req.body?.product];
+  if (!product) return res.status(400).json({ error: 'Unknown add-on.' });
+  const ct = req.attorney.client_token;
+  let purchaseId = null;
+  try {
+    const u = await getFirmUsage(ct);
+    if (!u) return res.status(404).json({ error: 'Firm not found' });
+    const { rows: cr } = await dbPool.query(
+      `SELECT square_customer_id, stripe_customer_id FROM intakeai_clients WHERE client_token=$1`, [ct]);
+    // Double-tap guard: a pending purchase for this firm + product in the last
+    // 2 minutes means a charge is already in flight.
+    const { rows: pending } = await dbPool.query(
+      `SELECT id FROM intakeai_addon_purchases WHERE client_token=$1 AND product=$2 AND status='pending'
+         AND created_at > NOW() - INTERVAL '2 minutes'`, [ct, product.key]);
+    if (pending.length) return res.status(409).json({ error: 'A purchase is already being processed. Please wait a moment.' });
+
+    const { rows: ins } = await dbPool.query(
+      `INSERT INTO intakeai_addon_purchases
+         (client_token, firm_name, product, units, amount_cents, attorney_token, attorney_name, status, period_start, period_end)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8,$9) RETURNING id`,
+      [ct, u.client.firm_name || '', product.key, product.box_units, product.box_price_cents,
+       req.attorney.attorney_token, req.attorney.name || '', u.period.start, u.period.end]
+    );
+    purchaseId = ins[0].id;
+    const note = `Brantvale ${product.label} add-on box: ${product.box_units} ${product.unit} (${u.client.firm_name || ct})`;
+    const charge = await chargeCardOnFile(cr[0] || {}, product.box_price_cents, note, `addon-${purchaseId}`);
+
+    if (!charge.ok) {
+      await dbPool.query(`UPDATE intakeai_addon_purchases SET status='failed', error=$1, payment_id=$2 WHERE id=$3`,
+        [charge.error, charge.id || null, purchaseId]);
+      return res.status(402).json({ error: charge.error || 'Payment failed. Your limit was not changed.' });
+    }
+    await dbPool.query(
+      `UPDATE intakeai_addon_purchases SET status='paid', paid_at=NOW(), payment_id=$1, payment_provider=$2 WHERE id=$3`,
+      [charge.id, charge.provider, purchaseId]);
+
+    // Owner notice: which firm, who bought it, what, when.
+    const when = new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', dateStyle: 'medium', timeStyle: 'short' });
+    const firm = u.client.firm_name || ct;
+    const who  = req.attorney.name || req.attorney.email || 'unknown attorney';
+    const ownerMsg = `Brantvale add-on box purchased: ${firm}, bought by ${who}. ${product.label} +${product.box_units} ${product.unit}, $${product.box_price_cents / 100} charged (${charge.provider} ${charge.id}). ${when} CT. Ref #${purchaseId}`;
+    sendSMS(OWNER_PHONE, ownerMsg).catch(() => {});
+    sendHtmlEmail(NOTIFY_EMAIL, `Add-on box purchased: ${firm} (${product.label})`,
+      `<div style="font-family:sans-serif;font-size:15px;line-height:1.6">
+        <h2 style="margin:0 0 8px">📦 Add-on box purchased</h2>
+        <b>Firm:</b> ${escapeHtml(firm)}<br><b>Bought by:</b> ${escapeHtml(who)}<br>
+        <b>Box:</b> ${escapeHtml(product.label)} +${product.box_units} ${product.unit}<br>
+        <b>Charged:</b> $${product.box_price_cents / 100} (${escapeHtml(charge.provider)} ${escapeHtml(charge.id)})<br>
+        <b>Good through:</b> ${u.period.end.toLocaleDateString('en-US', { timeZone: 'UTC' })}<br>
+        <b>When:</b> ${escapeHtml(when)} CT · Ref #${purchaseId}</div>`,
+      ownerMsg).catch(() => {});
+    console.log(`[usage] add-on paid: ${firm} ${product.key} +${product.box_units} by ${who} (#${purchaseId})`);
+
+    res.json({ ok: true, purchase_id: purchaseId, usage: (await getFirmUsage(ct)).products });
+  } catch (e) {
+    console.error('[usage] add-on error:', e.message);
+    if (purchaseId) {
+      dbPool.query(`UPDATE intakeai_addon_purchases SET status='failed', error=$1 WHERE id=$2 AND status='pending'`,
+        [e.message, purchaseId]).catch(() => {});
+    }
+    res.status(500).json({ error: `Payment could not be completed: ${e.message}. Your limit was not changed.` });
+  }
+});
+
+// GET /api/admin/addon-purchases — owner billing record of every box, all firms
+app.get('/api/admin/addon-purchases', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT id, client_token, firm_name, product, units, amount_cents, attorney_name, status, error,
+              payment_provider, payment_id, period_start, period_end, created_at, paid_at
+         FROM intakeai_addon_purchases ORDER BY created_at DESC LIMIT 500`);
+    res.json({ purchases: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Law Research Bot ──────────────────────────────────────────────────────────
 // Private tool for attorneys — AI answers backed by real Texas case law.
 // $125/seat upsell. Steven Wittekiend is the first user (complimentary).
@@ -14888,6 +15184,53 @@ async function initDb() {
       )
     `);
     await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_call_log_client_token ON intakeai_call_log(client_token, received_at DESC)`);
+    // Add-on usage boxes (see ADDON_PRODUCTS): one row per metered Rachel call /
+    // Alex chat, one per 80% alert sent, one per box purchase (billing record).
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_usage_events (
+        id           SERIAL PRIMARY KEY,
+        client_token TEXT NOT NULL,
+        product      TEXT NOT NULL,
+        ref          TEXT NOT NULL,
+        created_at   TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE (product, ref)
+      )
+    `);
+    await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_usage_events_client ON intakeai_usage_events(client_token, product, created_at)`);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_usage_alerts (
+        id             SERIAL PRIMARY KEY,
+        client_token   TEXT NOT NULL,
+        product        TEXT NOT NULL,
+        period_start   TIMESTAMPTZ NOT NULL,
+        limit_at_alert INTEGER NOT NULL,
+        used_at_alert  INTEGER,
+        created_at     TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE (client_token, product, period_start, limit_at_alert)
+      )
+    `);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_addon_purchases (
+        id               SERIAL PRIMARY KEY,
+        client_token     TEXT NOT NULL,
+        firm_name        TEXT,
+        product          TEXT NOT NULL,
+        units            INTEGER NOT NULL,
+        amount_cents     INTEGER NOT NULL,
+        attorney_token   TEXT,
+        attorney_name    TEXT,
+        status           TEXT NOT NULL DEFAULT 'pending',
+        error            TEXT,
+        payment_provider TEXT,
+        payment_id       TEXT,
+        period_start     TIMESTAMPTZ NOT NULL,
+        period_end       TIMESTAMPTZ NOT NULL,
+        created_at       TIMESTAMPTZ DEFAULT NOW(),
+        paid_at          TIMESTAMPTZ
+      )
+    `);
+    await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_addon_purchases_client ON intakeai_addon_purchases(client_token, created_at DESC)`);
+    await dbPool.query(`ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS billing_attorney_token TEXT`);
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_lead_alerts (
         id              SERIAL PRIMARY KEY,

@@ -674,6 +674,12 @@ export default function AttorneyDashboard() {
   const [attMktReportLoading, setAttMktReportLoading] = useState(false);
 
   const [billingFetched, setBillingFetched]   = useState(false);
+  // Add-On Usage tab
+  const [usage, setUsage]                     = useState(null);
+  const [usageFetched, setUsageFetched]       = useState(false);
+  const [usageBuying, setUsageBuying]         = useState('');
+  const [usageMsg, setUsageMsg]               = useState(null); // { ok, text }
+  const [ownerAddons, setOwnerAddons]         = useState(null);
   const [cancelling, setCancelling]           = useState(false);
   const [cancelConfirm, setCancelConfirm]     = useState(false);
   const [plans, setPlans]                     = useState([]);
@@ -1845,6 +1851,44 @@ export default function AttorneyDashboard() {
       console.error('fetchBillingStatus:', e.message);
       setBillingFetched(true);
     }
+  };
+
+  const fetchUsage = async () => {
+    try {
+      const res = await fetch('/api/usage', { credentials: 'include' });
+      if (res.ok) setUsage(await res.json());
+      if (effectiveIsOwner) {
+        const o = await fetch('/api/admin/addon-purchases', { credentials: 'include' });
+        if (o.ok) setOwnerAddons((await o.json()).purchases || []);
+      }
+    } catch (e) { console.error('fetchUsage:', e.message); }
+    finally { setUsageFetched(true); }
+  };
+
+  const buyAddonBox = async (p) => {
+    if (!window.confirm(`Add a ${p.label} usage box?\n\n$${p.box_price} for ${p.box_units} more ${p.unit}, charged once to your card on file. Good through the end of this billing month. It will not repeat.`)) return;
+    setUsageBuying(p.key); setUsageMsg(null);
+    try {
+      const res = await fetch('/api/usage/addon', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ product: p.key }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) setUsageMsg({ ok: true, text: `Done — $${p.box_price} charged and ${p.box_units} ${p.unit} added to ${p.label} for this billing month.` });
+      else setUsageMsg({ ok: false, text: d.error || 'Payment failed. Your limit was not changed.' });
+      fetchUsage();
+    } catch { setUsageMsg({ ok: false, text: 'Could not reach the server. Your card was not charged.' }); }
+    finally { setUsageBuying(''); }
+  };
+
+  const saveBillingContact = async (attorneyToken) => {
+    await fetch('/api/usage/billing-contact', {
+      method: 'PUT', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ attorney_token: attorneyToken }),
+    }).catch(() => {});
+    fetchUsage();
   };
 
   // Which firm the owner panel is currently looking at — '' means "my own".
@@ -5112,6 +5156,7 @@ export default function AttorneyDashboard() {
     if (tab === 'hearaboutus' && !hearAboutFetched) fetchHearAboutData();
     if (tab === 'recordings' && !recordingsFetched) fetchRecordings();
     if (tab === 'billing'    && !billingFetched)    fetchBillingStatus();
+    if (tab === 'addons'     && !usageFetched)      fetchUsage();
     if (tab === 'connectors' && effectiveIsOwner && !adSpendReport) fetchAdSpendReport();
     if (tab === 'connectors' && effectiveIsOwner && !adSpendFirms.length) fetchAdSpendFirms();
     if (tab === 'connectors' && !effectiveIsOwner) fetchAttMktEnabled();
@@ -5493,7 +5538,8 @@ export default function AttorneyDashboard() {
                 ...(effectiveIsOwner ? [{ id: 'fleet', label: '🤖 Bot Fleet' }] : []),
                 ...(effectiveIsOwner ? [{ id: 'firmsettings', label: '⚙️ Firm Settings' }] : []),
                 { id: 'billing',    label: 'Billing' },
-                { id: 'custom',     label: '💬 Custom' },
+                { id: 'addons',     label: '📦 Add-On Usage' },
+                { id: 'custom',    label: '💬 Custom' },
                 { id: 'probono',    label: '⚖️ Pro Bono' },
                 ...(attorney?.plan === 'enterprise' || attorney?.plan === 'custom' || effectiveIsOwner ? [{ id: 'enterprise', label: '🏢 Enterprise' }] : []),
               ].map(t => (
@@ -8034,6 +8080,145 @@ export default function AttorneyDashboard() {
             )}
           </div>
         )}
+
+        {tab === 'addons' && (() => {
+          const fmtDate = d => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '—';
+          const fmtWhen = d => d ? new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
+          const statusPill = s => (
+            <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${
+              s === 'paid' ? 'bg-green-100 text-green-700' : s === 'failed' ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-600'}`}>{s}</span>
+          );
+          if (!usageFetched) return <div className="text-center py-16 text-gray-400 text-sm">Loading usage…</div>;
+          if (!usage) return <div className="text-center py-16 text-gray-400 text-sm">Usage info is unavailable right now.</div>;
+          return (
+            <div className="space-y-5">
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                <p className="font-semibold text-gray-900 text-sm">📦 Add-On Usage</p>
+                <p className="text-xs text-gray-500 mt-1">
+                  Billing month: {fmtDate(usage.period_start)} – {fmtDate(usage.period_end)}. A usage box is a one-time $50 charge to your card on file,
+                  added only after the payment goes through, and good until the end of this billing month. Boxes never renew.
+                </p>
+              </div>
+
+              {usageMsg && (
+                <div className={`p-3 rounded-xl text-sm border ${usageMsg.ok ? 'bg-green-50 border-green-200 text-green-800' : 'bg-red-50 border-red-200 text-red-700'}`}>
+                  {usageMsg.text}
+                </div>
+              )}
+
+              <div className="grid md:grid-cols-2 gap-4">
+                {['rachel', 'alex'].map(k => {
+                  const p = usage.products?.[k];
+                  if (!p) return null;
+                  const pct = p.pct ?? 0;
+                  const barColor = pct >= 100 ? '#dc2626' : pct >= 80 ? '#d97706' : '#16a34a';
+                  return (
+                    <div key={k} className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                      <div className="flex items-center justify-between">
+                        <p className="font-bold text-gray-900">{k === 'rachel' ? '📞' : '💬'} {p.label} — {p.unit}</p>
+                        {p.boxes_this_period > 0 && (
+                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 font-semibold">
+                            {p.boxes_this_period} box{p.boxes_this_period > 1 ? 'es' : ''} this month
+                          </span>
+                        )}
+                      </div>
+                      {p.limit ? (
+                        <>
+                          <p className="text-2xl font-extrabold text-gray-900 mt-3">{p.used} <span className="text-sm font-medium text-gray-400">/ {p.limit} {p.unit}</span></p>
+                          <div className="h-2.5 bg-gray-100 rounded-full mt-2 overflow-hidden">
+                            <div className="h-full rounded-full" style={{ width: `${Math.min(pct, 100)}%`, background: barColor }} />
+                          </div>
+                          <p className="text-xs text-gray-500 mt-1.5">
+                            {pct}% used · {p.included} included with your plan{p.extra_units ? ` + ${p.extra_units} from add-on boxes` : ''}
+                          </p>
+                          {pct >= 80 && (
+                            <p className="text-xs font-semibold mt-2" style={{ color: barColor }}>
+                              {pct >= 100 ? 'You are over your monthly allowance.' : 'You are at 80% or more — this is a good time to add a box.'}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <p className="text-sm text-gray-500 mt-3">
+                          {p.used > 0 ? `${p.used} ${p.unit} this billing month. ` : ''}{p.label} isn't part of your current plan.
+                        </p>
+                      )}
+                      <button onClick={() => buyAddonBox(p)} disabled={!!usageBuying || !p.on_plan}
+                        className="mt-4 w-full py-2.5 rounded-xl text-white text-sm font-semibold transition-colors disabled:opacity-40"
+                        style={{ background: k === 'rachel' ? '#16a34a' : '#2563eb' }}>
+                        {usageBuying === k ? 'Processing payment…' : `Add ${p.label} box — $${p.box_price} for ${p.box_units} ${p.unit}`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                <p className="font-semibold text-gray-900 text-sm">Billing contact</p>
+                <p className="text-xs text-gray-500 mt-1">Gets the email and text when usage reaches 80%.
+                  {usage.billing_contact && !usage.billing_contact.chosen && ` Not chosen yet — alerts currently go to ${usage.billing_contact.name}.`}</p>
+                <select value={usage.billing_contact?.chosen ? usage.billing_contact.attorney_token : ''}
+                  onChange={e => saveBillingContact(e.target.value)}
+                  className="mt-2 border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-violet-300">
+                  <option value="">Not chosen (managing partner)</option>
+                  {(usage.attorneys || []).map(a => <option key={a.attorney_token} value={a.attorney_token}>{a.name}</option>)}
+                </select>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                <p className="font-semibold text-gray-900 text-sm mb-3">Add-on box history</p>
+                {!usage.purchases?.length ? (
+                  <p className="text-xs text-gray-400">No add-on boxes yet.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead><tr className="text-left text-gray-500 border-b">
+                        <th className="py-2 pr-3">Date &amp; time</th><th className="pr-3">Box</th><th className="pr-3">Bought by</th>
+                        <th className="pr-3">Amount</th><th className="pr-3">Good through</th><th>Status</th></tr></thead>
+                      <tbody>{usage.purchases.map(b => (
+                        <tr key={b.id} className="border-b last:border-0 text-gray-700">
+                          <td className="py-2 pr-3 whitespace-nowrap">{fmtWhen(b.created_at)}</td>
+                          <td className="pr-3 capitalize">{b.product} +{b.units}</td>
+                          <td className="pr-3">{b.attorney_name || '—'}</td>
+                          <td className="pr-3">${(b.amount_cents / 100).toFixed(2)}</td>
+                          <td className="pr-3 whitespace-nowrap">{fmtDate(b.period_end)}</td>
+                          <td>{statusPill(b.status)}{b.status === 'failed' && b.error ? <span className="text-red-500 ml-1">{b.error}</span> : null}</td>
+                        </tr>))}</tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {effectiveIsOwner && ownerAddons && (
+                <div className="bg-white rounded-2xl border border-violet-200 shadow-sm p-5">
+                  <p className="font-semibold text-violet-800 text-sm">All firms — add-on billing record (owner only)</p>
+                  <p className="text-xs text-gray-500 mb-3">
+                    Paid this month: ${(ownerAddons.filter(b => b.status === 'paid' && new Date(b.paid_at).getMonth() === new Date().getMonth() && new Date(b.paid_at).getFullYear() === new Date().getFullYear())
+                      .reduce((s, b) => s + b.amount_cents, 0) / 100).toFixed(2)}
+                  </p>
+                  {!ownerAddons.length ? <p className="text-xs text-gray-400">No add-on boxes purchased yet.</p> : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead><tr className="text-left text-gray-500 border-b">
+                          <th className="py-2 pr-3">Date &amp; time</th><th className="pr-3">Firm</th><th className="pr-3">Bought by</th><th className="pr-3">Box</th>
+                          <th className="pr-3">Amount</th><th className="pr-3">Payment ID</th><th>Status</th></tr></thead>
+                        <tbody>{ownerAddons.map(b => (
+                          <tr key={b.id} className="border-b last:border-0 text-gray-700">
+                            <td className="py-2 pr-3 whitespace-nowrap">{fmtWhen(b.created_at)}</td>
+                            <td className="pr-3">{b.firm_name || b.client_token}</td>
+                            <td className="pr-3">{b.attorney_name || '—'}</td>
+                            <td className="pr-3 capitalize">{b.product} +{b.units}</td>
+                            <td className="pr-3">${(b.amount_cents / 100).toFixed(2)}</td>
+                            <td className="pr-3 font-mono text-[10px]">{b.payment_id || '—'}</td>
+                            <td>{statusPill(b.status)}</td>
+                          </tr>))}</tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {tab === 'billing' && (
           <div className="space-y-5">
