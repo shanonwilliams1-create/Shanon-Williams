@@ -20384,12 +20384,12 @@ app.get('/alexa-skill-model.json', (req, res) => {
   });
 });
 
-// ── Public paid SEO / AI Visibility Checker ───────────────────────────────────
+// ── Public free SEO / AI Visibility Checker ───────────────────────────────────
 // Same audit engine as the owner-only tool (runSeoAuditCore), reached from a
 // standalone public page (/seo-checker) instead of the attorney dashboard.
-// Free to use. Each check runs paid AI web searches, so a per-IP daily limit
-// is the abuse guard; every check still records the visitor's email and
-// website for follow-up.
+// Free to use. Each check runs paid AI web searches, so it's limited to one
+// check per email address per day (plus a per-IP backstop); every check still
+// records the visitor's email and website for follow-up.
 async function ensurePublicSeoCheckTable() {
   if (!dbPool) return;
   await dbPool.query(`
@@ -20414,27 +20414,40 @@ async function ensurePublicSeoCheckTable() {
   `);
 }
 
-const PUBLIC_SEO_CHECK_DAILY_LIMIT = 3; // free checks per IP per 24h
-const _publicSeoChecks = new Map();     // ip -> { count, windowStart }
+const PUBLIC_SEO_CHECK_IP_DAILY_LIMIT = 3; // backstop against rotating emails
+const _publicSeoChecksByIp = new Map();     // ip -> { count, windowStart }
+const _publicSeoChecksInFlight = new Set(); // emails with a check running now
 
-// POST /api/public/seo-check — free; runs the audit
+// POST /api/public/seo-check — free, one check per email address per 24h
 app.post('/api/public/seo-check', async (req, res) => {
-  const { email, website: rawWebsite, city, practice_area } = req.body || {};
+  const { website: rawWebsite, city, practice_area } = req.body || {};
+  const email = String(req.body?.email || '').trim().toLowerCase();
   if (!email || !email.includes('@')) return res.status(400).json({ error: 'A valid email is required' });
   if (!rawWebsite) return res.status(400).json({ error: 'Website URL is required' });
   if (!dbPool) return res.status(503).json({ error: 'Service temporarily unavailable' });
 
+  // One per email per day — counted from saved checks so it survives restarts.
+  const { rows: recent } = await dbPool.query(
+    `SELECT created_at FROM intakeai_public_seo_checks
+      WHERE LOWER(email)=$1 AND created_at > NOW() - INTERVAL '24 hours'
+      ORDER BY created_at DESC LIMIT 1`, [email]
+  ).catch(() => ({ rows: [] }));
+  if (recent.length || _publicSeoChecksInFlight.has(email)) {
+    return res.status(429).json({ error: 'This email has already used its free check today. Please try again tomorrow.' });
+  }
+
   const ip  = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
   const now = Date.now();
-  const rec = _publicSeoChecks.get(ip);
+  const rec = _publicSeoChecksByIp.get(ip);
   if (!rec || now - rec.windowStart > 86400000) {
-    _publicSeoChecks.set(ip, { count: 1, windowStart: now });
-  } else if (rec.count >= PUBLIC_SEO_CHECK_DAILY_LIMIT) {
-    return res.status(429).json({ error: `You've used your ${PUBLIC_SEO_CHECK_DAILY_LIMIT} free checks for today. Please try again tomorrow.` });
+    _publicSeoChecksByIp.set(ip, { count: 1, windowStart: now });
+  } else if (rec.count >= PUBLIC_SEO_CHECK_IP_DAILY_LIMIT) {
+    return res.status(429).json({ error: 'Too many free checks from this connection today. Please try again tomorrow.' });
   } else {
     rec.count++;
   }
 
+  _publicSeoChecksInFlight.add(email);
   try {
     const website = rawWebsite.match(/^https?:\/\//i) ? rawWebsite : `https://${rawWebsite}`;
     let firmName;
@@ -20455,7 +20468,11 @@ app.post('/api/public/seo-check', async (req, res) => {
     }
 
     res.json({ id: saved[0].id, created_at: saved[0].created_at, ...report });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  } finally {
+    _publicSeoChecksInFlight.delete(email);
+  }
 });
 
 // POST /api/public/seo-check/:id/fix — generates the actual ready-to-paste
@@ -21149,6 +21166,7 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
     <input id="fCity" placeholder="e.g. Austin, TX" />
 
     <button class="pay-btn" id="pay-btn" onclick="runCheck()">Check My Site — Free</button>
+    <p style="margin-top:10px;text-align:center;font-size:12px;color:#9ca3af">One free check per email address per day.</p>
     <div class="err" id="err-msg"></div>
   </div>
 
