@@ -91,7 +91,7 @@ function Bubble({ role, text }) {
 }
 
 /* ── Chat panel ─────────────────────────────────────────────────────────────── */
-function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLangChange, avatarUrl = '', ownerName = '' }) {
+function ChatPanel({ onClose, inline = false, managed = false, fill = false, lang = 'en', onLangChange, avatarUrl = '', ownerName = '' }) {
   const [messages,  setMessages]  = useState([]);
   const [input,     setInput]     = useState('');
   const [sessionId, setSessionId] = useState(null);
@@ -169,6 +169,9 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
       boxShadow:'0 8px 40px rgba(0,0,0,.14)',
       border:`1px solid ${C.border}`,
       ...(managed || inline ? { width:'100%' } : {}),
+      // fill: size exactly to the wrapper (mobile, where the wrapper tracks the
+      // space left above the on-screen keyboard)
+      ...(fill ? { height:'100%', maxHeight:'none' } : {}),
     }}>
 
       {/* Header — color locked to brand */}
@@ -229,7 +232,7 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
       <div style={{
         flex:1, overflowY:'auto', padding:'16px 14px',
         display:'flex', flexDirection:'column', gap:10,
-        background:C.msgBg, minHeight:160,
+        background:C.msgBg, minHeight: fill ? 0 : 160,
       }}>
         {messages.map(m => <Bubble key={m.id} role={m.role} text={m.text} />)}
         {typing && <TypingDots />}
@@ -284,6 +287,15 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
 /* ── Constants ──────────────────────────────────────────────────────────────── */
 const FOLLOW_MS = 8000;
 const BTN_R     = 56;
+const MOBILE_QUERY = '(max-width: 640px)';
+
+// Visible area of the screen — on phones this shrinks when the keyboard opens.
+function readViewport() {
+  const vv = window.visualViewport;
+  return vv
+    ? { top: vv.offsetTop, height: vv.height }
+    : { top: 0, height: window.innerHeight };
+}
 
 /* ── Main export ────────────────────────────────────────────────────────────── */
 export default function IntakeChatWidget({ inline = false, avatarUrl = '', ownerName = '' }) {
@@ -306,6 +318,28 @@ export default function IntakeChatWidget({ inline = false, avatarUrl = '', owner
   if (inline) return <ChatPanel inline lang={lang} onLangChange={setLang} key={lang} avatarUrl={avatarUrl} ownerName={ownerName} />;
 
   useEffect(() => { openRef.current = open; }, [open]);
+
+  // Phones: launcher sits mid-screen on the right and the chat opens centered,
+  // sized to the visible viewport so the on-screen keyboard never covers the
+  // type box.
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
+  const [viewport, setViewport] = useState(readViewport);
+  useEffect(() => {
+    const mq = window.matchMedia(MOBILE_QUERY);
+    const onMq = () => setIsMobile(mq.matches);
+    const onVp = () => setViewport(readViewport());
+    mq.addEventListener('change', onMq);
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', onVp);
+    vv?.addEventListener('scroll', onVp);
+    window.addEventListener('resize', onVp);
+    return () => {
+      mq.removeEventListener('change', onMq);
+      vv?.removeEventListener('resize', onVp);
+      vv?.removeEventListener('scroll', onVp);
+      window.removeEventListener('resize', onVp);
+    };
+  }, []);
 
   // Allow external callers (e.g. demo buttons) to open the widget via event
   useEffect(() => {
@@ -344,7 +378,8 @@ export default function IntakeChatWidget({ inline = false, avatarUrl = '', owner
     rafRef.current = requestAnimationFrame(animate);
 
     intakeAPI.visitorCheck().then(({ data }) => {
-      if (data.isNew) {
+      // Mouse-follow intro is desktop-only — there's no cursor on a phone.
+      if (data.isNew && !window.matchMedia(MOBILE_QUERY).matches) {
         setBtnPos({ x:initX, y:initY });
         followingRef.current = true;
         setFollowing(true);
@@ -368,16 +403,31 @@ export default function IntakeChatWidget({ inline = false, avatarUrl = '', owner
   const handleClose = () => setOpen(false);
 
   const isFollowing = following && !!btnPos && !open;
-  const buttonStyle = isFollowing
-    ? { position:'fixed', left:btnPos.x, top:btnPos.y, zIndex:9999 }
-    : { position:'fixed', bottom:'calc(24px + env(safe-area-inset-bottom, 0px))', right:24, zIndex:9999, animation: !open ? 'la-hover 9s ease-in-out infinite' : 'none' };
+  const buttonStyle = isMobile
+    ? { position:'fixed', top:`calc(50% - ${BTN_R / 2}px)`, right:16, zIndex:9999 }
+    : isFollowing
+      ? { position:'fixed', left:btnPos.x, top:btnPos.y, zIndex:9999 }
+      : { position:'fixed', bottom:'calc(24px + env(safe-area-inset-bottom, 0px))', right:24, zIndex:9999, animation: !open ? 'la-hover 9s ease-in-out infinite' : 'none' };
 
-  const bubbleStyle = isFollowing && btnPos
-    ? { position:'fixed', left:Math.max(8, btnPos.x - 80), top:Math.max(8, btnPos.y - 108), zIndex:9999, animation:'la-open .25s ease-out forwards' }
-    : { position:'fixed', bottom:'calc(98px + env(safe-area-inset-bottom, 0px))', right:20, zIndex:9999, animation:'la-open .25s ease-out forwards' };
+  const bubbleStyle = isMobile
+    ? { position:'fixed', bottom:`calc(50% + ${BTN_R / 2 + 14}px)`, right:12, zIndex:9999, animation:'la-open .25s ease-out forwards' }
+    : isFollowing && btnPos
+      ? { position:'fixed', left:Math.max(8, btnPos.x - 80), top:Math.max(8, btnPos.y - 108), zIndex:9999, animation:'la-open .25s ease-out forwards' }
+      : { position:'fixed', bottom:'calc(98px + env(safe-area-inset-bottom, 0px))', right:20, zIndex:9999, animation:'la-open .25s ease-out forwards' };
+
+  // Mobile: centered in whatever part of the screen is visible (above the
+  // keyboard when it's open), never taller than that space.
+  const mobilePanelStyle = (() => {
+    const gap = 12;
+    const height = Math.max(260, Math.min(600, Math.round(viewport.height * 0.8), viewport.height - gap * 2));
+    const top = viewport.top + Math.max(gap, (viewport.height - height) / 2);
+    return { position:'fixed', left:gap, right:gap, top, height, zIndex:9998, animation:'la-open .22s ease-out forwards' };
+  })();
 
   const panelStyle = (() => {
-    if (!open || !openedAt) return null;
+    if (!open) return null;
+    // Desktop without a remembered button position: open above the corner button.
+    if (!openedAt) return { position:'fixed', bottom:'calc(98px + env(safe-area-inset-bottom, 0px))', right:20, width:Math.min(370, window.innerWidth - 28), zIndex:9998, animation:'la-open .22s ease-out forwards' };
     const W = window.innerWidth;
     const PW = Math.min(370, W - 28);
     const left = Math.max(8, Math.min(openedAt.x + BTN_R / 2 - PW / 2, W - PW - 8));
@@ -390,10 +440,17 @@ export default function IntakeChatWidget({ inline = false, avatarUrl = '', owner
     <div id="legal-assist-max">
       <style>{GLOBAL_CSS}</style>
 
-      {open && (
-        panelStyle
-          ? <div style={panelStyle}><ChatPanel key={lang} lang={lang} onLangChange={setLang} onClose={handleClose} managed avatarUrl={avatarUrl} ownerName={ownerName} /></div>
-          : <ChatPanel key={lang} lang={lang} onLangChange={setLang} onClose={handleClose} avatarUrl={avatarUrl} ownerName={ownerName} />
+      {open && isMobile && (
+        <>
+          {/* Dimmed backdrop — tap outside the chat to close it */}
+          <div onClick={handleClose} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.45)', zIndex:9997 }} />
+          <div style={mobilePanelStyle}>
+            <ChatPanel key={lang} lang={lang} onLangChange={setLang} onClose={handleClose} managed fill avatarUrl={avatarUrl} ownerName={ownerName} />
+          </div>
+        </>
+      )}
+      {open && !isMobile && (
+        <div style={panelStyle}><ChatPanel key={lang} lang={lang} onLangChange={setLang} onClose={handleClose} managed avatarUrl={avatarUrl} ownerName={ownerName} /></div>
       )}
 
       {/* Speech bubble */}
@@ -423,8 +480,9 @@ export default function IntakeChatWidget({ inline = false, avatarUrl = '', owner
         </div>
       )}
 
-      {/* Trigger button — face if avatarUrl set, icon otherwise */}
-      <button
+      {/* Trigger button — face if avatarUrl set, icon otherwise. Hidden on
+          phones while open; the chat header's ✕ closes it there. */}
+      {!(isMobile && open) && <button
         onClick={open ? handleClose : handleOpen}
         aria-label={open ? 'Close chat' : 'Start free case review'}
         style={{
@@ -454,7 +512,7 @@ export default function IntakeChatWidget({ inline = false, avatarUrl = '', owner
         {!started && !open && (
           <span style={{ position:'absolute', top:2, right:2, width:12, height:12, borderRadius:'50%', background:'#ef4444', border:'2px solid #fff', zIndex:1 }} />
         )}
-      </button>
+      </button>}
     </div>
   );
 }
