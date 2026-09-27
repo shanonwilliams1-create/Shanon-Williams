@@ -1209,6 +1209,7 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
     <div style="margin-top:24px">
       ${lead.phone ? emailButton(callUrl, '#16a34a', '📞 Call Client') : ''}
       ${lead.phone ? emailButton(smsUrl, '#2563eb', '💬 Text Client') : ''}
+      ${lead.email ? emailButton(`mailto:${encodeURIComponent(lead.email).replace(/%40/g, '@')}`, '#ea580c', '✉️ Email Client') : ''}
       ${emailButton(claimUrl, '#7c3aed', '✅ Claim This Lead')}
     </div>
     <p style="margin-top:8px;font-size:12px;color:#9ca3af">Claiming stops escalation — the lead is yours. <a href="${APP}/attorney/dashboard" style="color:#7c3aed">View dashboard →</a></p>
@@ -1234,6 +1235,38 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
   return { html, text };
 }
 
+// Attorney alert text — same fields, same order, same wording as the email
+// above, so the text and the email never tell the attorney different things.
+// Description is capped so one long story doesn't turn into a 10-part SMS.
+function buildLeadAlertSms({ lead, attorney, APP }) {
+  const claimUrl = `${APP}/claim/${lead.lead_token}/${attorney.attorney_token}`;
+  let reasoning = null;
+  try { if (lead.reasoning_json) reasoning = JSON.parse(lead.reasoning_json); } catch { /* ignore */ }
+  const desc = (lead.description || '').trim();
+  const kind = lead.source === 'phone' ? 'Phone' : lead.source === 'appointment' ? 'Appointment Request' : 'Lead';
+  return [
+    `New ${kind} — ${lead.name || 'Unknown'}`,
+    leadTimestamp(lead),
+    `Capture: ${lead.score}/10`,
+    lead.case_type ? `Case Type: ${lead.case_type}` : '',
+    lead.appt_slot ? `Booked Slot: ${lead.appt_day || inFirmTime(lead, lead.appt_slot)}`
+      : lead.appt_day ? `Preferred Day: ${lead.appt_day} ${lead.appt_time || ''}`.trim() : '',
+    desc ? `Description: ${desc.length > 300 ? desc.slice(0, 297) + '...' : desc}` : '',
+    lead.urgency ? `Urgency: ${lead.urgency}` : '',
+    lead.phone ? `Phone: ${lead.phone}` : '',
+    lead.email ? `Email: ${lead.email}` : '',
+    lead.preferred_contact ? `Best Contact: ${lead.preferred_contact}` : '',
+    lead.preferred_attorney ? `Requested: ${lead.preferred_attorney} specifically` : '',
+    reasoning?.missing_info?.length ? `Still need: ${reasoning.missing_info.join(', ')}` : '',
+    // Tap-to-contact "buttons" — colored dots match the email's button colors.
+    '\nTAP TO CONTACT:',
+    lead.phone ? `🟢 CALL client: ${APP}/reach/${lead.lead_token}/call` : '',
+    lead.phone ? `🔵 TEXT client: ${APP}/reach/${lead.lead_token}/text` : '',
+    lead.email ? `🟠 EMAIL client: ${APP}/reach/${lead.lead_token}/email` : '',
+    `🟣 CLAIM lead: ${claimUrl}`,
+  ].filter(Boolean).join('\n');
+}
+
 // ══════════════════════════════════════════════════════════════════════════════
 // MAX BRAIN — Universal 37-Layer Operating System
 // This is the core thinking system injected into every AI call across all tabs.
@@ -1248,7 +1281,7 @@ Input → Understand → Retrieve context → Verify facts → Define goal → B
 Before acting, identify: Who sent this. What happened. When. What system. How urgent. Is it verified. What action may be required. Rewrite the task internally as a clear objective before proceeding.
 
 ━━ VERIFY FACTS ━━
-Separate all information into: Confirmed facts | Unverified | As3umptions | Missing | Conflicting | Outdated. Never treat assumptions as facts. When something can be checked, check it.
+Separate all information into: Confirmed facts | Unverified | Assumptions | Missing | Conflicting | Outdated. Never treat assumptions as facts. When something can be checked, check it.
 
 ━━ DEFINE SUCCESS ━━
 Before acting, define: Primary goal | Required outcome | Acceptable outcome | Failure condition | Deadline | Budget | Risk limit | How to verify it worked.
@@ -4154,11 +4187,6 @@ async function streamCompleteShell(session, callSid) {
   const score = scoreIntake(session);
   const phone = session.callbackPhone || session.phone;
 
-  const callTime = new Date().toLocaleString('en-US', {
-    timeZone: session.firmTz || 'America/Chicago',
-    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true,
-  });
-
   const lead = {
     client_token: session.clientToken,
     name:         fullName(session),
@@ -4170,8 +4198,6 @@ async function streamCompleteShell(session, callSid) {
     score,
     source:       session.source || 'phone',
     attorneys:    session.attorneys || [],
-    callTime,                 // for the attorney alert text
-    attorneySmsDetail: true,  // richer attorney SMS: name, callback #, reason, time
     call_sid:     callSid || null, // links back to intakeai_call_log so lead_captured_at gets set
     referral_source: session.referralSource || '',
     // Only set when the appointment-booking add-on actually booked a real
@@ -4512,7 +4538,7 @@ async function processStreamIntake(session, speech, callSid) {
       // is open, only to staff the availability check cleared.
       if (session.smsConsent === true && session.liveTransferCheck && !session.liveTransferOffered) {
         const staff = await session.liveTransferCheck;
-        if (staff.length && isBusinessHours(session.firmTz, session.firmOpen, session.firmClose)) {
+        if (staff.length && isBusinessHours(session.firmTz, session.firmOpen, session.firmClose, session.phone)) {
           session.liveTransferOffered = true;
           session.liveTransferStaff   = staff;
           session.phase = 'live_transfer_offer';
@@ -5633,7 +5659,7 @@ function setupStreamWss(wss) {
             attorneys: token ? [] : [{ attorney_token: 'owner', name: OWNER_NAME, phone: OWNER_PHONE, email: NOTIFY_EMAIL, role: 'associate', rotation_order: 0 }],
             callSid,
             firmTz: tz, firmOpen: openT, firmClose: closeT, hasSms: true,
-            officeOpen: isBusinessHours(tz, openT, closeT),
+            officeOpen: isBusinessHours(tz, openT, closeT, callerPhone),
           };
           phoneSessions.set(callSid, session);
 
@@ -6264,8 +6290,19 @@ function getPhoneApptSteps(session) {
   return session?.lang === 'es' ? PHONE_APPT_STEPS_ES : PHONE_APPT_STEPS;
 }
 
-function isBusinessHours(tz = 'America/Chicago', open = '09:00', close = '17:00') {
-  const now     = new Date(new Date().toLocaleString('en-US', { timeZone: tz }));
+// TEST_OPEN_HOURS_PHONES (comma-separated) lets those caller numbers hear the
+// open-hours script at any time of day, so it can be tested after hours
+// without flipping the whole firm to "open" for real callers.
+const TEST_OPEN_HOURS_PHONES = new Set(
+  (process.env.TEST_OPEN_HOURS_PHONES || '').split(',').map(p => normalizePhone(p)).filter(Boolean)
+);
+
+function isBusinessHours(tz = 'America/Chicago', open = '09:00', close = '17:00', callerPhone = '') {
+  if (callerPhone && TEST_OPEN_HOURS_PHONES.has(normalizePhone(callerPhone))) {
+    console.log(`[hours] test override: treating ${callerPhone} as open hours`);
+    return true;
+  }
+  const now    = new Date(new Date().toLocaleString('en-US', { timeZone: tz }));
   const day     = now.getDay(); // 0=Sun 6=Sat
   const hhmm    = now.toTimeString().slice(0, 5);
   return day >= 1 && day <= 5 && hhmm >= open && hhmm < close;
@@ -7953,7 +7990,7 @@ app.post('/api/phone/inbound', async (req, res) => {
   const close       = req.query.close   || '17:00';
   const mode        = req.query.mode    || 'afterhours';
   const officeId    = req.query.office  || ''; // per-office routing
-  const duringHours = mode !== 'always' && isBusinessHours(tz, open, close);
+  const duringHours = mode !== 'always' && isBusinessHours(tz, open, close, from);
   const lang        = (req.query.lang || 'en') === 'es' ? 'es' : 'en';
 
   // Call-log: stamp the moment the call arrived, before anything else runs.
@@ -9175,7 +9212,7 @@ app.post('/api/phone/route', async (req, res) => {
   const mode        = req.query.mode    || 'afterhours';
   const lang        = req.query.lang    || 'en';
   const from        = phoneSessions.get(callSid)?.phone || req.body?.From || '';
-  const duringHours = mode !== 'always' && isBusinessHours(tz, open, close);
+  const duringHours = mode !== 'always' && isBusinessHours(tz, open, close, from);
   const gSid        = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
 
   const routeTimeout = setTimeout(() => {
@@ -10931,11 +10968,7 @@ async function saveLead(leadData) {
 
       // SMS alert too (brief)
       if (atty.phone) {
-        const claim = `Claim: ${APP}/claim/${leadToken}/${atty.attorney_token}`;
-        const smsText = lead.attorneySmsDetail
-          // Rachel's calls: one richer notification — name, callback #, reason, time.
-          ? `New lead — ${lead.name}. Call back: ${lead.phone || 'no number'}. Reason: ${lead.case_type || 'not stated'}.${lead.callTime ? ` Time: ${lead.callTime}.` : ''} ${claim}`
-          : `New lead — ${lead.name}. Call: ${lead.phone || 'no phone'}. ${claim}`;
+        const smsText = buildLeadAlertSms({ lead, attorney: atty, APP });
         if (leadData.call_sid && !smsLogged) {
           smsLogged = true;
           const statusCallback = `${APP}/api/sms-status`;
@@ -10955,7 +10988,7 @@ async function saveLead(leadData) {
     if (leadData.call_sid) {
       updateCallLog(leadData.call_sid, { email_sent_at: new Date(), email_status: emailSent ? 'sent' : 'failed' });
     }
-    const ownerSms = `📋 New Brantvale lead — ${lead.name} (${lead.case_type || 'unknown'}). Phone: ${lead.phone || 'none'}.`;
+    const ownerSms = buildLeadAlertSms({ lead, attorney: fallbackAtty, APP });
     if (leadData.call_sid) {
       const { ok, sid } = await sendSMSTracked(OWNER_PHONE, ownerSms, `${APP}/api/sms-status`);
       updateCallLog(leadData.call_sid, { sms_sent_at: new Date(), sms_status: ok ? 'sent' : 'failed', sms_message_sid: sid });
@@ -12408,6 +12441,48 @@ app.post('/api/attorney/leads/:token/claim', requireAttorneyAuth, async (req, re
 });
 
 // GET /claim/:leadToken/:attorneyToken — one-click claim from email button
+// Tap-to-contact links for the attorney alert TEXT. SMS can't carry buttons or
+// colors, and phones don't reliably make tel:/sms:/mailto: tappable in a text —
+// but they always make https links tappable. Each link lands here, which opens
+// the dialer / messages / mail app right away and also shows one big colored
+// button (same colors as the email's buttons) in case the phone blocks the
+// automatic hand-off.
+const REACH_ACTIONS = {
+  call:  { color: '#16a34a', label: '📞 Call Client',  scheme: 'tel:',    field: 'phone' },
+  text:  { color: '#2563eb', label: '💬 Text Client',  scheme: 'sms:',    field: 'phone' },
+  email: { color: '#ea580c', label: '✉️ Email Client', scheme: 'mailto:', field: 'email' },
+};
+app.get('/reach/:leadToken/:action', async (req, res) => {
+  const act = REACH_ACTIONS[req.params.action];
+  if (!act || !dbPool) return res.status(404).send('Not found');
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT name, phone, email FROM intakeai_leads WHERE lead_token=$1`, [req.params.leadToken]
+    );
+    const lead = rows[0];
+    const value = lead?.[act.field];
+    if (!value) return res.status(404).send(`No ${act.field} on file for this lead.`);
+    const target = act.field === 'phone' ? `${act.scheme}${phoneLinkDigits(value)}` : `${act.scheme}${value}`;
+    const safeTarget = escapeHtml(target);
+    res.type('text/html').send(`<!DOCTYPE html><html><head><meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      <title>${escapeHtml(act.label)}</title>
+      <style>body{font-family:-apple-system,sans-serif;background:#f3f4f6;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
+      .card{background:white;border-radius:20px;padding:32px;max-width:400px;width:90%;text-align:center;box-shadow:0 4px 24px rgba(0,0,0,.08)}
+      a.btn{display:block;background:${act.color};color:#fff;text-decoration:none;font-size:20px;font-weight:700;padding:18px;border-radius:14px;margin-top:16px}</style></head>
+      <body><div class="card">
+        <div style="font-size:14px;color:#6b7280">⚖️ BRANTVALE</div>
+        <div style="font-size:20px;font-weight:700;margin-top:6px">${escapeHtml(lead.name || 'Client')}</div>
+        <div style="font-size:15px;color:#374151;margin-top:4px">${escapeHtml(value)}</div>
+        <a class="btn" href="${safeTarget}">${escapeHtml(act.label)}</a>
+      </div>
+      <script>location.href=${JSON.stringify(target).replace(/</g, '\\u003c')};</script></body></html>`);
+  } catch (e) {
+    console.error('[reach] error:', e.message);
+    res.status(500).send('Something went wrong.');
+  }
+});
+
 app.get('/claim/:leadToken/:attorneyToken', async (req, res) => {
   if (!dbPool) return res.status(503).send('Service unavailable');
   try {
@@ -15227,7 +15302,7 @@ async function runSlaEscalations() {
              l.case_type, l.score, l.created_at, l.office_id,
              o.name AS office_name, o.state_code, o.escalation_email,
              COALESCE(o.sla_hours, 4) AS sla_hours,
-             c.firm_name, c.notify_email
+             c.firm_name, c.attorney_email AS notify_email
         FROM intakeai_leads l
         LEFT JOIN intakeai_offices o ON o.id = l.office_id
         LEFT JOIN intakeai_clients c ON c.client_token = l.client_token
@@ -19790,7 +19865,7 @@ async function runEscalationRules() {
   if (!dbPool) return;
   try {
     const { rows: rules } = await dbPool.query(`
-      SELECT r.*, c.notify_email AS fallback_email
+      SELECT r.*, c.attorney_email AS fallback_email
       FROM intakeai_escalation_rules r
       JOIN intakeai_clients c ON c.client_token = r.client_token
       WHERE r.active = TRUE
@@ -28303,7 +28378,7 @@ async function runHotLeadAlerts() {
               attorneyToken: lead.claimed_by,
               type:         'hot_lead_alert',
               title:        `Claimed lead going uncontacted (capture ${lead.score}/10)`,
-              body:         `${lead.caller_name || 'Lead'} • ${lead.case_type || ''} • ${lead.age_hours.toFixed(1)}h uncontacted`,
+              body:         `${lead.caller_name || 'Lead'} • ${lead.case_type || ''} • ${Number(lead.age_hours).toFixed(1)}h uncontacted`,
               leadToken:    lead.lead_token,
               metadata:     { alert_id: alertId, score: lead.score, age_hours: lead.age_hours },
             }).catch(() => {});
@@ -28323,7 +28398,7 @@ async function runHotLeadAlerts() {
                 clientToken:  ct,
                 attorneyToken: adm.attorney_token,
                 type:         'hot_lead_alert_admin',
-                title:        `Well-captured lead uncontacted (${lead.age_hours.toFixed(1)}h)`,
+                title:        `Well-captured lead uncontacted (${Number(lead.age_hours).toFixed(1)}h)`,
                 body:         `${lead.caller_name || 'Lead'} • Score ${lead.score} • Assigned to ${lead.attorney_name || 'attorney'}`,
                 leadToken:    lead.lead_token,
                 metadata:     { alert_id: alertId, score: lead.score },
@@ -28376,7 +28451,7 @@ async function runHotLeadAlerts() {
                 clientToken:  ct,
                 attorneyToken: adm.attorney_token,
                 type:         'hot_lead_unclaimed',
-                title:        `⚠️ Well-captured lead unclaimed (${lead.age_hours.toFixed(1)}h)`,
+                title:        `⚠️ Well-captured lead unclaimed (${Number(lead.age_hours).toFixed(1)}h)`,
                 body:         `${lead.caller_name || 'Lead'} • Score ${lead.score} • ${lead.case_type || 'Case'} — nobody claimed`,
                 leadToken:    lead.lead_token,
                 metadata:     { alert_id: alertId, score: lead.score },
