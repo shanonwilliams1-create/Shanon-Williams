@@ -273,6 +273,7 @@ function AttorneyCard({ atty, index, onChange, onRemove, canRemove, showRole = t
               className="mt-0.5 accent-violet-600" />
             <span>
               <span className="font-semibold text-gray-900">Accept live transfers from Rachel</span>
+              <span className="ml-1 text-[10px] font-semibold text-violet-700 bg-violet-50 border border-violet-100 rounded px-1.5 py-0.5">Receptionist add-on</span>
               {' '}— during business hours, Rachel offers callers a transfer straight to this person when their calendar shows they're in the office.
             </span>
           </label>

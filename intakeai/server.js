@@ -417,8 +417,10 @@ app.use(express.urlencoded({ extended: false })); // Twilio webhooks send form-e
 // Brantvale so we can confirm the request actually went through: green when
 // the server accepted and saved it, red when it didn't (validation error,
 // server error, or the request never finished). Changes from one firm within
-// a minute are batched into a single email. Brantvale's own owner account
-// is excluded, as are AI tools, lead work, and read receipts.
+// a minute are batched into a single email. Only paying clients (subscription
+// status "active") are reported — plus Brantvale's own owner account, so a
+// test change proves the alerts work. AI tools, lead work, and read receipts
+// are never reported.
 const CHANGE_ALERT_EMAIL    = process.env.CHANGE_ALERT_EMAIL || 'hello@brantvale.com';
 const CHANGE_ALERT_BATCH_MS = 60 * 1000;
 
@@ -469,6 +471,7 @@ function queueChangeAlert(clientToken, event) {
     _changeAlertBatches.set(clientToken, batch);
   }
   batch.events.push(event);
+  if (event.isOwner) batch.hasOwner = true;
 }
 
 async function flushChangeAlerts(clientToken) {
@@ -482,6 +485,10 @@ async function flushChangeAlerts(clientToken) {
         `SELECT firm_name, plan, subscription_status FROM intakeai_clients WHERE client_token=$1`, [clientToken]);
       if (rows[0]) firm = rows[0];
     } catch (e) { console.error('[change-alert] firm lookup:', e.message); }
+  }
+  if (!batch.hasOwner && firm.subscription_status !== 'active') {
+    console.log(`[change-alert] ${batch.events.length} change(s) from ${firm.firm_name || clientToken} not emailed — not a paying client (status: ${firm.subscription_status || 'unknown'})`);
+    return;
   }
   const failed = batch.events.filter(e => !e.accepted);
   const firmLabel = firm.firm_name || `Firm ${clientToken.slice(0, 6)}`;
@@ -539,7 +546,7 @@ app.use((req, res, next) => {
     recorded = true;
     const atty = req.attorney;
     if (!atty?.client_token) return; // not signed in (401 etc.) — nothing to attribute
-    if (atty.phone && OWNER_PHONE && normalizePhone(atty.phone) === normalizePhone(OWNER_PHONE)) return; // Brantvale's own account
+    const isOwner = !!(atty.phone && OWNER_PHONE && normalizePhone(atty.phone) === normalizePhone(OWNER_PHONE)); // Brantvale testing
     const status = res.statusCode;
     const bodyError = responseBody && typeof responseBody === 'object'
       ? (responseBody.error || (responseBody.ok === false ? (responseBody.message || 'Server reported ok: false') : null))
@@ -547,7 +554,8 @@ app.use((req, res, next) => {
     const accepted = finished && status < 400 && !bodyError;
     queueChangeAlert(atty.client_token, {
       at: new Date(), method: req.method, path: req.path, label: describeChange(req.method, req.path),
-      who: [atty.name, atty.email].filter(Boolean).join(' — ') || atty.attorney_token,
+      who: ([atty.name, atty.email].filter(Boolean).join(' — ') || atty.attorney_token) + (isOwner ? ' (Brantvale test)' : ''),
+      isOwner,
       status: finished ? status : 'no response',
       accepted,
       problem: !finished ? 'The request never finished (connection dropped or timed out).'
@@ -4703,7 +4711,7 @@ async function processStreamIntake(session, speech, callSid) {
       if (session.clientToken && dbPool) {
         try {
           const { rows } = await dbPool.query(
-            `SELECT appt_booking_enabled FROM intakeai_clients WHERE client_token=$1`,
+            `SELECT (appt_booking_enabled AND receptionist_enabled) AS appt_booking_enabled FROM intakeai_clients WHERE client_token=$1`, // booking is part of the Receptionist add-on
             [session.clientToken]
           );
           console.log(`[stream:${(callSid || '??????').slice(-6)}] appt-booking check: client_token=${session.clientToken} row_found=${!!rows[0]} enabled=${rows[0]?.appt_booking_enabled}`);
@@ -4795,7 +4803,7 @@ async function processStreamIntake(session, speech, callSid) {
       if (session.clientToken && dbPool) {
         try {
           const { rows: firmRows } = await dbPool.query(
-            `SELECT appt_booking_enabled FROM intakeai_clients WHERE client_token=$1`,
+            `SELECT (appt_booking_enabled AND receptionist_enabled) AS appt_booking_enabled FROM intakeai_clients WHERE client_token=$1`, // booking is part of the Receptionist add-on
             [session.clientToken]
           );
           if (firmRows[0]?.appt_booking_enabled) {
@@ -4887,6 +4895,7 @@ async function processStreamIntake(session, speech, callSid) {
       const chosen = slots[Math.min(idx, slots.length - 1)];
       session.apptSlot = chosen.iso;
       session.apptDay  = chosen.label;
+      scheduleApptReminders(session).catch(e => console.error('[appt-reminders] queue error:', e.message));
 
       // Write the real event to whichever attorney at this firm has Google
       // Calendar connected (OAuth), if any — independent of which calendar
@@ -5640,7 +5649,7 @@ function setupStreamWss(wss) {
               const callerEntry = callerRegistry.get(callSid);
               const callerStateCode = callerEntry?.callerState || '';
               const [{ rows: cr }, { rows: ar }] = await Promise.all([
-                dbPool.query(`SELECT firm_name, plan FROM intakeai_clients WHERE client_token=$1`, [token]),
+                dbPool.query(`SELECT firm_name, plan, receptionist_enabled FROM intakeai_clients WHERE client_token=$1`, [token]),
                 dbPool.query(
                   `SELECT a.* FROM intakeai_attorneys a
                    LEFT JOIN intakeai_offices o ON o.id=a.office_id AND o.client_token=a.client_token
@@ -5653,11 +5662,12 @@ function setupStreamWss(wss) {
               ]);
               session.firmName  = cr[0]?.firm_name || '';
               session.plan      = cr[0]?.plan || 'starter';
+              session.receptionist = !!cr[0]?.receptionist_enabled; // Receptionist add-on
               session.attorneys = ar || [];
-              // Live transfer (receptionist tier, open hours only): check who's
+              // Live transfer (Receptionist add-on, open hours only): check who's
               // actually in the office while the greeting plays, so the answer
               // is ready by the time the caller agrees to texts.
-              if (PLANS[session.plan]?.limits?.live_transfer && session.officeOpen) {
+              if (session.receptionist && PLANS[session.plan]?.limits?.phone_intake && session.officeOpen) {
                 session.liveTransferCheck = findLiveTransferStaff(session);
               }
               if (callerStateCode) log(`State routing: caller from ${callerStateCode}, prioritized ${ar.filter(a => a.office_id).length} office attorneys`);
@@ -7091,8 +7101,7 @@ app.put('/api/firm/attorneys/:token/settings', requireAttorneyAuth, async (req, 
   if (live_transfer !== undefined) {
     if (typeof live_transfer !== 'boolean') return res.status(400).json({ error: 'live_transfer must be true or false' });
     if (live_transfer) {
-      const limits = await getClientPlanLimits(req.attorney.client_token);
-      if (!limits.live_transfer) return res.status(403).json({ error: 'Live transfer is included with the Pro, Elite, and Enterprise plans.' });
+      if (!(await receptionistEnabled(req.attorney.client_token))) return res.status(403).json({ error: `Live transfer: ${RECEPTIONIST_ADDON_MSG}` });
       // Must have somewhere to ring — the number being saved now, or one on file.
       const savingNumber = typeof transfer_phone === 'string' && transfer_phone.trim() !== '';
       if (!savingNumber) {
@@ -8106,9 +8115,11 @@ app.post('/api/phone/inbound', async (req, res) => {
           } catch (_e) { /* non-fatal */ }
         }
 
-        // Check each attorney's live calendar in parallel — sequential fetches can exceed Twilio's 15s webhook timeout
+        // Check each attorney's live calendar in parallel — sequential fetches can exceed Twilio's 15s webhook timeout.
+        // Calendar checking is part of the Receptionist add-on.
+        const calendarChecks = await receptionistEnabled(clientToken);
         await Promise.all(attorneys.map(async atty => {
-          if (!atty.calendar_url) return;
+          if (!atty.calendar_url || !calendarChecks) return;
           try {
             const cal = await fetchCalendarStatus(atty.calendar_url);
             if (cal) atty.status = cal.status; // calendar beats the toggle
@@ -8905,7 +8916,7 @@ app.post('/api/phone/court-recording-ready', async (req, res) => {
 });
 
 // POST /api/attorney/court-reminders — create a new court date reminder.
-app.post('/api/attorney/court-reminders', requireAttorneyAuth, async (req, res) => {
+app.post('/api/attorney/court-reminders', requireAttorneyAuth, requireReceptionist, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const {
     leadToken, clientFirstName, clientLastName, phone,
@@ -9274,8 +9285,9 @@ app.post('/api/phone/route', async (req, res) => {
             try { preferredAttyToken = await checkReturningClient(from, clientToken); } catch (_e) {}
           }
 
+          const calendarChecks = await receptionistEnabled(clientToken); // Receptionist add-on
           await Promise.all(attorneys.map(async atty => {
-            if (!atty.calendar_url) return;
+            if (!atty.calendar_url || !calendarChecks) return;
             try {
               const cal = await fetchCalendarStatus(atty.calendar_url);
               if (cal) atty.status = cal.status;
@@ -11937,7 +11949,7 @@ app.get('/api/attorney/me', requireAttorneyAuth, async (req, res) => {
   let firm = { firm_name: '', plan: 'starter', subscription_status: 'trial', trial_ends_at: null, marketing_analytics_enabled: false };
   if (dbPool && req.attorney.client_token) {
     const { rows } = await dbPool.query(
-      `SELECT firm_name, plan, subscription_status, trial_ends_at, plan_activated_at, marketing_analytics_enabled
+      `SELECT firm_name, plan, subscription_status, trial_ends_at, plan_activated_at, marketing_analytics_enabled, receptionist_enabled
        FROM intakeai_clients WHERE client_token=$1`, [req.attorney.client_token]
     ).catch(() => ({ rows: [] }));
     if (rows[0]) firm = rows[0];
@@ -11951,6 +11963,7 @@ app.get('/api/attorney/me', requireAttorneyAuth, async (req, res) => {
   res.json({
     ...req.attorney, firmName: firm.firm_name, plan: firm.plan, subscriptionStatus: firm.subscription_status,
     trialEndsAt: firm.trial_ends_at, isOwner, marketingAnalyticsEnabled: !!firm.marketing_analytics_enabled,
+    receptionistEnabled: !!firm.receptionist_enabled,
   });
 });
 
@@ -11972,7 +11985,7 @@ app.get('/api/attorney/phone-settings', requireAttorneyAuth, async (req, res) =>
   const token = req.attorney.client_token;
   if (!token) return res.status(400).json({ error: 'No firm token' });
   const { rows } = await dbPool.query(
-    `SELECT forward_number, timezone, business_open, business_close, call_mode, voice, client_token, appt_booking_enabled
+    `SELECT forward_number, timezone, business_open, business_close, call_mode, voice, client_token, appt_booking_enabled, receptionist_enabled
      FROM intakeai_clients WHERE client_token=$1`, [token]
   ).catch(() => ({ rows: [] }));
   if (!rows[0]) return res.status(404).json({ error: 'Firm not found' });
@@ -11994,6 +12007,7 @@ app.get('/api/attorney/phone-settings', requireAttorneyAuth, async (req, res) =>
     call_mode:       r.call_mode       || 'afterhours',
     voice:           r.voice           || 'Polly.Joanna-Neural',
     appt_booking_enabled: r.appt_booking_enabled === true,
+    receptionist_enabled: r.receptionist_enabled === true,
     webhook_url:     `${base}/api/phone/inbound?${qs}`,
     status_url:      `${base}/api/phone/call-status`,
   });
@@ -12013,6 +12027,9 @@ app.put('/api/attorney/phone-settings', requireAttorneyAuth, async (req, res) =>
   // COALESCE would then keep whatever was there before — booleans need the
   // "was this key even sent" check, not a truthiness check.
   const apptBookingVal = typeof appt_booking_enabled === 'boolean' ? appt_booking_enabled : null;
+  if (apptBookingVal === true && !(await receptionistEnabled(token))) {
+    return res.status(403).json({ error: `Appointment booking: ${RECEPTIONIST_ADDON_MSG}` });
+  }
   await dbPool.query(
     `UPDATE intakeai_clients SET
        forward_number  = COALESCE($1, forward_number),
@@ -12807,7 +12824,7 @@ app.get('/api/firm/attorneys', requireAttorneyAuth, async (req, res) => {
       seat_count: rows.length,
       max_seats:  limits.max_attorneys,
       plan_managed: limits.managed,
-      live_transfer_enabled: !!limits.live_transfer,
+      live_transfer_enabled: await receptionistEnabled(req.attorney.client_token),
     });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -13020,7 +13037,6 @@ const PLANS = {
       max_leads_per_month:       null,
       managed:                   false,
       phone_intake:              false,
-      live_transfer:             false, // Rachel → attorney/paralegal live transfer (receptionist tiers)
       bilingual:                 false,
       vip_routing:               false,
       smart_routing:             false,
@@ -13067,7 +13083,6 @@ const PLANS = {
       max_leads_per_month:       null,
       managed:                   true,
       phone_intake:              true,
-      live_transfer:             true, // Rachel → attorney/paralegal live transfer (receptionist tiers)
       bilingual:                 true,
       vip_routing:               true,
       smart_routing:             false,
@@ -13114,7 +13129,6 @@ const PLANS = {
       max_leads_per_month:       null,
       managed:                   true,
       phone_intake:              true,
-      live_transfer:             true, // Rachel → attorney/paralegal live transfer (receptionist tiers)
       bilingual:                 true,
       vip_routing:               true,
       smart_routing:             true,
@@ -13171,7 +13185,6 @@ const PLANS = {
       max_leads_per_month:       null,
       managed:                   true,
       phone_intake:              true,
-      live_transfer:             true, // Rachel → attorney/paralegal live transfer (receptionist tiers)
       bilingual:                 true,
       vip_routing:               true,
       smart_routing:             true,
@@ -14569,6 +14582,7 @@ async function initDb() {
       // firm's attorneys see the real spend-input list instead of the
       // pricing/CTA card (see the Connectors-tab JSX).
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS marketing_analytics_enabled BOOLEAN NOT NULL DEFAULT FALSE`,
+      `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS receptionist_enabled BOOLEAN NOT NULL DEFAULT FALSE`,
       // Per-firm "how close to the court date counts as too late to wait for
       // the normal day-before call" — a reminder added inside this window
       // triggers an immediate call + text instead of waiting for the normal
@@ -16517,6 +16531,155 @@ app.patch('/api/admin/marketing/enable/:clientToken', requireAttorneyAuth, requi
     res.json({ client: rows[0] });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
+
+// ── Receptionist add-on ───────────────────────────────────────────────────────
+// Paid add-on on top of a phone plan (intakeai_clients.receptionist_enabled,
+// switched on per firm by Brantvale). Phone lead capture alone has none of
+// these; the add-on turns on all of them:
+//   • live transfer to attorneys/paralegals      • appointment setting
+//   • calendar checking and writing              • appointment reminders
+//   • court reminders
+const RECEPTIONIST_ADDON_MSG = 'This is part of the Receptionist add-on — contact Brantvale to add it to your plan.';
+
+async function receptionistEnabled(clientToken) {
+  if (!dbPool || !clientToken) return false;
+  const { rows } = await dbPool.query(
+    `SELECT receptionist_enabled FROM intakeai_clients WHERE client_token=$1`, [clientToken]
+  ).catch(() => ({ rows: [] }));
+  return !!rows[0]?.receptionist_enabled;
+}
+
+async function requireReceptionist(req, res, next) {
+  if (!(await receptionistEnabled(req.attorney?.client_token))) return res.status(403).json({ error: RECEPTIONIST_ADDON_MSG });
+  next();
+}
+
+// GET /api/admin/receptionist/firms — owner-only list for the add-on switch
+app.get('/api/admin/receptionist/firms', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT client_token, firm_name, plan, subscription_status, receptionist_enabled FROM intakeai_clients ORDER BY firm_name`
+    );
+    res.json({ firms: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/admin/receptionist/enable/:clientToken — owner-only on/off switch
+app.patch('/api/admin/receptionist/enable/:clientToken', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  if (typeof req.body?.enabled !== 'boolean') return res.status(400).json({ error: 'enabled must be true or false' });
+  const enabled = req.body.enabled;
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_clients SET receptionist_enabled=$1 WHERE client_token=$2
+       RETURNING client_token, firm_name, plan, subscription_status, receptionist_enabled`,
+      [enabled, req.params.clientToken]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Firm not found' });
+    logAuditReq(req, 'receptionist_addon_toggled', `client:${req.params.clientToken}`, `enabled=${enabled}`);
+    res.json({ client: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Appointment reminders (Receptionist add-on) ──────────────────────────────
+// When Rachel books a slot for a caller who agreed to texts, queue text
+// reminders 24 hours and 1 hour before. A once-a-minute sweep sends whatever
+// is due. Reminders already inside their window at booking time are skipped.
+async function ensureApptRemindersTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_appt_reminders (
+      id           SERIAL PRIMARY KEY,
+      client_token TEXT,
+      phone        TEXT NOT NULL,
+      client_name  TEXT,
+      firm_name    TEXT,
+      appt_at      TIMESTAMPTZ NOT NULL,
+      appt_type    TEXT,
+      tz           TEXT,
+      lang         TEXT DEFAULT 'en',
+      kind         TEXT NOT NULL,
+      send_at      TIMESTAMPTZ NOT NULL,
+      status       TEXT NOT NULL DEFAULT 'pending',
+      sent_at      TIMESTAMPTZ,
+      error        TEXT,
+      created_at   TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_appt_reminders_due ON intakeai_appt_reminders(status, send_at);
+  `);
+}
+
+const APPT_REMINDER_OFFSETS = [['24h', 24 * 60 * 60 * 1000], ['1h', 60 * 60 * 1000]];
+
+async function scheduleApptReminders(session) {
+  if (!dbPool || !session?.apptSlot || !session.receptionist) return 0;
+  if (session.smsConsent !== true) {
+    console.log('[appt-reminders] caller did not agree to texts — no reminders queued');
+    return 0;
+  }
+  const phone = toE164(session.callbackPhone || session.phone || '');
+  const apptAt = new Date(session.apptSlot);
+  if (!phone || isNaN(apptAt)) return 0;
+  let queued = 0;
+  for (const [kind, before] of APPT_REMINDER_OFFSETS) {
+    const sendAt = new Date(apptAt.getTime() - before);
+    if (sendAt.getTime() < Date.now() + 5 * 60 * 1000) continue; // already inside this reminder's window
+    await dbPool.query(
+      `INSERT INTO intakeai_appt_reminders (client_token, phone, client_name, firm_name, appt_at, appt_type, tz, lang, kind, send_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [session.clientToken || null, phone, fullName(session) || null, session.firmName || null, apptAt.toISOString(),
+       session.apptType || 'phone', session.firmTz || 'America/Chicago', session.lang === 'es' ? 'es' : 'en', kind, sendAt.toISOString()]
+    );
+    queued++;
+  }
+  console.log(`[appt-reminders] queued ${queued} reminder(s) for ...${phone.slice(-4)} — appointment ${apptAt.toISOString()}`);
+  return queued;
+}
+
+function apptReminderText(r) {
+  const tz = r.tz || 'America/Chicago';
+  const es = r.lang === 'es';
+  const when = new Date(r.appt_at).toLocaleString(es ? 'es-US' : 'en-US', {
+    timeZone: tz, weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  });
+  const inPerson = r.appt_type === 'in_person';
+  if (es) {
+    const type = inPerson ? 'consulta en persona' : 'consulta telefónica';
+    const firm = r.firm_name ? ` con ${r.firm_name}` : '';
+    const soon = r.kind === '1h' ? 'es en aproximadamente 1 hora' : 'se acerca';
+    return `Recordatorio: su ${type}${firm} ${soon} — ${when}.${inPerson ? '' : ' Le llamaremos a este número.'} Responda STOP para no recibir más mensajes.`;
+  }
+  const type = inPerson ? 'in-person consultation' : 'phone consultation';
+  const firm = r.firm_name ? ` with ${r.firm_name}` : '';
+  const soon = r.kind === '1h' ? 'is in about 1 hour' : 'is coming up';
+  return `Reminder: your ${type}${firm} ${soon} — ${when}.${inPerson ? '' : ' We\'ll call you at this number.'} Reply STOP to opt out.`;
+}
+
+async function sendDueApptReminders() {
+  if (!dbPool) return;
+  // Claim due rows first so two overlapping sweeps can never double-send.
+  const { rows } = await dbPool.query(
+    `UPDATE intakeai_appt_reminders SET status='sending'
+     WHERE id IN (SELECT id FROM intakeai_appt_reminders WHERE status='pending' AND send_at <= NOW()
+                  ORDER BY send_at LIMIT 25 FOR UPDATE SKIP LOCKED)
+     RETURNING *`
+  );
+  for (const r of rows) {
+    if (new Date(r.appt_at) <= new Date()) {
+      await dbPool.query(`UPDATE intakeai_appt_reminders SET status='expired' WHERE id=$1`, [r.id]);
+      continue;
+    }
+    let error = null;
+    const sent = await sendSMS(r.phone, apptReminderText(r)).catch(e => { error = e.message; return false; });
+    await dbPool.query(
+      `UPDATE intakeai_appt_reminders SET status=$1, sent_at=CASE WHEN $1='sent' THEN NOW() ELSE NULL END, error=$2 WHERE id=$3`,
+      [sent ? 'sent' : 'failed', sent ? null : (error || 'SMS send failed'), r.id]
+    );
+    console.log(`[appt-reminders] ${r.kind} reminder to ...${r.phone.slice(-4)}: ${sent ? 'sent' : `FAILED (${error || 'send failed'})`}`);
+  }
+}
+setInterval(() => { sendDueApptReminders().catch(e => console.error('[appt-reminders] sweep error:', e.message)); }, 60 * 1000);
 
 // POST /api/admin/marketing/seed-test-data — generates N months of backdated,
 // clearly-marked synthetic leads + matching ad spend for one firm, so the
@@ -36758,6 +36921,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureReasoningColumns())
     .then(() => ensureCustomRequestsTable())
     .then(() => ensureAdSpendTable())
+    .then(() => ensureApptRemindersTable())
     .then(() => ensureEvidenceTable())
     .then(() => ensureIntakeScriptsTable())
     .then(() => ensureProBonoTables())

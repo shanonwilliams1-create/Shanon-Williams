@@ -446,7 +446,7 @@ function LiveTransferSettings() {
         <p className="text-sm text-red-600">{data.error}</p>
       ) : !data.live_transfer_enabled ? (
         <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          Live transfer is included with the Pro, Elite, and Enterprise plans.
+          Live transfer is part of the <strong>Receptionist add-on</strong> — contact Brantvale to add it to your plan.
         </p>
       ) : !(data.attorneys || []).length ? (
         <p className="text-sm text-gray-400">No staff on your account yet.</p>
@@ -510,6 +510,60 @@ function LiveTransferSettings() {
               </div>
             );
           })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Receptionist add-on switch (Brantvale owner only) ──────────────────────────
+// Turns on live transfer, calendar checking/writing, court reminders,
+// appointment setting, and appointment reminders for one firm.
+function OwnerReceptionistAddon() {
+  const [firms, setFirms] = useState(null);
+  const [busy, setBusy]   = useState('');
+  const [error, setError] = useState('');
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch('/api/admin/receptionist/firms', { credentials: 'include' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Could not load firms');
+      setFirms(d.firms || []);
+    } catch (e) { setError(e.message); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const toggle = async (f, enabled) => {
+    setBusy(f.client_token); setError('');
+    try {
+      const r = await fetch(`/api/admin/receptionist/enable/${encodeURIComponent(f.client_token)}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Could not save');
+      setFirms(prev => prev.map(x => x.client_token === f.client_token ? { ...x, receptionist_enabled: d.client.receptionist_enabled } : x));
+    } catch (e) { setError(e.message); } finally { setBusy(''); }
+  };
+  return (
+    <div className="bg-violet-50 border border-violet-200 rounded-xl p-5 space-y-3">
+      <div>
+        <p className="text-sm font-bold text-violet-900">🛎️ Receptionist Add-on <span className="text-[10px] font-semibold text-violet-600 bg-white border border-violet-200 rounded px-1.5 py-0.5 ml-1">Brantvale only</span></p>
+        <p className="text-xs text-violet-700 mt-1">Paid add-on on top of a phone plan. Turns on live transfer, calendar checking &amp; writing, court reminders, appointment setting, and appointment reminders for that firm.</p>
+      </div>
+      {error && <p className="text-xs text-red-600">{error}</p>}
+      {!firms ? <p className="text-xs text-violet-500">Loading…</p> : (
+        <div className="max-h-72 overflow-y-auto divide-y divide-violet-100 bg-white rounded-lg border border-violet-100">
+          {firms.map(f => (
+            <label key={f.client_token} className="flex items-center justify-between gap-3 px-3 py-2 text-xs cursor-pointer">
+              <span className="min-w-0">
+                <span className="font-semibold text-gray-900">{f.firm_name || f.client_token}</span>
+                <span className="text-gray-400 ml-2 capitalize">{f.plan || 'starter'} · {f.subscription_status || 'unknown'}</span>
+              </span>
+              <input type="checkbox" className="accent-violet-600 w-4 h-4 shrink-0" disabled={busy === f.client_token}
+                checked={!!f.receptionist_enabled} onChange={e => toggle(f, e.target.checked)} />
+            </label>
+          ))}
         </div>
       )}
     </div>
@@ -4375,8 +4429,10 @@ export default function AttorneyDashboard() {
         setCourtFormOpen(false);
         fetchCourtReminders();
         if (!data.calendarSynced) alert(`Court date saved, but it didn't sync to Google Calendar:\n\n${data.calendarError || 'Unknown reason.'}`);
+      } else {
+        alert(`Court date was NOT saved:\n\n${data.error || `Server error (HTTP ${res.status}).`}`);
       }
-    } catch { /* silent */ } finally { setCourtFormSaving(false); }
+    } catch { alert('Court date was NOT saved — network error. Please try again.'); } finally { setCourtFormSaving(false); }
   };
 
   const cancelCourtReminder = async (token) => {
@@ -5719,13 +5775,17 @@ export default function AttorneyDashboard() {
                 <div className="bg-white border border-gray-200 rounded-xl p-5">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="text-sm font-semibold text-gray-700">Appointment Booking</p>
+                      <p className="text-sm font-semibold text-gray-700">Appointment Booking <span className="text-[10px] font-semibold text-violet-700 bg-violet-50 border border-violet-100 rounded px-1.5 py-0.5 ml-1">Receptionist add-on</span></p>
                       <p className="text-xs text-gray-500 mt-1 max-w-md">
-                        Add-on — Rachel offers real open times and books a specific slot on the call, using each attorney's connected calendar (see Availability tab) where available, or a standard weekly pattern otherwise. Off by default.
+                        Rachel offers real open times and books a specific slot on the call, using each attorney's connected calendar (see Availability tab) where available, or a standard weekly pattern otherwise. Callers who agree to texts get reminders 24 hours and 1 hour before.
                       </p>
+                      {!phoneSettings.receptionist_enabled && (
+                        <p className="text-xs text-amber-800 mt-2">Part of the Receptionist add-on — contact Brantvale to add it to your plan.</p>
+                      )}
                     </div>
-                    <button onClick={() => setPhoneSettings(p => ({ ...p, appt_booking_enabled: !p.appt_booking_enabled }))}
-                      className={`relative w-11 h-6 rounded-full transition-colors flex-shrink-0 ${phoneSettings.appt_booking_enabled ? 'bg-violet-600' : 'bg-gray-300'}`}>
+                    <button disabled={!phoneSettings.receptionist_enabled && !phoneSettings.appt_booking_enabled}
+                      onClick={() => setPhoneSettings(p => ({ ...p, appt_booking_enabled: !p.appt_booking_enabled }))}
+                      className={`relative w-11 h-6 rounded-full transition-colors flex-shrink-0 disabled:opacity-40 disabled:cursor-not-allowed ${phoneSettings.appt_booking_enabled ? 'bg-violet-600' : 'bg-gray-300'}`}>
                       <span className={`absolute top-1 left-1 w-4 h-4 bg-white rounded-full shadow transition-transform ${phoneSettings.appt_booking_enabled ? 'translate-x-5' : ''}`} />
                     </button>
                   </div>
@@ -5833,6 +5893,7 @@ export default function AttorneyDashboard() {
             )}
 
             <LiveTransferSettings />
+            {effectiveIsOwner && <OwnerReceptionistAddon />}
           </div>
         )}
 
@@ -15813,9 +15874,13 @@ export default function AttorneyDashboard() {
                         <div>
                           <p className="text-lg font-bold">Court Reminders</p>
                           <p className="text-teal-100 text-sm mt-0.5">Rachel calls clients the day before court to confirm they'll be there, and escalates to you if nobody confirms.</p>
+                          {!attorney?.receptionistEnabled && !effectiveIsOwner && (
+                            <p className="text-xs mt-2 bg-white/15 rounded-lg px-2 py-1 inline-block">Adding court dates is part of the Receptionist add-on — contact Brantvale to add it.</p>
+                          )}
                         </div>
                         <button onClick={() => { setCourtFormOpen(o => !o); if (!allLeads.length) fetchAllLeads(); }}
-                          className="bg-white text-teal-700 text-sm font-bold px-4 py-2 rounded-xl hover:bg-teal-50 transition-colors shrink-0">
+                          disabled={!attorney?.receptionistEnabled && !effectiveIsOwner}
+                          className="bg-white text-teal-700 text-sm font-bold px-4 py-2 rounded-xl hover:bg-teal-50 transition-colors shrink-0 disabled:opacity-50 disabled:cursor-not-allowed">
                           {courtFormOpen ? 'Close' : '+ Add Court Date'}
                         </button>
                       </div>
