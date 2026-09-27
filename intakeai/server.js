@@ -3444,7 +3444,9 @@ const CONFIRM_MAX_WORDS = 6;
 function saidYes(speech) {
   const s = (speech || '').trim();
   if (!s || s.split(/\s+/).length > CONFIRM_MAX_WORDS) return false;
-  return /\b(yes|yeah|yep|yup|correct|right|sure|please|ok|okay|si|s[ií]|claro|correcto)\b/i.test(s);
+  // Letter-aware boundaries: plain \b treats "í" as a non-letter, so "sí" (how
+  // speech-to-text writes it) never matched and Spanish yeses read as unclear.
+  return /(?<!\p{L})(yes|yeah|yep|yup|correct|right|sure|please|ok|okay|si|s[ií]|claro|correcto)(?!\p{L})/iu.test(s);
 }
 function saidNo(speech) {
   const s = (speech || '').trim();
@@ -3552,7 +3554,9 @@ function askReferralSource(session) {
 // §6 — what happens next. Branches on whether the office is open right now.
 // Sets the next phase as a side effect.
 function nextStepPrompt(session) {
-  if (session.officeOpen) {
+  // A live transfer was already offered up front (taken and unanswered, or
+  // declined) — go straight to scheduling instead of offering it twice.
+  if (session.officeOpen && !session.liveTransferOffered) {
     session.phase = 'attorney_now';
     const names = (session.attorneys || []).map(a => a.name).filter(Boolean).slice(0, 2);
     const whoEn = names.length === 2 ? ` We have ${names[0]} and ${names[1]} available.`
@@ -3576,6 +3580,8 @@ function currentShellPrompt(session) {
   switch (session?.phase) {
     case 'sms_consent':
       return P(session, `Is it okay if we send you a text to confirm your details? Yes or no.`, `¿Está bien si le enviamos un mensaje de texto para confirmar sus datos? Sí o no.`);
+    case 'live_transfer_offer':
+      return liveTransferOfferPrompt(session);
     case 'reason':
       return P(session, `Can you tell me briefly why you're calling?`, `¿Puede decirme brevemente por qué llama?`);
     case 'name':
@@ -3637,10 +3643,271 @@ function attorneyUnavailableLine(session) {
   );
 }
 
+// ── Live transfer: Rachel → attorney / paralegal ─────────────────────────────
+// Receptionist-tier feature (PLANS[plan].limits.live_transfer). During open
+// business hours, right after the caller says YES to confirmation texts,
+// Rachel offers to transfer them to the staff members marked "accepts live
+// transfers" in onboarding who are actually in the office right now.
+//
+// "In the office" is checked against every source we have — manual status,
+// out-of-office blocks, Google Calendar, and the iCal calendar link — and a
+// calendar that can't be read counts as NOT available (fail closed): offering
+// someone who's in court is worse than not offering a transfer at all.
+const LIVE_TRANSFER_LOOKAHEAD_MS    = 15 * 60 * 1000; // leaving for court in 10 min = not available
+const LIVE_TRANSFER_CHECK_BUDGET_MS = 6000;           // must finish while Rachel's greeting plays
+const LIVE_TRANSFER_MAX_OFFERED     = 5;
+const AWAY_EVENT_RE = /court|hearing|trial|arraignment|deposition|arbitration|mediation|docket|sentencing|\bplea\b|vacation|out of (the )?office|\booo\b|\bpto\b|holiday|\bleave\b|sick|personal day|time off|travel/i;
+const WINDOWS_TZ = {
+  'eastern standard time': 'America/New_York', 'central standard time': 'America/Chicago',
+  'mountain standard time': 'America/Denver', 'us mountain standard time': 'America/Phoenix',
+  'pacific standard time': 'America/Los_Angeles', 'alaskan standard time': 'America/Anchorage',
+  'hawaiian standard time': 'Pacific/Honolulu', 'utc': 'UTC',
+};
+
+function isParalegalRole(role) { return /paralegal|assistant/i.test(role || ''); }
+
+function validTimeZone(tz, fallback) {
+  if (!tz) return fallback;
+  const clean = String(tz).replace(/^"|"$/g, '');
+  const mapped = WINDOWS_TZ[clean.toLowerCase()] || clean;
+  try { new Intl.DateTimeFormat('en-US', { timeZone: mapped }); return mapped; } catch { return fallback; }
+}
+
+// YYYY-MM-DD for `date` as seen in `tz`.
+function zonedDateStr(date, tz) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+}
+
+function addDaysStr(dateStr, n) {
+  const d = new Date(`${dateStr}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+// Parses one DTSTART/DTEND line, honoring TZID, UTC "Z", and all-day dates.
+// Floating times (no zone) are read in the firm's time zone.
+function parseIcalWhen(line, firmTz) {
+  if (!line) return null;
+  const colon = line.indexOf(':');
+  if (colon < 0) return null;
+  const params = line.slice(0, colon), value = line.slice(colon + 1).trim();
+  const d = value.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (d) return { allDay: true, date: `${d[1]}-${d[2]}-${d[3]}` };
+  const t = value.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/);
+  if (!t) return null;
+  const dateStr = `${t[1]}-${t[2]}-${t[3]}`;
+  if (t[7]) return { at: new Date(Date.UTC(+t[1], +t[2] - 1, +t[3], +t[4], +t[5], +t[6])), dateStr, h: +t[4], m: +t[5], zone: 'UTC' };
+  const zone = validTimeZone((params.match(/TZID=([^;]+)/i) || [])[1], firmTz);
+  return { at: slotToUTC(dateStr, +t[4], +t[5], zone), dateStr, h: +t[4], m: +t[5], zone };
+}
+
+function parseIcalForAvailability(ical, firmTz) {
+  const events = [];
+  const unfolded = String(ical).replace(/\r?\n[ \t]/g, '');
+  for (const chunk of unfolded.split(/BEGIN:VEVENT/i).slice(1)) {
+    const body = chunk.split(/END:VEVENT/i)[0];
+    const line = key => (body.match(new RegExp(`(?:^|\\n)(${key}(?:;[^:\\r\\n]*)?:[^\\r\\n]*)`, 'i')) || [])[1] || '';
+    const val  = l => (l.includes(':') ? l.slice(l.indexOf(':') + 1).trim() : '');
+    if (val(line('STATUS')).toUpperCase() === 'CANCELLED') continue;
+    const start = parseIcalWhen(line('DTSTART'), firmTz);
+    if (!start) continue;
+    events.push({
+      summary:     val(line('SUMMARY')).replace(/\\,/g, ',').replace(/\\n/gi, ' '),
+      start,
+      end:         parseIcalWhen(line('DTEND'), firmTz),
+      transparent: val(line('TRANSP')).toUpperCase() === 'TRANSPARENT',
+      rrule:       val(line('RRULE')),
+    });
+  }
+  return events;
+}
+
+// Does a recurring event (RRULE) have an occurrence on `today`? Handles the
+// DAILY and WEEKLY rules calendars actually export for things like a weekly
+// docket; other frequencies are logged and skipped.
+function rruleOccursOn(ev, today) {
+  const rule = Object.fromEntries(ev.rrule.split(';').map(p => p.split('=')).filter(p => p.length === 2).map(([k, v]) => [k.toUpperCase(), v]));
+  const startDate = ev.start.allDay ? ev.start.date : zonedDateStr(ev.start.at, ev.start.zone);
+  if (today < startDate) return false;
+  if (rule.UNTIL) {
+    const u = rule.UNTIL.match(/^(\d{4})(\d{2})(\d{2})/);
+    if (u && today > `${u[1]}-${u[2]}-${u[3]}`) return false;
+  }
+  const days = Math.round((new Date(`${today}T12:00:00Z`) - new Date(`${startDate}T12:00:00Z`)) / 86400000);
+  const interval = Math.max(1, parseInt(rule.INTERVAL || '1', 10));
+  const count = rule.COUNT ? parseInt(rule.COUNT, 10) : null;
+  if (rule.FREQ === 'DAILY') return days % interval === 0 && (!count || days / interval < count);
+  if (rule.FREQ === 'WEEKLY') {
+    const DOW = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+    const todayDow = DOW[new Date(`${today}T12:00:00Z`).getUTCDay()];
+    const byDay = rule.BYDAY ? rule.BYDAY.split(',').map(s => s.slice(-2)) : [DOW[new Date(`${startDate}T12:00:00Z`).getUTCDay()]];
+    const weeks = Math.floor(days / 7);
+    return byDay.includes(todayDow) && weeks % interval === 0 && (!count || weeks / interval < count * Math.max(1, byDay.length));
+  }
+  console.log(`[live-transfer] recurring event "${ev.summary}" uses FREQ=${rule.FREQ} — not expanded`);
+  return false;
+}
+
+// Returns a reason string if this calendar says the person is away/busy now.
+function icalAwayReason(events, now, today, firmTz) {
+  for (const ev of events) {
+    // Resolve the occurrence that matters today (recurring) or the event itself.
+    let occ = ev;
+    if (ev.rrule) {
+      if (!rruleOccursOn(ev, today)) continue;
+      if (ev.start.allDay) {
+        occ = { ...ev, start: { allDay: true, date: today }, end: { allDay: true, date: addDaysStr(today, 1) } };
+      } else {
+        const durMs = ev.end?.at ? ev.end.at - ev.start.at : 60 * 60 * 1000;
+        const at = slotToUTC(today, ev.start.h, ev.start.m, ev.start.zone === 'UTC' ? firmTz : ev.start.zone);
+        occ = { ...ev, start: { at }, end: { at: new Date(at.getTime() + durMs) } };
+      }
+    }
+    if (occ.start.allDay) {
+      const endDate = occ.end?.allDay ? occ.end.date : addDaysStr(occ.start.date, 1); // DTEND is exclusive
+      if (occ.start.date <= today && today < endDate && AWAY_EVENT_RE.test(occ.summary)) return `all-day "${occ.summary}"`;
+      continue;
+    }
+    const s = occ.start.at, e = occ.end?.at || new Date(s.getTime() + 60 * 60 * 1000);
+    if (s <= now && now < e && !occ.transparent) return `in "${occ.summary || 'an event'}" right now`;
+    if (s > now && s - now <= LIVE_TRANSFER_LOOKAHEAD_MS && AWAY_EVENT_RE.test(occ.summary)) return `leaving soon for "${occ.summary}"`;
+  }
+  return null;
+}
+
+async function icalCalendarAway(calendarUrl, now, today, firmTz) {
+  const r = await fetch(calendarUrl, { headers: { 'User-Agent': 'IntakeAI-Calendar/1.0' }, signal: AbortSignal.timeout(5000) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const text = await r.text();
+  if (!/BEGIN:VCALENDAR/i.test(text)) throw new Error('not a calendar feed');
+  return icalAwayReason(parseIcalForAvailability(text, firmTz), now, today, firmTz);
+}
+
+async function googleCalendarAway(atty, now, today, firmTz) {
+  const accessToken = await getGoogleAccessToken(atty.attorney_token);
+  if (!accessToken) throw new Error('not authorized (reconnect Google Calendar)');
+  const dayStart = slotToUTC(today, 0, 0, firmTz);
+  const params = new URLSearchParams({
+    timeMin: dayStart.toISOString(),
+    timeMax: new Date(dayStart.getTime() + 24 * 60 * 60 * 1000).toISOString(),
+    singleEvents: 'true', orderBy: 'startTime', maxResults: '100',
+  });
+  const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${params}`, {
+    headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(5000),
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const { items = [] } = await r.json();
+  for (const ev of items) {
+    if (ev.status === 'cancelled') continue;
+    if ((ev.attendees || []).find(a => a.self)?.responseStatus === 'declined') continue;
+    const title = ev.summary || '';
+    if (ev.start?.date) { // all-day
+      const covers = ev.start.date <= today && today < (ev.end?.date || addDaysStr(ev.start.date, 1));
+      if (covers && (ev.eventType === 'outOfOffice' || AWAY_EVENT_RE.test(title))) return `all-day "${title || 'Out of office'}"`;
+      continue;
+    }
+    const s = new Date(ev.start?.dateTime), e = new Date(ev.end?.dateTime);
+    if (isNaN(s) || isNaN(e)) continue;
+    const away = ev.eventType === 'outOfOffice' || AWAY_EVENT_RE.test(title);
+    if (s <= now && now < e && (away || ev.transparency !== 'transparent')) return `in "${title || 'an event'}" right now`;
+    if (s > now && s - now <= LIVE_TRANSFER_LOOKAHEAD_MS && away) return `leaving soon for "${title || 'Out of office'}"`;
+  }
+  return null;
+}
+
+async function checkStaffAvailability(atty, session, now = new Date()) {
+  const firmTz = validTimeZone(session.firmTz, 'America/Chicago');
+  const today = zonedDateStr(now, firmTz);
+  if (['busy', 'court', 'out'].includes(String(atty.status || '').toLowerCase())) {
+    return { available: false, reason: `status is "${atty.status}"` };
+  }
+  if (dbPool && atty.attorney_token) {
+    const { rows } = await dbPool.query(
+      `SELECT reason FROM intakeai_ooo_blocks WHERE attorney_token=$1 AND start_date <= $2::date AND end_date >= $2::date LIMIT 1`,
+      [atty.attorney_token, today]
+    );
+    if (rows.length) return { available: false, reason: `out-of-office block today${rows[0].reason ? ` (${rows[0].reason})` : ''}` };
+  }
+  const sources = [];
+  if (atty.google_refresh_token) sources.push(['Google Calendar', () => googleCalendarAway(atty, now, today, firmTz)]);
+  if (atty.calendar_url)         sources.push(['calendar link',   () => icalCalendarAway(atty.calendar_url, now, today, firmTz)]);
+  if (!sources.length) return { available: true, reason: 'no calendar connected — checked status and out-of-office only', unverified: true };
+  const results = await Promise.all(sources.map(async ([label, fn]) => {
+    try { const away = await fn(); return away ? `${label}: ${away}` : null; }
+    catch (e) { return `${label} could not be read (${e.message})`; } // fail closed
+  }));
+  const blocked = results.filter(Boolean);
+  return blocked.length ? { available: false, reason: blocked.join('; ') } : { available: true, reason: 'calendar clear' };
+}
+
+// Staff marked for live transfer who are in the office right now, in the
+// firm's configured order. Always resolves (never throws) within the budget.
+async function findLiveTransferStaff(session) {
+  const staff = (session.attorneys || []).filter(a => a.live_transfer && (a.transfer_phone || a.phone));
+  if (!staff.length) {
+    console.log(`[live-transfer] firm "${session.firmName || '?'}": no staff marked for live transfer`);
+    return [];
+  }
+  const checks = Promise.all(staff.map(a =>
+    checkStaffAvailability(a, session).catch(e => ({ available: false, reason: `check failed (${e.message})` }))
+  ));
+  const timeout = new Promise(resolve => setTimeout(() => resolve(null), LIVE_TRANSFER_CHECK_BUDGET_MS));
+  const results = await Promise.race([checks, timeout]);
+  if (!results) {
+    console.warn(`[live-transfer] availability check exceeded ${LIVE_TRANSFER_CHECK_BUDGET_MS}ms — not offering a transfer on this call`);
+    return [];
+  }
+  const available = [];
+  staff.forEach((a, i) => {
+    const r = results[i];
+    console.log(`[live-transfer] ${a.name} (${a.role || 'associate'}): ${r.available ? 'AVAILABLE' : 'not available'} — ${r.reason}`);
+    if (r.available) available.push({ ...a, phone: toE164(a.transfer_phone || a.phone) });
+  });
+  return available.slice(0, LIVE_TRANSFER_MAX_OFFERED);
+}
+
+function liveTransferStaffLabel(a, lang) {
+  if (lang === 'es') return `${a.name}, ${isParalegalRole(a.role) ? 'asistente legal' : 'de nuestro equipo de abogados'}`;
+  return `${a.name}, ${isParalegalRole(a.role) ? 'paralegal' : 'attorney'}`;
+}
+
+function joinWithOr(items, lang) {
+  if (items.length <= 1) return items[0] || '';
+  return `${items.slice(0, -1).join(', ')}, ${lang === 'es' ? 'o' : 'or'} ${items[items.length - 1]}`;
+}
+
+function liveTransferOfferPrompt(session) {
+  const staff = session.liveTransferStaff || [];
+  return P(session,
+    `I can transfer you now to ${joinWithOr(staff.map(a => liveTransferStaffLabel(a, 'en')), 'en')}. Would you like to be transferred now? Yes or no.`,
+    `Puedo transferirle ahora con ${joinWithOr(staff.map(a => liveTransferStaffLabel(a, 'es')), 'es')}. ¿Le gustaría que le transfiera ahora? Sí o no.`
+  );
+}
+
+// Picks who the caller asked for ("yes, Maria" / "the paralegal"), if anyone.
+function pickLiveTransferTarget(staff, speech) {
+  const lower = String(speech || '').toLowerCase();
+  return staff.find(a => (a.name || '').toLowerCase().split(/\s+/).some(part => part.length > 2 && lower.includes(part)))
+      || (/paralegal|assistant|asistente/.test(lower) ? staff.find(a => isParalegalRole(a.role)) : null)
+      || (/attorney|lawyer|abogad/.test(lower) ? staff.find(a => !isParalegalRole(a.role)) : null)
+      || null;
+}
+
+const REASON_QUESTION_EN = `Can you tell me briefly why you're calling? For example — a car accident, a divorce, a criminal matter.`;
+const REASON_QUESTION_ES = `¿Puede decirme brevemente por qué llama? Por ejemplo — un accidente de auto, un divorcio, o un asunto penal.`;
+
+// Rachel comes back after nobody picked up — intake resumes where it left off.
+function liveTransferUnavailableLine(session) {
+  return P(session,
+    `It looks like they weren't able to pick up right now, so let's keep going. ${REASON_QUESTION_EN}`,
+    `Parece que no pudieron contestar en este momento, así que sigamos. ${REASON_QUESTION_ES}`
+  );
+}
+
 // §6 — hand the live call to Twilio's <Dial>. A Media Stream cannot dial, so we
 // rewrite the in-progress call's TwiML over the REST API. The <Dial action> URL
 // brings Rachel back if nobody answers. THE CALL NEVER JUST DIES.
-async function dialAttorneyFromStream(callSid, atty, session) {
+async function dialAttorneyFromStream(callSid, atty, session, resume = 'attorney_unavailable') {
   if (!TWILIO_SID || !TWILIO_TOKEN || !callSid || !atty?.phone) return false;
   const qs = new URLSearchParams({
     sid:   callSid,
@@ -3650,10 +3917,15 @@ async function dialAttorneyFromStream(callSid, atty, session) {
     close: session.firmClose   || '17:00',
     lang:  session.lang        || 'en',
     from:  session.phone       || '',
+    resume,
   }).toString();
   const action = escapeXmlAttr(`${APP_URL}/api/phone/stream-dial-fallback?${qs}`);
+  // Live transfers show the caller's own number, so whoever picks up knows
+  // who's on the line (Twilio allows the inbound caller's number here).
+  const callerIdAttr = resume === 'live_transfer_unavailable' && /^\+\d{8,15}$/.test(session.phone || '')
+    ? ` callerId="${escapeXmlAttr(session.phone)}"` : '';
   // Four rings. US ring cadence is ~6s, so 24s.
-  const xml = `<Response><Dial timeout="24" action="${action}" method="POST"><Number>${atty.phone}</Number></Dial></Response>`;
+  const xml = `<Response><Dial timeout="24"${callerIdAttr} action="${action}" method="POST"><Number>${atty.phone}</Number></Dial></Response>`;
   try {
     const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
     const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Calls/${callSid}.json`, {
@@ -4077,12 +4349,54 @@ async function processStreamIntake(session, speech, callSid) {
       }
       const reg = callerRegistry.get(callSid);
       if (reg) reg.smsConsent = session.smsConsent;
-      session.phase = 'reason';
       console.log(`[stream] SMS consent = ${session.smsConsent}`);
+
+      // Live transfer offer — only after a YES to texts, only while the office
+      // is open, only to staff the availability check cleared.
+      if (session.smsConsent === true && session.liveTransferCheck && !session.liveTransferOffered) {
+        const staff = await session.liveTransferCheck;
+        if (staff.length && isBusinessHours(session.firmTz, session.firmOpen, session.firmClose)) {
+          session.liveTransferOffered = true;
+          session.liveTransferStaff   = staff;
+          session.phase = 'live_transfer_offer';
+          return { text: P(session, `Thank you. `, `Gracias. `) + liveTransferOfferPrompt(session) };
+        }
+      }
+      session.phase = 'reason';
       return { text: P(session,
         `Thank you. Can you tell me briefly why you're calling? For example — a car accident, a divorce, a criminal matter.`,
         `Gracias. ¿Puede decirme brevemente por qué llama? Por ejemplo — un accidente de auto, un divorcio, o un asunto penal.`
       )};
+    }
+
+    // ── Live transfer offer (receptionist tier) ──────────────────────────────
+    // yes → ring that person for 4 rings; answered = Rachel drops off, not
+    // answered = Rachel comes back and intake continues (see
+    // live_transfer_unavailable). no → straight on with intake.
+    case 'live_transfer_offer': {
+      const staff  = session.liveTransferStaff || [];
+      const named  = pickLiveTransferTarget(staff, speech);
+      const declined = saidNo(speech); // "no, please continue" says "please" too — a no always wins
+      const wantsIt = !declined && (saidYes(speech) || !!named);
+      if (wantsIt && staff.length) {
+        const target = named || staff[0];
+        session.transferTo = target;
+        session.liveTransferAttempted = true;
+        console.log(`[live-transfer] caller accepted — ringing ${target.name} (${target.role || 'associate'})`);
+        return {
+          text: P(session, `Please hold while I transfer you to ${target.name}.`, `Por favor espere mientras le transfiero con ${target.name}.`),
+          transfer: target,
+          transferResume: 'live_transfer_unavailable',
+        };
+      }
+      if (!declined) {
+        session.liveTransferAttempts = (session.liveTransferAttempts || 0) + 1;
+        if (session.liveTransferAttempts < 2) {
+          return { text: P(session, `Sorry — `, `Disculpe — `) + liveTransferOfferPrompt(session) };
+        }
+      }
+      session.phase = 'reason';
+      return { text: P(session, `No problem. ${REASON_QUESTION_EN}`, `Sin problema. ${REASON_QUESTION_ES}`) };
     }
 
     // ── §2 Why are you calling ───────────────────────────────────────────────
@@ -4885,7 +5199,12 @@ function setupStreamWss(wss) {
         await speak(result.text);
 
         if (result.transfer) {
-          const placed = await dialAttorneyFromStream(callSid, result.transfer, session);
+          const placed = await dialAttorneyFromStream(callSid, result.transfer, session, result.transferResume);
+          if (!placed && result.transferResume === 'live_transfer_unavailable') {
+            session.phase = 'reason';
+            await speak(liveTransferUnavailableLine(session));
+            return;
+          }
           if (!placed) {
             // The transfer couldn't even be placed. Stay on the line and keep going.
             session.phase = 'appt_pref';
@@ -5075,6 +5394,20 @@ function setupStreamWss(wss) {
           // Coming back from a transfer nobody answered. phoneSessions is keyed by
           // CallSid and survives the stream teardown, so the caller keeps their
           // name and their matter — they do NOT start over.
+          if (resume === 'live_transfer_unavailable') {
+            const prior = phoneSessions.get(callSid);
+            if (prior) {
+              session = prior;
+              if (!session.phone && callerPhone) session.phone = callerPhone;
+              session.phase = 'reason'; // the question right after SMS consent — where the offer happened
+              dgWs = initDeepgram();
+              await speak(liveTransferUnavailableLine(session));
+              if (!dgReady) await new Promise(r => setTimeout(r, 500));
+              listening = true;
+              return;
+            }
+            log('live-transfer resume requested but no prior session — starting fresh');
+          }
           if (resume === 'attorney_unavailable') {
             const prior = phoneSessions.get(callSid);
             if (prior) {
@@ -5158,7 +5491,7 @@ function setupStreamWss(wss) {
               const callerEntry = callerRegistry.get(callSid);
               const callerStateCode = callerEntry?.callerState || '';
               const [{ rows: cr }, { rows: ar }] = await Promise.all([
-                dbPool.query(`SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [token]),
+                dbPool.query(`SELECT firm_name, plan FROM intakeai_clients WHERE client_token=$1`, [token]),
                 dbPool.query(
                   `SELECT a.* FROM intakeai_attorneys a
                    LEFT JOIN intakeai_offices o ON o.id=a.office_id AND o.client_token=a.client_token
@@ -5170,7 +5503,14 @@ function setupStreamWss(wss) {
                 ),
               ]);
               session.firmName  = cr[0]?.firm_name || '';
+              session.plan      = cr[0]?.plan || 'starter';
               session.attorneys = ar || [];
+              // Live transfer (receptionist tier, open hours only): check who's
+              // actually in the office while the greeting plays, so the answer
+              // is ready by the time the caller agrees to texts.
+              if (PLANS[session.plan]?.limits?.live_transfer && session.officeOpen) {
+                session.liveTransferCheck = findLiveTransferStaff(session);
+              }
               if (callerStateCode) log(`State routing: caller from ${callerStateCode}, prioritized ${ar.filter(a => a.office_id).length} office attorneys`);
             } catch (e) { log(`db err: ${e.message}`); }
           } else if (!token && dbPool) {
@@ -7665,6 +8005,15 @@ app.post('/api/phone/call-status', async (req, res) => {
   // webhook runs, so the flag is mirrored onto the callerRegistry entry too.
   if (session?.smsSent || caller?.smsSent) return;
 
+  // Caller was live-transferred and spoke with the firm directly — no
+  // "we'll reach out" text.
+  if (session?.liveTransferConnected || caller?.liveTransferConnected) {
+    console.log(`Phone status-callback: ${status} for ...${phone.slice(-4)} — live transfer connected, no text`);
+    callerRegistry.delete(callSid);
+    phoneSessions.delete(callSid);
+    return;
+  }
+
   // Build the text message based on how much info was collected
   let body;
   if (name && email) {
@@ -7919,7 +8268,16 @@ app.post('/api/phone/stream-dial-fallback', (req, res) => {
   // current behavior, which silently drops EVERY voicemail pickup.
   const VOICEMAIL_DURATION_THRESHOLD_S = 25;
   const reallyAnswered = status === 'completed' && duration > VOICEMAIL_DURATION_THRESHOLD_S;
+  const resumeType = ['attorney_unavailable', 'live_transfer_unavailable'].includes(req.query.resume)
+    ? req.query.resume : 'attorney_unavailable';
   if (reallyAnswered) {
+    // Staff picked up — Rachel is already off the call. Remember it so the
+    // post-call "someone will reach out" text isn't sent to someone who just
+    // spoke with the firm.
+    const s = phoneSessions.get(callSid);
+    if (s && resumeType === 'live_transfer_unavailable') s.liveTransferConnected = true;
+    const reg = callerRegistry.get(callSid);
+    if (reg && resumeType === 'live_transfer_unavailable') reg.liveTransferConnected = true;
     return res.type('text/xml').send('<Response><Hangup/></Response>');
   }
 
@@ -7934,7 +8292,7 @@ app.post('/api/phone/stream-dial-fallback', (req, res) => {
     close:  req.query.close || '17:00',
     lang:   req.query.lang  || 'en',
     from:   req.query.from  || '',
-    resume: 'attorney_unavailable',
+    resume: resumeType,
   }).toString();
   const url = `${wsBase}/api/phone/stream?${qs}`.replace(/&/g, '&amp;');
   res.type('text/xml').send(`<Response><Connect><Stream url="${url}"/></Connect></Response>`);
@@ -10833,9 +11191,10 @@ app.post('/api/onboarding/save', async (req, res) => {
         const attyToken = i === 0 ? primaryToken : generateToken(16);
         const role = atty.role || 'associate';
         await dbPool.query(
-          `INSERT INTO intakeai_attorneys (attorney_token, client_token, name, phone, email, role, rotation_order, calendar_url)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [attyToken, token, atty.name || firmName, atty.phone || '', atty.email || '', role, i * 10, atty.calendarUrl || null]
+          `INSERT INTO intakeai_attorneys (attorney_token, client_token, name, phone, email, role, rotation_order, calendar_url, live_transfer, transfer_phone)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+          [attyToken, token, atty.name || firmName, atty.phone || '', atty.email || '', role, i * 10, atty.calendarUrl || null,
+           !!atty.liveTransfer, atty.transferPhone ? toE164(atty.transferPhone) : null]
         );
         // Create dashboard login account
         const resetToken   = generateToken();
@@ -12454,6 +12813,7 @@ const PLANS = {
       max_leads_per_month:       null,
       managed:                   false,
       phone_intake:              false,
+      live_transfer:             false, // Rachel → attorney/paralegal live transfer (receptionist tiers)
       bilingual:                 false,
       vip_routing:               false,
       smart_routing:             false,
@@ -12500,6 +12860,7 @@ const PLANS = {
       max_leads_per_month:       null,
       managed:                   true,
       phone_intake:              true,
+      live_transfer:             true, // Rachel → attorney/paralegal live transfer (receptionist tiers)
       bilingual:                 true,
       vip_routing:               true,
       smart_routing:             false,
@@ -12546,6 +12907,7 @@ const PLANS = {
       max_leads_per_month:       null,
       managed:                   true,
       phone_intake:              true,
+      live_transfer:             true, // Rachel → attorney/paralegal live transfer (receptionist tiers)
       bilingual:                 true,
       vip_routing:               true,
       smart_routing:             true,
@@ -12602,6 +12964,7 @@ const PLANS = {
       max_leads_per_month:       null,
       managed:                   true,
       phone_intake:              true,
+      live_transfer:             true, // Rachel → attorney/paralegal live transfer (receptionist tiers)
       bilingual:                 true,
       vip_routing:               true,
       smart_routing:             true,
@@ -14058,6 +14421,10 @@ async function initDb() {
     // and /api/attorney/bypass-code. Uniqueness is enforced per firm (client_token)
     // at the application level, not here — two different firms can share a code.
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS bypass_code TEXT`);
+    // Live transfer (receptionist tier): who Rachel may transfer callers to, and
+    // the number to ring if it isn't their alert mobile.
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS live_transfer BOOLEAN DEFAULT FALSE`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS transfer_phone TEXT`);
 
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_attorney_cases (

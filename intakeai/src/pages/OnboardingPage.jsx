@@ -265,6 +265,36 @@ function AttorneyCard({ atty, index, onChange, onRemove, canRemove, showRole = t
         </div>
       </div>
 
+      {showRole && (
+        <div className="rounded-lg border border-violet-100 bg-white p-3 space-y-2">
+          <label className="flex items-start gap-2 text-xs text-gray-700 cursor-pointer">
+            <input type="checkbox" checked={!!atty.liveTransfer}
+              onChange={e => onChange('liveTransfer', e.target.checked)}
+              className="mt-0.5 accent-violet-600" />
+            <span>
+              <span className="font-semibold text-gray-900">Accept live transfers from Rachel</span>
+              {' '}— during business hours, Rachel offers callers a transfer straight to this person when their calendar shows they're in the office.
+            </span>
+          </label>
+          {atty.liveTransfer && (
+            <div className="space-y-2">
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">
+                  Transfer number <span className="font-normal text-gray-400">(if different from mobile)</span>
+                </label>
+                <Input type="tel" value={atty.transferPhone || ''} onChange={v => onChange('transferPhone', v)}
+                  placeholder="Direct line or cell" />
+              </div>
+              {!atty.calendarUrl && (
+                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-md px-2 py-1.5">
+                  Connect this person&rsquo;s calendar below so Rachel can tell when they&rsquo;re in court or out of the office. Without it, she only checks their status and out-of-office dates.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       <div>
         <button type="button" onClick={() => setShowCal(s => !s)}
           className="flex items-center gap-1.5 text-xs text-violet-600 hover:text-violet-700 font-medium">
@@ -857,7 +887,7 @@ export default function OnboardingPage() {
     website:        '',
     attorneyCount:  '',
     practiceAreas:  [],
-    attorneys:      [{ name: '', email: '', phone: '', role: 'associate', calendarUrl: '' }],
+    attorneys:      [{ name: '', email: '', phone: '', role: 'associate', calendarUrl: '', liveTransfer: false, transferPhone: '' }],
     voice:          'Polly.Joanna',
     forwardNumber:  '',
     timezone:       'America/Chicago',
@@ -888,7 +918,7 @@ export default function OnboardingPage() {
     if (maxSeats !== null && data.attorneys.length >= maxSeats) return;
     setData(d => ({
       ...d,
-      attorneys: [...d.attorneys, { name: '', email: '', phone: '', role: 'associate', calendarUrl: '' }],
+      attorneys: [...d.attorneys, { name: '', email: '', phone: '', role: 'associate', calendarUrl: '', liveTransfer: false, transferPhone: '' }],
     }));
   };
 
