@@ -680,6 +680,7 @@ export default function AttorneyDashboard() {
   const [usageBuying, setUsageBuying]         = useState('');
   const [usageMsg, setUsageMsg]               = useState(null); // { ok, text }
   const [ownerAddons, setOwnerAddons]         = useState(null);
+  const [addonConfirm, setAddonConfirm]       = useState(null); // product awaiting "are you sure"
   const [cancelling, setCancelling]           = useState(false);
   const [cancelConfirm, setCancelConfirm]     = useState(false);
   const [plans, setPlans]                     = useState([]);
@@ -1869,8 +1870,9 @@ export default function AttorneyDashboard() {
     } catch { /* silent */ }
   };
 
+  // Only called from the "Yes, add" button in the are-you-sure bubble.
   const buyAddonBox = async (p) => {
-    if (!window.confirm(`Add a ${p.label} usage box?\n\n$${p.box_price} for ${p.box_units} more ${p.unit}, charged once to your card on file. Good through the end of this billing month. It will not repeat.`)) return;
+    setAddonConfirm(null);
     setUsageBuying(p.key); setUsageMsg(null);
     try {
       const res = await fetch('/api/usage/addon', {
@@ -8153,7 +8155,7 @@ export default function AttorneyDashboard() {
                           {p.used > 0 ? `${p.used} ${p.unit} this billing month. ` : ''}{p.label} isn't part of your current plan.
                         </p>
                       )}
-                      <button onClick={() => buyAddonBox(p)} disabled={!!usageBuying || !p.on_plan}
+                      <button onClick={() => { setUsageMsg(null); setAddonConfirm(p); }} disabled={!!usageBuying || !p.on_plan}
                         className="mt-4 w-full py-2.5 rounded-xl text-white text-sm font-semibold transition-colors disabled:opacity-40"
                         style={{ background: k === 'rachel' ? '#16a34a' : '#2563eb' }}>
                         {usageBuying === k ? 'Processing payment…' : `Add ${p.label} box — $${p.box_price} for ${p.box_units} ${p.unit}`}
@@ -8162,6 +8164,35 @@ export default function AttorneyDashboard() {
                   );
                 })}
               </div>
+
+              {addonConfirm && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+                  onClick={() => setAddonConfirm(null)}>
+                  <div className="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6" onClick={e => e.stopPropagation()}>
+                    <p className="text-lg font-bold text-gray-900">
+                      Are you sure you want to add {addonConfirm.unit} to {addonConfirm.label}?
+                    </p>
+                    <p className="text-sm text-gray-600 mt-2">
+                      This adds <b>{addonConfirm.box_units} {addonConfirm.unit}</b> to {addonConfirm.label} and charges
+                      {' '}<b>${addonConfirm.box_price}</b> once to your card on file.
+                    </p>
+                    <p className="text-xs text-gray-500 mt-2">
+                      Good through the end of this billing month ({fmtDate(usage.period_end)}). It will not repeat.
+                    </p>
+                    <div className="flex gap-2 mt-5">
+                      <button onClick={() => setAddonConfirm(null)}
+                        className="flex-1 py-2.5 rounded-xl border border-gray-300 text-gray-700 text-sm font-semibold hover:bg-gray-50">
+                        Cancel
+                      </button>
+                      <button onClick={() => buyAddonBox(addonConfirm)}
+                        className="flex-1 py-2.5 rounded-xl text-white text-sm font-semibold"
+                        style={{ background: addonConfirm.key === 'rachel' ? '#16a34a' : '#2563eb' }}>
+                        Yes, add and charge ${addonConfirm.box_price}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
                 <p className="font-semibold text-gray-900 text-sm">Billing contact</p>
