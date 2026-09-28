@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import OnboardingTab from './OnboardingTab';
+import ProspectsTab from './ProspectsTab';
 import {
   Scale, LogOut, Phone, Mail, Globe, Clock, User,
   AlertCircle, ChevronDown, RefreshCw, Shield, Trash2, Mic, Star, Plus,
@@ -5534,7 +5535,7 @@ export default function AttorneyDashboard() {
             <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-max min-w-full">
               {[
                 { id: 'home',       label: '🏠 Home' },
-                ...(effectiveIsOwner ? [{ id: 'onboarding', label: '🚀 Onboarding' }] : []),
+                ...(effectiveIsOwner ? [{ id: 'onboarding', label: '🚀 Onboarding' }, { id: 'prospects', label: '🔎 Prospects' }] : []),
                 { id: 'new',       label: `New (${leads.length})` },
                 { id: 'mine',       label: `My Leads (${myLeads.length})` },
                 { id: 'voicemail',   label: 'Voicemail', badge: unheardCount },
@@ -8097,6 +8098,7 @@ export default function AttorneyDashboard() {
         )}
 
         {tab === 'onboarding' && effectiveIsOwner && <OnboardingTab />}
+        {tab === 'prospects'  && effectiveIsOwner && <ProspectsTab />}
 
         {tab === 'addons' && (() => {
           const fmtDate = d => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '—';

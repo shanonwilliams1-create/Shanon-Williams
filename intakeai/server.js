@@ -11,6 +11,7 @@ import { WebSocket as WsClient, WebSocketServer } from 'ws';
 import { promisify } from 'util';
 import { createRequire } from 'module';
 import pg from 'pg';
+import { runProspectCrawl, PRACTICE_AREAS, STATE_CODES, OSM_ATTRIBUTION } from './prospectCrawler.js';
 const require = createRequire(import.meta.url);
 const nodemailer = require('nodemailer');
 const { Pool } = pg;
@@ -14535,6 +14536,124 @@ app.get('/api/admin/addon-purchases', requireAttorneyAuth, requireOwner, async (
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Prospect Crawler (owner only) ────────────────────────────────────────────
+// One run at a time, in the background. Progress lives in memory; firms are
+// upserted into intakeai_prospect_firms as they're found. Re-finding a firm
+// merges its practice areas instead of duplicating it.
+let crawlJob = null;
+
+async function saveProspect(f) {
+  await dbPool.query(
+    `INSERT INTO intakeai_prospect_firms
+       (domain, firm_name, website, phone, email, street, city, state, zip, practices, sources, status, skip_reason, location)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+     ON CONFLICT (domain) DO UPDATE SET
+       firm_name   = COALESCE(NULLIF(EXCLUDED.firm_name,''), intakeai_prospect_firms.firm_name),
+       phone       = COALESCE(NULLIF(EXCLUDED.phone,''), intakeai_prospect_firms.phone),
+       email       = COALESCE(NULLIF(EXCLUDED.email,''), intakeai_prospect_firms.email),
+       street      = COALESCE(NULLIF(EXCLUDED.street,''), intakeai_prospect_firms.street),
+       city        = COALESCE(NULLIF(EXCLUDED.city,''), intakeai_prospect_firms.city),
+       state       = COALESCE(NULLIF(EXCLUDED.state,''), intakeai_prospect_firms.state),
+       zip         = COALESCE(NULLIF(EXCLUDED.zip,''), intakeai_prospect_firms.zip),
+       practices   = (SELECT string_agg(DISTINCT p, ', ') FROM unnest(string_to_array(
+                        COALESCE(intakeai_prospect_firms.practices,'') || ', ' || COALESCE(EXCLUDED.practices,''), ', ')) p WHERE p <> ''),
+       sources     = (SELECT string_agg(DISTINCT s, ', ') FROM unnest(string_to_array(
+                        COALESCE(intakeai_prospect_firms.sources,'') || ', ' || COALESCE(EXCLUDED.sources,''), ', ')) s WHERE s <> ''),
+       status      = EXCLUDED.status,
+       skip_reason = EXCLUDED.skip_reason,
+       checked_at  = NOW()`,
+    [f.domain, f.firm_name, f.website, f.phone, f.email, f.street, f.city, (f.state || '').toUpperCase().slice(0, 20), f.zip,
+     (f.practices || []).join(', '), (f.sources || []).join(', '), f.status, f.skip_reason, f.location]
+  );
+}
+
+app.get('/api/admin/crawler/options', requireAttorneyAuth, requireOwner, (req, res) => {
+  res.json({ practice_areas: PRACTICE_AREAS, states: STATE_CODES, attribution: OSM_ATTRIBUTION });
+});
+
+// POST /api/admin/crawler/start { city, state, zip, practices[], max_sites }
+app.post('/api/admin/crawler/start', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  if (crawlJob?.status === 'running') return res.status(409).json({ error: 'A crawl is already running. Stop it or wait for it to finish.' });
+  const { city = '', state = '', zip = '', max_sites } = req.body || {};
+  const practices = Array.isArray(req.body?.practices) ? req.body.practices.filter(p => PRACTICE_AREAS.includes(p)) : PRACTICE_AREAS;
+  if (!String(city).trim() && !String(state).trim() && !String(zip).trim()) return res.status(400).json({ error: 'Enter a city, state, or ZIP code.' });
+  const job = crawlJob = {
+    id: Date.now(), status: 'running', started_at: new Date(), location: { city, state, zip },
+    practices: practices.length, progress: {}, log: [], result: null, stop: false,
+  };
+  const log = m => { job.log.push(`${new Date().toLocaleTimeString('en-US', { timeZone: 'America/Chicago' })} ${m}`); job.log = job.log.slice(-50); console.log(`[crawler] ${m}`); };
+  log(`Started: ${[city, state, zip].filter(Boolean).join(' ')} — ${practices.length} practice areas`);
+  runProspectCrawl({
+    location: { city, state, zip }, practices,
+    maxSites: Math.min(Math.max(parseInt(max_sites, 10) || 250, 10), 1000),
+    save: f => saveProspect(f).catch(e => log(`save error: ${e.message}`)),
+    log, shouldStop: () => job.stop, progress: p => { job.progress = { ...job.progress, ...p }; },
+  }).then(r => {
+    job.result = r; job.status = job.stop ? 'stopped' : 'done'; job.finished_at = new Date();
+    log(`Finished: ${r.qualified} qualified, ${r.skipped} skipped, ${r.checked} sites checked`);
+  }).catch(e => { job.status = 'error'; job.finished_at = new Date(); log(`Error: ${e.message}`); });
+  res.json({ ok: true, job: { ...job, stop: undefined } });
+});
+
+app.post('/api/admin/crawler/stop', requireAttorneyAuth, requireOwner, (req, res) => {
+  if (crawlJob?.status === 'running') crawlJob.stop = true;
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/crawler/job', requireAttorneyAuth, requireOwner, (req, res) => {
+  res.json({ job: crawlJob ? { ...crawlJob, stop: undefined } : null });
+});
+
+function prospectFilter(q) {
+  const where = [], params = [];
+  const add = (sql, v) => { params.push(v); where.push(sql.replace('?', `$${params.length}`)); };
+  if (q.status && q.status !== 'all') add('status = ?', q.status);
+  if (q.state)  add('UPPER(state) = UPPER(?)', q.state);
+  if (q.city)   add('city ILIKE ?', `%${q.city}%`);
+  if (q.search) {
+    params.push(`%${q.search}%`);
+    const n = `$${params.length}`;
+    where.push(`(firm_name ILIKE ${n} OR website ILIKE ${n} OR practices ILIKE ${n} OR email ILIKE ${n})`);
+  }
+  return { sql: where.length ? `WHERE ${where.join(' AND ')}` : '', params };
+}
+
+app.get('/api/admin/crawler/prospects', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const f = prospectFilter(req.query);
+    const [{ rows }, { rows: counts }] = await Promise.all([
+      dbPool.query(`SELECT * FROM intakeai_prospect_firms ${f.sql} ORDER BY checked_at DESC LIMIT 1000`, f.params),
+      dbPool.query(`SELECT status, COUNT(*)::int AS n FROM intakeai_prospect_firms GROUP BY status`),
+    ]);
+    res.json({ prospects: rows, counts: Object.fromEntries(counts.map(c => [c.status, c.n])), attribution: OSM_ATTRIBUTION });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/api/admin/crawler/prospects.csv', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).send('No database');
+  try {
+    const f = prospectFilter(req.query);
+    const { rows } = await dbPool.query(`SELECT * FROM intakeai_prospect_firms ${f.sql} ORDER BY state, city, firm_name`, f.params);
+    const cols = ['firm_name', 'phone', 'email', 'website', 'street', 'city', 'state', 'zip', 'practices', 'status', 'skip_reason', 'sources', 'found_at'];
+    const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = [cols.join(','), ...rows.map(r => cols.map(c => esc(c === 'found_at' && r[c] ? new Date(r[c]).toISOString().slice(0, 10) : r[c])).join(',')),
+      '', esc(OSM_ATTRIBUTION)].join('\n');
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="brantvale-prospects-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send(csv);
+  } catch (e) { res.status(500).send(e.message); }
+});
+
+app.delete('/api/admin/crawler/prospects/:id', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    await dbPool.query(`DELETE FROM intakeai_prospect_firms WHERE id=$1`, [parseInt(req.params.id, 10)]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Owner Onboarding Tab ──────────────────────────────────────────────────────
 // Backs the owner-only "Onboarding" dashboard tab: one checklist per firm. The
 // step list and wording live in the dashboard; this side supplies automatic
@@ -15375,6 +15494,30 @@ async function initDb() {
     `);
     await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_addon_purchases_client ON intakeai_addon_purchases(client_token, created_at DESC)`);
     await dbPool.query(`ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS billing_attorney_token TEXT`);
+    // Prospect crawler results (see prospectCrawler.js). Deliberately separate
+    // from intakeai_firms: nothing here is ever emailed automatically.
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_prospect_firms (
+        id           SERIAL PRIMARY KEY,
+        domain       TEXT UNIQUE NOT NULL,
+        firm_name    TEXT,
+        website      TEXT,
+        phone        TEXT,
+        email        TEXT,
+        street       TEXT,
+        city         TEXT,
+        state        TEXT,
+        zip          TEXT,
+        practices    TEXT,
+        sources      TEXT,
+        status       TEXT NOT NULL,
+        skip_reason  TEXT,
+        location     TEXT,
+        found_at     TIMESTAMPTZ DEFAULT NOW(),
+        checked_at   TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_prospect_firms_state ON intakeai_prospect_firms(state, city)`);
     // Owner Onboarding tab: manual checklist ticks per firm, with who and when.
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_onboarding_steps (
