@@ -14535,6 +14535,150 @@ app.get('/api/admin/addon-purchases', requireAttorneyAuth, requireOwner, async (
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Owner Onboarding Tab ──────────────────────────────────────────────────────
+// Backs the owner-only "Onboarding" dashboard tab: one checklist per firm. The
+// step list and wording live in the dashboard; this side supplies automatic
+// checks (things the app can see for itself) and stores the manual ticks with
+// who ticked them and when.
+async function onboardingAutoChecks(ct) {
+  const { rows: cr } = await dbPool.query(
+    `SELECT client_token, firm_name, plan, subscription_status, created_at, plan_activated_at,
+            square_customer_id, square_subscription_id, stripe_customer_id, stripe_subscription_id,
+            provisioned_number, forward_number, timezone, business_open, business_close, call_mode,
+            receptionist_enabled, billing_attorney_token, website
+       FROM intakeai_clients WHERE client_token=$1`, [ct]);
+  const c = cr[0];
+  if (!c) return null;
+  const count = (sql, params) => dbPool.query(sql, params).then(r => parseInt(r.rows[0]?.n || 0, 10)).catch(() => 0);
+  const [attorneys, calls, leads, chats] = await Promise.all([
+    dbPool.query(
+      `SELECT a.attorney_token, a.name, a.email, a.phone, a.role,
+              (acc.password_hash IS NOT NULL) AS has_login
+         FROM intakeai_attorneys a
+         LEFT JOIN intakeai_attorney_accounts acc ON acc.attorney_token = a.attorney_token
+        WHERE a.client_token=$1 AND COALESCE(a.active,true)=true ORDER BY a.rotation_order, a.id`, [ct]
+    ).then(r => r.rows).catch(() => []),
+    count(`SELECT COUNT(*) AS n FROM intakeai_call_log WHERE client_token=$1`, [ct]),
+    count(`SELECT COUNT(*) AS n FROM intakeai_leads WHERE client_token=$1`, [ct]),
+    count(`SELECT COUNT(*) AS n FROM intakeai_usage_events WHERE client_token=$1 AND product='alex'`, [ct]),
+  ]);
+  return {
+    firm: c,
+    attorneys,
+    auto: {
+      firm_created:     true,
+      attorneys_added:  attorneys.length > 0,
+      logins_set:       attorneys.length > 0 && attorneys.every(a => a.has_login),
+      card_on_file:     !!(c.square_customer_id || c.stripe_customer_id),
+      subscription:     !!(c.square_subscription_id || c.stripe_subscription_id),
+      phone_number:     !!c.provisioned_number,
+      billing_contact:  !!c.billing_attorney_token,
+      receptionist:     !!c.receptionist_enabled,
+      first_call:       calls > 0,
+      first_lead:       leads > 0,
+      first_chat:       chats > 0,
+    },
+    counts: { calls, leads, chats },
+  };
+}
+
+// GET /api/admin/onboarding/firms — every firm with its checklist progress
+app.get('/api/admin/onboarding/firms', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT c.client_token, c.firm_name, c.plan, c.subscription_status, c.created_at,
+              COUNT(s.step_key) FILTER (WHERE s.done) AS manual_done,
+              MAX(CASE WHEN s.step_key='go_live' AND s.done THEN s.done_at END) AS live_at
+         FROM intakeai_clients c
+         LEFT JOIN intakeai_onboarding_steps s ON s.client_token = c.client_token
+        GROUP BY c.client_token, c.firm_name, c.plan, c.subscription_status, c.created_at
+        ORDER BY c.created_at DESC`);
+    res.json({ firms: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/admin/onboarding/:ct — one firm's checklist: auto checks + manual ticks
+app.get('/api/admin/onboarding/:ct', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const data = await onboardingAutoChecks(req.params.ct);
+    if (!data) return res.status(404).json({ error: 'Firm not found' });
+    const { rows: steps } = await dbPool.query(
+      `SELECT step_key, done, done_at, done_by, note FROM intakeai_onboarding_steps WHERE client_token=$1`, [req.params.ct]);
+    const f = data.firm;
+    res.json({
+      ...data,
+      steps: Object.fromEntries(steps.map(s => [s.step_key, s])),
+      widget_snippet: `<script src="https://www.brantvale.com/widget.js" data-token="${f.client_token}"></script>`,
+      webhook_url: `${APP_URL}/api/phone/inbound?forward=${encodeURIComponent(f.forward_number || '')}&tz=${encodeURIComponent(f.timezone || 'America/Chicago')}&open=${f.business_open || '09:00'}&close=${f.business_close || '17:00'}&mode=${f.call_mode || 'afterhours'}&token=${f.client_token}`,
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PUT /api/admin/onboarding/:ct/step { step_key, done, note } — manual tick
+app.put('/api/admin/onboarding/:ct/step', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const key = String(req.body?.step_key || '').slice(0, 60);
+  if (!/^[a-z0-9_]+$/.test(key)) return res.status(400).json({ error: 'Bad step' });
+  const done = !!req.body?.done;
+  const note = req.body?.note !== undefined ? String(req.body.note).slice(0, 2000) : null;
+  try {
+    await dbPool.query(
+      `INSERT INTO intakeai_onboarding_steps (client_token, step_key, done, done_at, done_by, note)
+       VALUES ($1,$2,$3, CASE WHEN $3 THEN NOW() END, $4, $5)
+       ON CONFLICT (client_token, step_key) DO UPDATE SET
+         done    = EXCLUDED.done,
+         done_at = CASE WHEN EXCLUDED.done AND NOT intakeai_onboarding_steps.done THEN NOW()
+                        WHEN EXCLUDED.done THEN intakeai_onboarding_steps.done_at END,
+         done_by = CASE WHEN EXCLUDED.done THEN EXCLUDED.done_by END,
+         note    = COALESCE(EXCLUDED.note, intakeai_onboarding_steps.note)`,
+      [req.params.ct, key, done, req.attorney.name || '', note]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PUT /api/admin/onboarding/:ct/billing-contact — owner sets it for any firm
+app.put('/api/admin/onboarding/:ct/billing-contact', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const token = String(req.body?.attorney_token || '');
+  try {
+    if (token) {
+      const { rows } = await dbPool.query(
+        `SELECT 1 FROM intakeai_attorneys WHERE attorney_token=$1 AND client_token=$2`, [token, req.params.ct]);
+      if (!rows.length) return res.status(400).json({ error: 'That attorney is not part of this firm.' });
+    }
+    await dbPool.query(`UPDATE intakeai_clients SET billing_attorney_token=$1 WHERE client_token=$2`, [token || null, req.params.ct]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/admin/onboarding/:ct/number-check — is the firm's Twilio number
+// pointed at this server WITH the firm's token? (Missing token = Rachel says
+// "this law office", no attorneys, no firm hours.)
+app.get('/api/admin/onboarding/:ct/number-check', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(`SELECT provisioned_number FROM intakeai_clients WHERE client_token=$1`, [req.params.ct]);
+    const num = rows[0]?.provisioned_number;
+    if (!num) return res.json({ ok: false, problem: 'No Brantvale phone number is on file for this firm yet.' });
+    if (!TWILIO_SID || !TWILIO_TOKEN) return res.json({ ok: false, problem: 'Twilio is not configured on the server.' });
+    const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
+    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(num)}`,
+      { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(8000) });
+    const d = await r.json();
+    const n = d.incoming_phone_numbers?.[0];
+    if (!n) return res.json({ ok: false, number: num, problem: `${num} is not in this Twilio account.` });
+    const url = n.voice_url || '';
+    const pointsHere = url.startsWith(`${APP_URL}/api/phone/inbound`) || url.includes('brantvale.com/api/phone/inbound');
+    const hasToken   = url.includes(`token=${req.params.ct}`);
+    res.json({
+      ok: pointsHere && hasToken, number: num, voice_url: url,
+      problem: !pointsHere ? 'The number is not pointed at Brantvale.' : !hasToken ? "The number's address is missing this firm's token." : null,
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Law Research Bot ──────────────────────────────────────────────────────────
 // Private tool for attorneys — AI answers backed by real Texas case law.
 // $125/seat upsell. Steven Wittekiend is the first user (complimentary).
@@ -15231,6 +15375,18 @@ async function initDb() {
     `);
     await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_addon_purchases_client ON intakeai_addon_purchases(client_token, created_at DESC)`);
     await dbPool.query(`ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS billing_attorney_token TEXT`);
+    // Owner Onboarding tab: manual checklist ticks per firm, with who and when.
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_onboarding_steps (
+        client_token TEXT NOT NULL,
+        step_key     TEXT NOT NULL,
+        done         BOOLEAN NOT NULL DEFAULT FALSE,
+        done_at      TIMESTAMPTZ,
+        done_by      TEXT,
+        note         TEXT,
+        PRIMARY KEY (client_token, step_key)
+      )
+    `);
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_lead_alerts (
         id              SERIAL PRIMARY KEY,

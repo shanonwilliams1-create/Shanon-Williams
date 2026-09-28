@@ -5,6 +5,7 @@
 // which builds cleanly, because an undefined global is not a build error.
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import OnboardingTab from './OnboardingTab';
 import {
   Scale, LogOut, Phone, Mail, Globe, Clock, User,
   AlertCircle, ChevronDown, RefreshCw, Shield, Trash2, Mic, Star, Plus,
@@ -5533,7 +5534,8 @@ export default function AttorneyDashboard() {
             <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-max min-w-full">
               {[
                 { id: 'home',       label: '🏠 Home' },
-                { id: 'new',        label: `New (${leads.length})` },
+                ...(effectiveIsOwner ? [{ id: 'onboarding', label: '🚀 Onboarding' }] : []),
+                { id: 'new',       label: `New (${leads.length})` },
                 { id: 'mine',       label: `My Leads (${myLeads.length})` },
                 { id: 'voicemail',   label: 'Voicemail', badge: unheardCount },
                 { id: 'recordings',  label: '🎙️ Recordings' },
@@ -8093,6 +8095,8 @@ export default function AttorneyDashboard() {
             )}
           </div>
         )}
+
+        {tab === 'onboarding' && effectiveIsOwner && <OnboardingTab />}
 
         {tab === 'addons' && (() => {
           const fmtDate = d => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '—';
