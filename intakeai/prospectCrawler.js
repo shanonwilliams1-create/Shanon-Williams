@@ -133,11 +133,12 @@ const OVERPASS = ['https://overpass.kumi.systems/api/interpreter', 'https://over
 async function searchOsm(loc, log) {
   const box = await geocode(loc);
   if (!box) { log('OpenStreetMap: could not find that place'); return []; }
-  const q = `[out:json][timeout:90];nwr["office"="lawyer"](${box.s},${box.w},${box.n},${box.e});out tags center 2000;`;
+  const q = `[out:json][timeout:25];nwr["office"="lawyer"](${box.s},${box.w},${box.n},${box.e});out tags center 2000;`;
   for (const ep of OVERPASS) {
     try {
+      log(`OpenStreetMap: asking ${new URL(ep).hostname}`);
       const { text } = await getText(ep, {
-        ua: BOT_UA, method: 'POST', timeout: 100000, maxBytes: 20_000_000,
+        ua: BOT_UA, method: 'POST', timeout: 30000, maxBytes: 20_000_000,
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
         body: 'data=' + encodeURIComponent(q),
       });
@@ -157,7 +158,7 @@ async function searchOsm(loc, log) {
           city: t['addr:city'] || '', state: t['addr:state'] || '', zip: t['addr:postcode'] || '',
         };
       }).filter(x => x.name || x.website);
-    } catch { /* try the next mirror */ }
+    } catch (e) { log(`OpenStreetMap: ${new URL(ep).hostname} did not answer (${e.name === 'TimeoutError' ? 'timed out' : e.message})`); }
   }
   log('OpenStreetMap: map servers busy, skipped');
   return [];
@@ -290,8 +291,24 @@ export async function runProspectCrawl({ location, practices, maxSites = 250, sa
     candidates.set(host, c);
   };
 
-  // 1) OpenStreetMap
-  const osm = await searchOsm(loc, log).catch(e => { log(`OpenStreetMap error: ${e.message}`); return []; });
+  // 1) OpenStreetMap runs alongside the web searches below, so a slow map
+  //    server never holds the whole crawl up.
+  const osmPromise = searchOsm(loc, log).catch(e => { log(`OpenStreetMap error: ${e.message}`); return []; });
+
+  // 2) Web search, one term at a time, politely spaced.
+  let searched = 0, emptySearches = 0;
+  for (const term of terms) {
+    if (shouldStop()) break;
+    const links = await webSearch(`${term} ${loc.search}`);
+    searched++;
+    if (!links.length) emptySearches++;
+    for (const l of links) add(l, term.replace(/ lawyer$/, ''), 'Web search');
+    progress({ phase: 'searching', searched, total_searches: terms.length, candidates: candidates.size });
+    await sleep(2500 + Math.random() * 2000);
+  }
+  log(`Web search: ${searched} searches (${emptySearches} came back empty), ${candidates.size} firm websites so far`);
+
+  const osm = await osmPromise;
   for (const o of osm) {
     if (o.website) add(o.website, null, 'OpenStreetMap', o);
     else if (o.phone) await save({ // mapped office with a phone but no website
@@ -301,17 +318,7 @@ export async function runProspectCrawl({ location, practices, maxSites = 250, sa
     });
   }
 
-  // 2) Web search, one term at a time, politely spaced.
-  let searched = 0;
-  for (const term of terms) {
-    if (shouldStop()) break;
-    const links = await webSearch(`${term} ${loc.search}`);
-    searched++;
-    for (const l of links) add(l, term.replace(/ lawyer$/, ''), 'Web search');
-    progress({ phase: 'searching', searched, total_searches: terms.length, candidates: candidates.size });
-    await sleep(2500 + Math.random() * 2000);
-  }
-  log(`Web search: ${searched} searches, ${candidates.size} firm websites to check`);
+  log(`${candidates.size} firm websites to check`);
 
   // 3) Visit each firm's site, four at a time.
   const list = [...candidates.entries()].slice(0, maxSites);
