@@ -11,7 +11,8 @@ import { WebSocket as WsClient, WebSocketServer } from 'ws';
 import { promisify } from 'util';
 import { createRequire } from 'module';
 import pg from 'pg';
-import { runProspectCrawl, PRACTICE_AREAS, STATE_CODES, OSM_ATTRIBUTION } from './prospectCrawler.js';
+import { PRACTICE_AREAS, STATE_CODES, OSM_ATTRIBUTION } from './prospectCrawler.js';
+import { fork } from 'child_process';
 const require = createRequire(import.meta.url);
 const nodemailer = require('nodemailer');
 const { Pool } = pg;
@@ -14537,10 +14538,14 @@ app.get('/api/admin/addon-purchases', requireAttorneyAuth, requireOwner, async (
 });
 
 // ── Prospect Crawler (owner only) ────────────────────────────────────────────
-// One run at a time, in the background. Progress lives in memory; firms are
-// upserted into intakeai_prospect_firms as they're found. Re-finding a firm
-// merges its practice areas instead of duplicating it.
+// One run at a time, in a separate process (crawlWorker.js) with its own
+// memory cap, so a crawl can never slow down or crash the server that answers
+// live calls. Progress lives in memory here; firms are upserted into
+// intakeai_prospect_firms as the worker reports them. Re-finding a firm merges
+// its practice areas instead of duplicating it.
 let crawlJob = null;
+let crawlChild = null;
+const SERVER_STARTED_AT = new Date();
 
 async function saveProspect(f) {
   await dbPool.query(
@@ -14584,25 +14589,34 @@ app.post('/api/admin/crawler/start', requireAttorneyAuth, requireOwner, async (r
   };
   const log = m => { job.log.push(`${new Date().toLocaleTimeString('en-US', { timeZone: 'America/Chicago' })} ${m}`); job.log = job.log.slice(-50); console.log(`[crawler] ${m}`); };
   log(`Started: ${[city, state, zip].filter(Boolean).join(' ')} — ${practices.length} practice areas`);
-  runProspectCrawl({
-    location: { city, state, zip }, practices,
-    maxSites: Math.min(Math.max(parseInt(max_sites, 10) || 250, 10), 1000),
-    save: f => saveProspect(f).catch(e => log(`save error: ${e.message}`)),
-    log, shouldStop: () => job.stop, progress: p => { job.progress = { ...job.progress, ...p }; },
-  }).then(r => {
-    job.result = r; job.status = job.stop ? 'stopped' : 'done'; job.finished_at = new Date();
-    log(`Finished: ${r.qualified} qualified, ${r.skipped} skipped, ${r.checked} sites checked`);
-  }).catch(e => { job.status = 'error'; job.finished_at = new Date(); log(`Error: ${e.message}`); });
+  const child = crawlChild = fork(join(__dirname, 'crawlWorker.js'), [], { execArgv: ['--max-old-space-size=384'] });
+  const finish = (status) => { if (job.status === 'running') { job.status = status; job.finished_at = new Date(); } crawlChild = null; };
+  child.on('message', m => {
+    if (m.type === 'save') saveProspect(m.firm).catch(e => log(`save error: ${e.message}`));
+    else if (m.type === 'log') log(m.msg);
+    else if (m.type === 'progress') job.progress = { ...job.progress, ...m.p };
+    else if (m.type === 'done') {
+      job.result = m.result; finish(job.stop ? 'stopped' : 'done');
+      log(`Finished: ${m.result.qualified} qualified, ${m.result.skipped} skipped, ${m.result.checked} sites checked`);
+    } else if (m.type === 'error') { log(`Error: ${m.msg}`); finish('error'); }
+  });
+  child.on('exit', (code, signal) => {
+    if (job.status === 'running') {
+      log(`Crawler stopped unexpectedly (${signal ? `killed: ${signal}${signal === 'SIGKILL' ? ' — likely ran out of memory' : ''}` : `exit code ${code}`})`);
+      finish('error');
+    }
+  });
+  child.send({ type: 'start', location: { city, state, zip }, practices, maxSites: Math.min(Math.max(parseInt(max_sites, 10) || 250, 10), 1000) });
   res.json({ ok: true, job: { ...job, stop: undefined } });
 });
 
 app.post('/api/admin/crawler/stop', requireAttorneyAuth, requireOwner, (req, res) => {
-  if (crawlJob?.status === 'running') crawlJob.stop = true;
+  if (crawlJob?.status === 'running') { crawlJob.stop = true; crawlChild?.send({ type: 'stop' }); }
   res.json({ ok: true });
 });
 
 app.get('/api/admin/crawler/job', requireAttorneyAuth, requireOwner, (req, res) => {
-  res.json({ job: crawlJob ? { ...crawlJob, stop: undefined } : null });
+  res.json({ job: crawlJob ? { ...crawlJob, stop: undefined } : null, server_started_at: SERVER_STARTED_AT });
 });
 
 function prospectFilter(q) {

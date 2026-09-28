@@ -87,7 +87,7 @@ const COMPETITOR_SIGNS = [
 ];
 
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Safari/537.36';
-const BOT_UA     = 'BrantvaleProspectCrawler/1.0 (+https://www.brantvale.com; hello@brantvale.com)';
+const BOT_UA     = 'Brantvale/1.0 (+https://www.brantvale.com; hello@brantvale.com)'; // no "crawler" — overpass-api.de refuses that
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function getText(url, { ua = BROWSER_UA, method = 'GET', body, headers = {}, timeout = 12000, maxBytes = 1_500_000 } = {}) {
@@ -95,7 +95,21 @@ async function getText(url, { ua = BROWSER_UA, method = 'GET', body, headers = {
     method, body, redirect: 'follow', signal: AbortSignal.timeout(timeout),
     headers: { 'User-Agent': ua, 'Accept-Language': 'en-US,en;q=0.9', Accept: 'text/html,application/json;q=0.9,*/*;q=0.8', ...headers },
   });
-  const text = (await r.text()).slice(0, maxBytes);
+  // Stream and stop at maxBytes — r.text() would pull a whole video or PDF
+  // into memory before it could be trimmed.
+  const type = r.headers.get('content-type') || '';
+  if (type && !/text|html|json|xml/i.test(type)) { r.body?.cancel().catch(() => {}); return { status: r.status, text: '', url: r.url }; }
+  const reader = r.body?.getReader();
+  const chunks = []; let size = 0;
+  if (reader) {
+    while (size < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value); size += value.length;
+    }
+    reader.cancel().catch(() => {});
+  }
+  const text = Buffer.concat(chunks.map(c => Buffer.from(c))).toString('utf8').slice(0, maxBytes);
   return { status: r.status, text, url: r.url };
 }
 
@@ -128,7 +142,7 @@ async function geocode(loc) {
   return { s, w, n, e };
 }
 
-const OVERPASS = ['https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass-api.de/api/interpreter'];
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 
 async function searchOsm(loc, log) {
   const box = await geocode(loc);
@@ -137,12 +151,15 @@ async function searchOsm(loc, log) {
   for (const ep of OVERPASS) {
     try {
       log(`OpenStreetMap: asking ${new URL(ep).hostname}`);
-      const { text } = await getText(ep, {
+      const { status, text } = await getText(ep, {
         ua: BOT_UA, method: 'POST', timeout: 30000, maxBytes: 20_000_000,
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
         body: 'data=' + encodeURIComponent(q),
       });
-      if (!text.startsWith('{')) continue;
+      if (!text.trimStart().startsWith('{')) {
+        log(`OpenStreetMap: ${new URL(ep).hostname} said HTTP ${status}${status === 429 ? ' (too many requests — try again in a few minutes)' : ''}: ${text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90)}`);
+        continue;
+      }
       const els = JSON.parse(text).elements || [];
       log(`OpenStreetMap: ${els.length} law offices mapped in this area`);
       return els.map(e => {
