@@ -1857,12 +1857,16 @@ export default function AttorneyDashboard() {
     try {
       const res = await fetch('/api/usage', { credentials: 'include' });
       if (res.ok) setUsage(await res.json());
-      if (effectiveIsOwner) {
-        const o = await fetch('/api/admin/addon-purchases', { credentials: 'include' });
-        if (o.ok) setOwnerAddons((await o.json()).purchases || []);
-      }
+      if (effectiveIsOwner) fetchOwnerAddons();
     } catch (e) { console.error('fetchUsage:', e.message); }
     finally { setUsageFetched(true); }
+  };
+
+  const fetchOwnerAddons = async () => {
+    try {
+      const o = await fetch('/api/admin/addon-purchases', { credentials: 'include' });
+      if (o.ok) setOwnerAddons((await o.json()).purchases || []);
+    } catch { /* silent */ }
   };
 
   const buyAddonBox = async (p) => {
@@ -5181,6 +5185,13 @@ export default function AttorneyDashboard() {
         .then(r => r.json()).then(d => setBroadcastUnread(d.unread || 0)).catch(() => {});
     }
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Owner billing record on the Add-On Usage tab. Separate from the tab effect
+  // above because opening ?tab=addons directly runs that before /me says this
+  // is the owner — it has to re-check once effectiveIsOwner flips true.
+  useEffect(() => {
+    if (tab === 'addons' && effectiveIsOwner && ownerAddons === null) fetchOwnerAddons();
+  }, [tab, effectiveIsOwner]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Mobile detection + PWA install prompt
   useEffect(() => {
