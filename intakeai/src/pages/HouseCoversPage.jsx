@@ -216,6 +216,10 @@ export default function HouseCoversPage() {
           </div>
           <div className="flex items-center gap-3">
             <a href="tel:+15126768893" className="hidden sm:block text-sm text-gray-400 hover:text-white transition-colors">(512) 676-8893</a>
+            <a href="/cover-checker"
+               className="hidden sm:flex items-center gap-1.5 px-3 py-2 text-sm font-semibold text-violet-300 border border-violet-700 hover:border-violet-500 hover:text-white rounded-lg transition-colors">
+              ✓ Cover Checker
+            </a>
             <a href="/order-cover"
                className="px-4 py-2 text-sm font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-lg transition-colors">
               Order a Cover
@@ -241,6 +245,10 @@ export default function HouseCoversPage() {
             <a href="/order-cover"
                className="inline-flex items-center gap-2 px-8 py-4 font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors">
               Order Your Cover →
+            </a>
+            <a href="/cover-checker"
+               className="inline-flex items-center gap-2 px-8 py-4 font-semibold text-violet-300 border border-violet-700 hover:border-violet-500 hover:text-white rounded-xl transition-colors">
+              ✓ Check Your Cover
             </a>
             <a href="#catalog"
                className="inline-flex items-center gap-2 px-8 py-4 font-semibold text-gray-300 border border-gray-700 hover:border-gray-500 hover:text-white rounded-xl transition-colors">
