@@ -69,6 +69,428 @@ const PROCESS = [
   { n: '4', title: 'Final Files Delivered', body: 'You receive print-ready and digital files in every format you need, sized and formatted for your chosen publishing platforms.', color: '#d97706' },
 ];
 
+const PUB_SPECS = [
+  {
+    id: 'kdp',
+    name: 'Amazon KDP Print',
+    color: '#f97316',
+    icon: '📦',
+    summary: 'Most popular self-publishing platform. Free to publish; covers must be RGB PDF.',
+    print: true,
+    ebook: true,
+    sections: [
+      {
+        heading: 'Paperback Trim Sizes',
+        rows: [
+          ['5 × 8"', 'Most common novel size'],
+          ['5.06 × 7.81"', 'Mass market paperback look'],
+          ['5.25 × 8"', 'Popular fiction size'],
+          ['5.5 × 8.5"', 'Trade paperback standard'],
+          ['6 × 9"', 'Trade / non-fiction standard'],
+          ['7 × 10"', 'Large format / workbooks'],
+          ['8 × 10"', 'Illustrated / children\'s'],
+          ['8.5 × 8.5"', 'Children\'s square'],
+          ['8.5 × 11"', 'Textbooks / journals'],
+        ],
+      },
+      {
+        heading: 'Cover File Requirements (Print)',
+        rows: [
+          ['File format', 'PDF (preferred) or JPEG/TIFF'],
+          ['Color mode', 'RGB only'],
+          ['Resolution', '300 DPI minimum'],
+          ['Bleed', '0.125" on all 4 sides'],
+          ['Max file size', '40 MB'],
+          ['Finish', 'Matte or Glossy'],
+        ],
+      },
+      {
+        heading: 'Spine Width Formula',
+        rows: [
+          ['White paper', 'pages × 0.002252"'],
+          ['Cream paper', 'pages × 0.0025"'],
+          ['Color interior', 'pages × 0.002347"'],
+          ['Example (200pp white)', '200 × 0.002252 = 0.4504"'],
+        ],
+      },
+      {
+        heading: 'Ebook Cover Requirements',
+        rows: [
+          ['File format', 'JPEG or TIFF'],
+          ['Minimum size', '1000px on shortest side'],
+          ['Recommended', '2560 × 1600px (1.6:1 ratio)'],
+          ['Color mode', 'RGB'],
+          ['Max file size', '50 MB'],
+        ],
+      },
+    ],
+  },
+  {
+    id: 'ingram',
+    name: 'IngramSpark',
+    color: '#3b82f6',
+    icon: '🏭',
+    summary: 'Premium print quality, bookstore distribution. Accepts RGB or CMYK; PDF only.',
+    print: true,
+    ebook: true,
+    sections: [
+      {
+        heading: 'Paperback Trim Sizes',
+        rows: [
+          ['5 × 8"', 'Standard novel'],
+          ['5.5 × 8.5"', 'Trade paperback'],
+          ['6 × 9"', 'Non-fiction / trade'],
+          ['7 × 10"', 'Large format'],
+          ['8.5 × 11"', 'Textbooks'],
+          ['Custom sizes', 'Many additional sizes available'],
+        ],
+      },
+      {
+        heading: 'Cover File Requirements (Print)',
+        rows: [
+          ['File format', 'PDF only (PDF/X-1a or PDF/X-3)'],
+          ['Color mode', 'RGB or CMYK (CMYK preferred)'],
+          ['Resolution', '300 DPI minimum'],
+          ['Bleed', '0.125" on all 4 sides'],
+          ['Max file size', '400 MB'],
+          ['Finish', 'Matte, Glossy, or Linen texture'],
+        ],
+      },
+      {
+        heading: 'Spine Width by Paper Type',
+        rows: [
+          ['50# white uncoated', '0.002252" per page'],
+          ['60# white uncoated', '0.002347" per page'],
+          ['70# white uncoated', '0.0025" per page'],
+          ['60# cream uncoated', '0.0025" per page'],
+          ['Note', 'IngramSpark provides spine calc tool online'],
+        ],
+      },
+      {
+        heading: 'Hardcover Options',
+        rows: [
+          ['Case laminate', 'Cover printed directly on boards'],
+          ['Dust jacket', 'Separate jacket over plain boards'],
+          ['Cloth hardcover', 'Available for select sizes'],
+        ],
+      },
+    ],
+  },
+  {
+    id: 'lulu',
+    name: 'Lulu',
+    color: '#8b5cf6',
+    icon: '📗',
+    summary: 'Flexible sizing, global distribution. Good for academic and specialty books.',
+    print: true,
+    ebook: false,
+    sections: [
+      {
+        heading: 'Paperback Trim Sizes',
+        rows: [
+          ['4.25 × 6.87"', 'Pocket / digest'],
+          ['5 × 8"', 'Standard novel'],
+          ['5.5 × 8.5"', 'Trade paperback'],
+          ['6 × 9"', 'Trade / non-fiction'],
+          ['7 × 10"', 'Large format'],
+          ['7.5 × 9.25"', 'Educational'],
+          ['8 × 10"', 'Illustrated / workbooks'],
+          ['8.5 × 11"', 'Full letter size'],
+        ],
+      },
+      {
+        heading: 'Cover File Requirements',
+        rows: [
+          ['File format', 'PDF or JPEG'],
+          ['Color mode', 'RGB'],
+          ['Resolution', '300 DPI minimum'],
+          ['Bleed', '0.125" on all 4 sides'],
+          ['Max file size', '500 MB'],
+          ['Finish', 'Matte or Glossy'],
+        ],
+      },
+      {
+        heading: 'Spine Width Formula',
+        rows: [
+          ['White uncoated', '0.002252" per page'],
+          ['Cream uncoated', '0.0025" per page'],
+          ['Coil bound', 'No spine — front/back covers only'],
+          ['Hardcover', 'Case wrap available; Lulu provides calc'],
+        ],
+      },
+    ],
+  },
+  {
+    id: 'bnpress',
+    name: 'B&N Press',
+    color: '#10b981',
+    icon: '📚',
+    summary: 'Barnes & Noble\'s POD platform. Similar specs to KDP; distributes through BN.com.',
+    print: true,
+    ebook: true,
+    sections: [
+      {
+        heading: 'Trim Sizes',
+        rows: [
+          ['5 × 8"', 'Standard novel'],
+          ['5.25 × 8"', 'Popular fiction'],
+          ['5.5 × 8.5"', 'Trade paperback'],
+          ['6 × 9"', 'Non-fiction standard'],
+        ],
+      },
+      {
+        heading: 'Cover File Requirements (Print)',
+        rows: [
+          ['File format', 'PDF, JPEG, or PNG'],
+          ['Color mode', 'RGB'],
+          ['Resolution', '300 DPI'],
+          ['Bleed', '0.125" on all 4 sides'],
+          ['Max file size', '40 MB'],
+          ['Finish', 'Matte or Glossy'],
+        ],
+      },
+      {
+        heading: 'Spine Width Formula',
+        rows: [
+          ['White paper', 'pages × 0.002252"'],
+          ['Note', 'B&N Press provides an online cover template generator'],
+        ],
+      },
+      {
+        heading: 'Ebook Cover',
+        rows: [
+          ['Format', 'JPEG or PNG'],
+          ['Recommended size', '2560 × 1600px minimum'],
+          ['Aspect ratio', '1.6:1 (height:width)'],
+          ['Color mode', 'RGB'],
+        ],
+      },
+    ],
+  },
+  {
+    id: 'kobo',
+    name: 'Kobo Writing Life',
+    color: '#f59e0b',
+    icon: '📱',
+    summary: 'Ebook only — no print. Cover is an image file uploaded alongside your EPUB.',
+    print: false,
+    ebook: true,
+    sections: [
+      {
+        heading: 'Ebook Cover Requirements',
+        rows: [
+          ['File format', 'JPEG or PNG'],
+          ['Minimum height', '1400px (600px absolute minimum)'],
+          ['Recommended', '2560px tall × 1600px wide'],
+          ['Aspect ratio', '1.6:1 (height:width) recommended'],
+          ['Color mode', 'RGB'],
+          ['Max file size', '5 MB'],
+          ['Finish', 'Digital only — no print option'],
+        ],
+      },
+      {
+        heading: 'Notes',
+        rows: [
+          ['Print', 'Kobo Writing Life does not offer print-on-demand'],
+          ['Distribution', 'Kobo + Rakuten Kobo stores worldwide'],
+          ['Upload', 'Cover uploaded separately from EPUB file'],
+        ],
+      },
+    ],
+  },
+  {
+    id: 'd2d',
+    name: 'Draft2Digital',
+    color: '#06b6d4',
+    icon: '🌐',
+    summary: 'Distributes to 40+ retailers including Apple Books, Kobo, B&N. One cover used everywhere.',
+    print: true,
+    ebook: true,
+    sections: [
+      {
+        heading: 'Ebook Cover Requirements',
+        rows: [
+          ['File format', 'JPEG or PNG'],
+          ['Minimum size', '1400 × 2100px'],
+          ['Recommended size', '2500 × 3750px or larger'],
+          ['Aspect ratio', '2:3 (width:height)'],
+          ['Color mode', 'RGB'],
+          ['Max file size', '10 MB'],
+        ],
+      },
+      {
+        heading: 'D2D Print (via IngramSpark)',
+        rows: [
+          ['Trim sizes', 'Uses IngramSpark trim sizes'],
+          ['File format', 'PDF'],
+          ['Color mode', 'RGB or CMYK'],
+          ['Bleed', '0.125"'],
+          ['Resolution', '300 DPI'],
+          ['Note', 'D2D Print sends files directly to Ingram for printing'],
+        ],
+      },
+    ],
+  },
+  {
+    id: 'bookbaby',
+    name: 'BookBaby',
+    color: '#ec4899',
+    icon: '👶',
+    summary: 'Full-service publishing with global distribution. Accepts RGB and CMYK.',
+    print: true,
+    ebook: true,
+    sections: [
+      {
+        heading: 'Trim Sizes',
+        rows: [
+          ['5 × 8"', 'Standard novel'],
+          ['5.5 × 8.5"', 'Trade paperback'],
+          ['6 × 9"', 'Trade / non-fiction'],
+          ['7 × 10"', 'Large format'],
+          ['8.5 × 11"', 'Full size'],
+          ['Custom', 'Many other sizes available'],
+        ],
+      },
+      {
+        heading: 'Cover File Requirements (Print)',
+        rows: [
+          ['File format', 'PDF'],
+          ['Color mode', 'RGB or CMYK'],
+          ['Resolution', '300 DPI minimum'],
+          ['Bleed', '0.125" on all 4 sides'],
+          ['Max file size', '100 MB'],
+          ['Finish', 'Matte or Glossy'],
+        ],
+      },
+      {
+        heading: 'Spine Width Formula',
+        rows: [
+          ['White paper (50#)', 'pages × 0.0025"'],
+          ['Cream paper (60#)', 'pages × 0.00281"'],
+          ['Note', 'BookBaby provides spine calculator on their website'],
+        ],
+      },
+      {
+        heading: 'Ebook Cover',
+        rows: [
+          ['Format', 'JPEG or PNG'],
+          ['Minimum', '1400 × 2100px'],
+          ['Recommended', '2500 × 3750px'],
+          ['Color mode', 'RGB'],
+        ],
+      },
+    ],
+  },
+  {
+    id: 'acx',
+    name: 'ACX / Audible',
+    color: '#f43f5e',
+    icon: '🎙️',
+    summary: 'Audiobook platform (Amazon). Square cover only — completely different from print/ebook.',
+    print: false,
+    ebook: false,
+    sections: [
+      {
+        heading: 'Audiobook Cover Requirements',
+        rows: [
+          ['Shape', 'Square (1:1 ratio) — not book shape'],
+          ['File format', 'JPEG only'],
+          ['Minimum size', '2400 × 2400px'],
+          ['Recommended size', '3000 × 3000px'],
+          ['Color mode', 'RGB'],
+          ['Max file size', '5 MB'],
+          ['Finish', 'Digital only'],
+        ],
+      },
+      {
+        heading: 'Design Notes',
+        rows: [
+          ['Aspect ratio', 'Must be exactly 1:1 (square)'],
+          ['Safe zone', 'Keep all important elements inside center 80%'],
+          ['Text', 'Title and author name commonly included'],
+          ['ACX / Findaway', 'Same square spec applies to both'],
+        ],
+      },
+    ],
+  },
+];
+
+function PublisherSpecs() {
+  const [active, setActive] = useState(PUB_SPECS[0].id);
+  const pub = PUB_SPECS.find(p => p.id === active);
+  return (
+    <section id="pub-specs" className="px-5 py-16">
+      <div className="max-w-5xl mx-auto">
+        <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3">Publisher Reference</p>
+        <h2 className="text-3xl font-black mb-2">Platform Specs by Publisher</h2>
+        <p className="text-gray-400 text-sm mb-8">
+          Every platform has its own file requirements. This reference covers trim sizes, file formats, resolution, bleed, spine width formulas, and paper types — everything needed to build a print-ready file.
+        </p>
+
+        {/* Publisher tabs */}
+        <div className="flex flex-wrap gap-2 mb-8">
+          {PUB_SPECS.map(p => (
+            <button key={p.id} onClick={() => setActive(p.id)}
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold transition-colors border ${
+                active === p.id
+                  ? 'text-white border-transparent'
+                  : 'bg-gray-900 border-white/5 text-gray-400 hover:text-white hover:border-white/15'
+              }`}
+              style={active === p.id ? { background: p.color, borderColor: p.color } : {}}>
+              <span>{p.icon}</span>
+              <span>{p.name}</span>
+            </button>
+          ))}
+        </div>
+
+        {pub && (
+          <div className="bg-gray-900 border border-white/5 rounded-2xl overflow-hidden">
+            {/* Publisher header */}
+            <div className="px-7 py-5 flex items-start gap-4 border-b border-white/5"
+                 style={{ background: `linear-gradient(90deg, ${pub.color}18, transparent)` }}>
+              <div className="w-12 h-12 rounded-xl flex items-center justify-center text-2xl flex-shrink-0"
+                   style={{ background: `${pub.color}30` }}>
+                {pub.icon}
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-black text-white">{pub.name}</h3>
+                <p className="text-sm text-gray-400 mt-0.5">{pub.summary}</p>
+                <div className="flex gap-2 mt-2">
+                  {pub.print && <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-cyan-900/50 text-cyan-300 border border-cyan-800/40">Print</span>}
+                  {pub.ebook && <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-violet-900/50 text-violet-300 border border-violet-800/40">Ebook</span>}
+                  {!pub.print && !pub.ebook && <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-red-900/50 text-red-300 border border-red-800/40">Audiobook</span>}
+                </div>
+              </div>
+            </div>
+
+            {/* Spec tables */}
+            <div className="p-7 grid sm:grid-cols-2 gap-6">
+              {pub.sections.map(sec => (
+                <div key={sec.heading}>
+                  <h4 className="text-xs font-bold tracking-wider text-gray-500 uppercase mb-3">{sec.heading}</h4>
+                  <div className="space-y-1.5">
+                    {sec.rows.map(([label, val]) => (
+                      <div key={label} className="flex gap-3 text-sm">
+                        <span className="text-gray-500 flex-shrink-0 w-40 leading-snug">{label}</span>
+                        <span className="text-gray-200 leading-snug font-medium">{val}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <p className="text-xs text-gray-600 mt-4">
+          Specs change. Always verify against the publisher's current cover template before submitting.
+          We check specs before we deliver your files — no guesswork on your end.
+        </p>
+      </div>
+    </section>
+  );
+}
+
 const FAQS = [
   {
     q: 'Do you work with authors who already have a manuscript in progress?',
@@ -216,6 +638,8 @@ export default function HouseCoversPage() {
           </div>
           <div className="flex items-center gap-3">
             <a href="tel:+15126768893" className="hidden sm:block text-sm text-gray-400 hover:text-white transition-colors">(512) 676-8893</a>
+            <a href="#pub-specs"
+               className="hidden lg:block text-sm text-gray-400 hover:text-white transition-colors">Pub Specs</a>
             <a href="/cover-checker"
                className="hidden sm:flex items-center gap-1.5 px-3 py-2 text-sm font-semibold text-violet-300 border border-violet-700 hover:border-violet-500 hover:text-white rounded-lg transition-colors">
               ✓ Cover Checker
@@ -381,6 +805,9 @@ export default function HouseCoversPage() {
 
       {/* Cover Catalog */}
       <CoverCatalog />
+
+      {/* Publisher Specs */}
+      <PublisherSpecs />
 
       {/* FAQs */}
       <section className="py-16 max-w-3xl mx-auto px-5">
