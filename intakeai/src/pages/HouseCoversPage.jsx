@@ -1,0 +1,319 @@
+import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+
+const COVER_TYPES = [
+  {
+    icon: '📱',
+    title: 'Ebook Cover',
+    desc: 'Your first impression in every online store. We design ebook covers optimized for thumbnail display — bold typography, strong imagery, and genre-perfect styling that gets clicks in crowded Amazon and Barnes & Noble listings.',
+    accent: '#8b5cf6',
+    formats: ['Amazon KDP', 'Barnes & Noble', 'Apple Books', 'Kobo', 'Smashwords'],
+  },
+  {
+    icon: '📖',
+    title: 'Paperback Cover',
+    desc: 'Full wrap-around design including front cover, back cover, and spine. We calculate spine width based on your page count and paper type, and format the file to exact print-on-demand specifications.',
+    accent: '#06b6d4',
+    formats: ['Amazon KDP Print', 'IngramSpark', 'Lulu', 'Draft2Digital', 'Blurb'],
+  },
+  {
+    icon: '📕',
+    title: 'Hardcover Cover',
+    desc: 'Dust jacket design for case-laminate and dust jacket hardcovers. Includes front, back, spine, and flap copy layout. We format for every major print-on-demand hardcover specification.',
+    accent: '#d97706',
+    formats: ['Amazon KDP Hardcover', 'IngramSpark Hardcover', 'Lulu Hardcover'],
+  },
+  {
+    icon: '🎙️',
+    title: 'Audiobook Cover',
+    desc: 'Square format artwork built to ACX and Findaway Voices specs. The audiobook thumbnail is a different sell than a print cover — we design for the medium, not just resize your existing artwork.',
+    accent: '#10b981',
+    formats: ['ACX / Audible', 'Findaway Voices', 'Libro.fm', 'Chirp'],
+  },
+  {
+    icon: '📦',
+    title: 'Box Set & Series Cover',
+    desc: 'Unified branding across your entire series. Matching spines, consistent design elements, and a box set mockup cover that sells the collection as a complete package. Great for series promotions and reader magnets.',
+    accent: '#f59e0b',
+    formats: ['2-Book Sets', '3-Book Sets', 'Complete Series', 'Omnibus Editions'],
+  },
+  {
+    icon: '🎁',
+    title: 'Reader Magnet & Bonus Content Covers',
+    desc: 'Covers for lead magnets, short stories, novellas, and bonus content you use to build your email list. Same professional quality as your full-length books, designed to convert new readers into subscribers.',
+    accent: '#ec4899',
+    formats: ['Email Opt-In PDFs', 'Bonus Short Stories', 'Novellas', 'Prequel Novelettes'],
+  },
+];
+
+const GENRES = [
+  { icon: '💕', name: 'Romance', sub: 'Contemporary, Historical, Paranormal, Dark, Clean & Wholesome' },
+  { icon: '🗡️', name: 'Fantasy', sub: 'Epic, Urban, Dark, LitRPG, Portal, Cozy' },
+  { icon: '🚀', name: 'Science Fiction', sub: 'Space Opera, Dystopian, Military, Cyberpunk' },
+  { icon: '🔪', name: 'Thriller & Mystery', sub: 'Cozy Mystery, Crime, Psychological, Legal, Medical' },
+  { icon: '👻', name: 'Horror', sub: 'Supernatural, Psychological, Creature, Gothic' },
+  { icon: '📚', name: 'Non-Fiction', sub: 'Self-Help, Business, Memoir, Health, How-To' },
+  { icon: '🧒', name: "Children's & Middle Grade", sub: "Picture Books, Chapter Books, Middle Grade" },
+  { icon: '🏫', name: 'Young Adult', sub: 'YA Romance, YA Fantasy, YA Contemporary' },
+  { icon: '📖', name: 'Literary Fiction', sub: 'Commercial Fiction, Women\'s Fiction, Historical Fiction' },
+  { icon: '✝️', name: 'Christian & Inspirational', sub: 'Faith-Based Fiction, Devotionals, Christian Living' },
+  { icon: '🧡', name: 'LGBTQ+ Fiction', sub: 'Romance, Fantasy, Contemporary, All Genres' },
+  { icon: '🎭', name: 'Other Genres', sub: 'Westerns, Sports Fiction, True Crime, And More' },
+];
+
+const PROCESS = [
+  { n: '1', title: 'Tell Us About Your Book', body: 'Share your title, genre, blurb, and any inspiration images, mood boards, or reference covers you love. The more context we have, the better we match your vision.', color: '#8b5cf6' },
+  { n: '2', title: 'We Design Your Concept', body: 'We create an initial concept design for your review. You tell us what you love, what you want adjusted, and we refine until it\'s right.', color: '#06b6d4' },
+  { n: '3', title: 'Revisions Until You Love It', body: 'We work through revisions with you. Your cover should feel like your book — we don\'t consider it done until you\'re happy with it.', color: '#10b981' },
+  { n: '4', title: 'Final Files Delivered', body: 'You receive print-ready and digital files in every format you need, sized and formatted for your chosen publishing platforms.', color: '#d97706' },
+];
+
+const FAQS = [
+  {
+    q: 'Do you work with authors who already have a manuscript in progress?',
+    a: "Absolutely. Many authors commission cover art before the book is finished — it helps with motivation and pre-marketing. You don't need a completed manuscript to start, just a solid sense of your genre, tone, and story.",
+  },
+  {
+    q: 'How do you handle the technical file requirements for different platforms?',
+    a: "Every platform has its own specs — bleed, trim size, resolution, color mode, spine width calculations. We handle all of that for you. You tell us which platforms you're publishing on and we format every file correctly.",
+  },
+  {
+    q: 'Can I use the cover for marketing, ads, and social media?',
+    a: 'Yes. You receive full commercial rights to your cover artwork for use in your publishing and marketing, including book advertisements, social media graphics, and author website use.',
+  },
+  {
+    q: 'What if my series covers need to match an existing design?',
+    a: "Send us your existing cover files and we'll match the style, typography, color palette, and design elements so the new books feel like part of the same family.",
+  },
+  {
+    q: 'What information do you need to get started?',
+    a: "Book title and subtitle, author name, genre, a brief description of the story and its tone, any reference covers or images you like, and which cover type(s) you need. That's enough to get started.",
+  },
+];
+
+function FaqItem({ q, a }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="border border-gray-800 rounded-xl overflow-hidden">
+      <button onClick={() => setOpen(o => !o)}
+        className="w-full flex items-center justify-between px-6 py-4 text-left hover:bg-white/5 transition-colors">
+        <span className="font-semibold text-white text-sm pr-4">{q}</span>
+        <ChevronDown size={15} className={`text-gray-500 flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && <div className="px-6 pb-5 text-sm text-gray-400 leading-relaxed border-t border-gray-800 pt-4">{a}</div>}
+    </div>
+  );
+}
+
+export default function HouseCoversPage() {
+  return (
+    <div className="min-h-screen bg-gray-950 text-gray-100 font-sans">
+
+      {/* Nav */}
+      <header className="sticky top-0 z-40 bg-gray-950/95 backdrop-blur border-b border-white/5">
+        <div className="max-w-7xl mx-auto px-5 py-3.5 flex items-center gap-3">
+          <a href="/" className="text-xs text-gray-500 hover:text-white transition-colors">← BrantVale</a>
+          <span className="text-gray-700 text-xs">/</span>
+          <div className="flex items-center gap-2 flex-1">
+            <div className="w-7 h-7 rounded-lg bg-violet-600 flex items-center justify-center text-white font-black text-xs">📚</div>
+            <span className="font-extrabold text-white text-base tracking-tight">House Covers & More</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <a href="tel:+15126768893" className="hidden sm:block text-sm text-gray-400 hover:text-white transition-colors">(512) 676-8893</a>
+            <a href="mailto:sales@myintakeai.com"
+               className="px-4 py-2 text-sm font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-lg transition-colors">
+              Get a Quote
+            </a>
+          </div>
+        </div>
+      </header>
+
+      {/* Hero */}
+      <section className="pt-16 pb-12 text-center px-5 relative overflow-hidden">
+        <div className="absolute inset-0 pointer-events-none"
+             style={{ background: 'radial-gradient(ellipse at center top, rgba(139,92,246,0.10) 0%, transparent 60%)' }} />
+        <div className="relative max-w-3xl mx-auto">
+          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">BrantVale House Covers & More</p>
+          <h1 className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">
+            Book Covers for<br />
+            <span className="text-violet-400">Independent Authors</span>
+          </h1>
+          <p className="text-gray-400 text-lg leading-relaxed mb-8">
+            Professional, genre-ready covers for self-publishing artists. Ebook, paperback, hardcover, audiobook, and series designs — built to sell your book in every store it lives in.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center">
+            <a href="mailto:sales@myintakeai.com"
+               className="inline-flex items-center gap-2 px-8 py-4 font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors">
+              Request a Quote →
+            </a>
+            <a href="#cover-types"
+               className="inline-flex items-center gap-2 px-8 py-4 font-semibold text-gray-300 border border-gray-700 hover:border-gray-500 hover:text-white rounded-xl transition-colors">
+              See Cover Types
+            </a>
+          </div>
+        </div>
+      </section>
+
+      {/* Cover Types */}
+      <section id="cover-types" className="px-5 py-16">
+        <div className="max-w-5xl mx-auto">
+          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3">What We Design</p>
+          <h2 className="text-3xl font-black mb-10">Cover Types Available</h2>
+          <div className="space-y-4">
+            {COVER_TYPES.map(({ icon, title, desc, accent, formats }) => (
+              <div key={title} className="bg-gray-900 border border-white/5 rounded-2xl p-7 relative overflow-hidden">
+                <div className="absolute top-0 left-0 bottom-0 w-1 rounded-l-2xl" style={{ background: accent }} />
+                <div className="flex gap-5 pl-2">
+                  <div className="text-3xl flex-shrink-0">{icon}</div>
+                  <div className="flex-1">
+                    <h3 className="text-lg font-black text-white mb-2">{title}</h3>
+                    <p className="text-sm text-gray-400 leading-relaxed mb-4">{desc}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {formats.map(f => (
+                        <span key={f} className="px-2.5 py-1 rounded-full text-xs font-medium text-gray-400 bg-gray-800 border border-white/5">{f}</span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Genres */}
+      <section className="px-5 py-16 bg-gray-900 border-t border-b border-white/5">
+        <div className="max-w-5xl mx-auto">
+          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3 text-center">Genres We Cover</p>
+          <h2 className="text-3xl font-black text-center mb-10">Your Genre. Your Readers. Your Style.</h2>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {GENRES.map(({ icon, name, sub }) => (
+              <div key={name} className="bg-gray-950 border border-white/5 rounded-xl p-5 flex gap-4">
+                <div className="text-2xl flex-shrink-0">{icon}</div>
+                <div>
+                  <p className="font-bold text-white text-sm">{name}</p>
+                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">{sub}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Process */}
+      <section className="px-5 py-16">
+        <div className="max-w-5xl mx-auto">
+          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3 text-center">How It Works</p>
+          <h2 className="text-3xl font-black text-center mb-10">From Brief to Final Files</h2>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {PROCESS.map(({ n, title, body, color }) => (
+              <div key={n} className="bg-gray-900 border border-white/5 rounded-2xl p-6">
+                <div className="w-10 h-10 rounded-xl flex items-center justify-center font-black text-white mb-4 text-lg" style={{ background: color }}>{n}</div>
+                <h3 className="font-bold text-white mb-2">{title}</h3>
+                <p className="text-sm text-gray-400 leading-relaxed">{body}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* What Makes a Good Cover */}
+      <section className="px-5 py-16 bg-gray-900 border-t border-b border-white/5">
+        <div className="max-w-4xl mx-auto">
+          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3 text-center">Why Cover Design Matters</p>
+          <h2 className="text-3xl font-black text-center mb-10">Your Cover Is Your Marketing</h2>
+          <div className="grid sm:grid-cols-2 gap-5">
+            {[
+              { icon: '👁️', title: 'Readers Judge Books by Their Covers', body: 'In online stores, readers make buying decisions in under three seconds. A cover that looks professional and genre-appropriate is the difference between a click and a scroll past.' },
+              { icon: '🏷️', title: 'Genre Signals Are Non-Negotiable', body: "Readers know what their genre looks like. A romance cover that doesn't look like romance won't get picked up by romance readers — no matter how good the book is." },
+              { icon: '📐', title: 'Technical Precision Matters', body: 'An off-spec file gets rejected or looks wrong in print. We handle the bleed, trim, resolution, and color mode requirements so your files work perfectly the first time.' },
+              { icon: '🔗', title: 'Series Branding Builds Loyalty', body: 'Readers who loved book one should immediately recognize book two. Consistent series branding tells readers there is more where that came from and drives series sell-through.' },
+            ].map(({ icon, title, body }) => (
+              <div key={title} className="bg-gray-950 border border-white/5 rounded-2xl p-6 flex gap-4">
+                <div className="text-2xl flex-shrink-0 mt-0.5">{icon}</div>
+                <div>
+                  <h3 className="font-bold text-white mb-2">{title}</h3>
+                  <p className="text-sm text-gray-400 leading-relaxed">{body}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Pricing Teaser */}
+      <section className="px-5 py-16 text-center">
+        <div className="max-w-2xl mx-auto">
+          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3">Pricing</p>
+          <h2 className="text-3xl font-black mb-4">Pricing Coming Soon</h2>
+          <p className="text-gray-400 mb-8 leading-relaxed">
+            We're finalizing our pricing structure to make sure it works for independent authors at every stage. In the meantime, reach out directly — we'll work with you on a quote for exactly what you need.
+          </p>
+          <div className="bg-gray-900 border border-violet-800/30 rounded-2xl p-6 text-left mb-8">
+            <h3 className="font-bold text-white mb-4">What affects your quote:</h3>
+            <div className="space-y-3">
+              {[
+                ['Cover type', 'Ebook only vs. full print wrap vs. audiobook vs. all formats'],
+                ['Number of covers', 'Single book vs. series pricing available'],
+                ['Complexity', 'Character illustration vs. typographic design vs. stock imagery'],
+                ['Rush timeline', 'Standard turnaround vs. priority delivery'],
+              ].map(([label, detail]) => (
+                <div key={label} className="flex gap-3">
+                  <div className="text-violet-400 font-black mt-0.5 flex-shrink-0">✓</div>
+                  <div>
+                    <span className="font-semibold text-white text-sm">{label} — </span>
+                    <span className="text-sm text-gray-400">{detail}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <a href="mailto:sales@myintakeai.com"
+             className="inline-flex items-center gap-2 px-8 py-4 font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors">
+            Request a Quote →
+          </a>
+        </div>
+      </section>
+
+      {/* FAQs */}
+      <section className="py-16 max-w-3xl mx-auto px-5">
+        <div className="text-center mb-10">
+          <h2 className="text-2xl md:text-3xl font-black text-white mb-2">Common Questions</h2>
+        </div>
+        <div className="space-y-2">
+          {FAQS.map(({ q, a }) => <FaqItem key={q} q={q} a={a} />)}
+        </div>
+      </section>
+
+      {/* CTA */}
+      <section className="px-5 py-20 text-center bg-gray-900 border-t border-white/5">
+        <div className="max-w-xl mx-auto">
+          <h2 className="text-3xl font-black mb-4">Ready to get your cover?</h2>
+          <p className="text-gray-400 mb-8">Tell us about your book. We'll get back to you with what we can do and what it costs.</p>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center">
+            <a href="mailto:sales@myintakeai.com"
+               className="px-8 py-4 font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors">
+              Email Us About Your Book →
+            </a>
+            <a href="tel:+15126768893"
+               className="px-8 py-4 font-semibold text-gray-300 border border-gray-700 hover:border-gray-500 hover:text-white rounded-xl transition-colors">
+              Call (512) 676-8893
+            </a>
+          </div>
+        </div>
+      </section>
+
+      {/* Footer */}
+      <footer className="border-t border-white/5 py-6">
+        <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <a href="/" className="font-bold text-white text-sm hover:text-violet-400 transition-colors">← BrantVale Home</a>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
+          <div className="flex gap-4 text-xs text-gray-600">
+            <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
+            <a href="mailto:sales@myintakeai.com" className="hover:text-white transition-colors">sales@myintakeai.com</a>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}

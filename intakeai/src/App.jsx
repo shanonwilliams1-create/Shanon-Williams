@@ -1,6 +1,10 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import LandingPage from './pages/LandingPage.jsx';
+import BrantValeSoftwarePage from './pages/BrantValeSoftwarePage.jsx';
+import PhoneSystemPage from './pages/PhoneSystemPage.jsx';
+import GovernmentContractingPage from './pages/GovernmentContractingPage.jsx';
+import HouseCoversPage from './pages/HouseCoversPage.jsx';
 import PricingPage from './pages/PricingPage.jsx';
 import WhyWeWinPage from './pages/WhyWeWinPage.jsx';
 import HowItWorksPage from './pages/HowItWorksPage.jsx';
@@ -32,6 +36,12 @@ export default function App() {
         <Route path="/card/:attorney_token"      element={<BusinessCardPage />} />
         <Route path="/portal/:accessToken"       element={<ClientPortalPage />} />
         <Route path="/intake/:clientToken/:slug" element={<IntakeFormPage />} />
+        {/* BrantVale divisions */}
+        <Route path="/software"       element={<BrantValeSoftwarePage />} />
+        <Route path="/phone-system"   element={<PhoneSystemPage />} />
+        <Route path="/government"     element={<GovernmentContractingPage />} />
+        <Route path="/house-covers"   element={<HouseCoversPage />} />
+        {/* Legacy IntakeAI pages */}
         <Route path="/pricing"        element={<PricingPage />} />
         <Route path="/why-we-win"     element={<WhyWeWinPage />} />
         <Route path="/how-it-works"   element={<HowItWorksPage />} />
