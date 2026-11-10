@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { CATALOG_GENRES, COVERS } from '../data/covers-catalog.js';
 
 const COVER_TYPES = [
   {
@@ -105,6 +106,101 @@ function FaqItem({ q, a }) {
   );
 }
 
+const TYPE_LABELS = {
+  ebook: 'Ebook',
+  paperback: 'Paperback',
+  hardcover: 'Hardcover',
+  audiobook: 'Audiobook',
+  boxset: 'Box Set',
+  other: 'Cover',
+};
+
+const TYPE_COLORS = {
+  ebook:     { bg: 'bg-violet-950/60', text: 'text-violet-300', border: 'border-violet-800/40' },
+  paperback: { bg: 'bg-cyan-950/60',   text: 'text-cyan-300',   border: 'border-cyan-800/40' },
+  hardcover: { bg: 'bg-amber-950/60',  text: 'text-amber-300',  border: 'border-amber-800/40' },
+  audiobook: { bg: 'bg-green-950/60',  text: 'text-green-300',  border: 'border-green-800/40' },
+  boxset:    { bg: 'bg-pink-950/60',   text: 'text-pink-300',   border: 'border-pink-800/40' },
+  other:     { bg: 'bg-gray-800',      text: 'text-gray-300',   border: 'border-gray-700' },
+};
+
+function CoverCatalog() {
+  const [activeGenre, setActiveGenre] = useState(CATALOG_GENRES[0].id);
+  const filtered = COVERS.filter(c => c.genre === activeGenre);
+
+  return (
+    <section id="catalog" className="px-5 py-16 bg-gray-900 border-t border-b border-white/5">
+      <div className="max-w-6xl mx-auto">
+        <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3">Cover Catalog</p>
+        <h2 className="text-3xl font-black mb-3">Browse Covers by Genre</h2>
+        <p className="text-gray-400 mb-8 text-sm">Click a genre to see available covers. New designs are added regularly.</p>
+
+        {/* Genre tabs — scrollable on mobile */}
+        <div className="flex gap-2 overflow-x-auto pb-2 mb-8 scrollbar-none">
+          {CATALOG_GENRES.map(g => {
+            const count = COVERS.filter(c => c.genre === g.id).length;
+            return (
+              <button key={g.id} onClick={() => setActiveGenre(g.id)}
+                className={`flex-shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold transition-colors border ${
+                  activeGenre === g.id
+                    ? 'bg-violet-600 border-violet-500 text-white'
+                    : 'bg-gray-950 border-white/5 text-gray-400 hover:text-white hover:border-white/15'
+                }`}>
+                <span>{g.icon}</span>
+                <span>{g.label}</span>
+                {count > 0 && (
+                  <span className={`text-xs px-1.5 py-0.5 rounded-full font-bold ${activeGenre === g.id ? 'bg-white/20 text-white' : 'bg-gray-800 text-gray-500'}`}>
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Cover grid */}
+        {filtered.length > 0 ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+            {filtered.map(cover => {
+              const tc = TYPE_COLORS[cover.type] || TYPE_COLORS.other;
+              return (
+                <div key={cover.id} className="bg-gray-950 border border-white/5 rounded-xl overflow-hidden group">
+                  <div className="aspect-[2/3] relative overflow-hidden bg-gray-800">
+                    <img
+                      src={cover.image}
+                      alt={cover.title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      loading="lazy"
+                    />
+                  </div>
+                  <div className="p-3">
+                    <p className="text-xs font-bold text-white leading-tight mb-1 line-clamp-2">{cover.title}</p>
+                    {cover.author && <p className="text-xs text-gray-500 mb-2">{cover.author}</p>}
+                    <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${tc.bg} ${tc.text} ${tc.border}`}>
+                      {TYPE_LABELS[cover.type] || 'Cover'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          /* Empty state */
+          <div className="text-center py-20 border border-dashed border-white/10 rounded-2xl">
+            <div className="text-5xl mb-4 opacity-20">
+              {CATALOG_GENRES.find(g => g.id === activeGenre)?.icon}
+            </div>
+            <p className="text-gray-500 font-semibold mb-1">
+              {CATALOG_GENRES.find(g => g.id === activeGenre)?.label} covers coming soon
+            </p>
+            <p className="text-xs text-gray-600">We're actively building this catalog. Check back soon or contact us about a custom cover.</p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export default function HouseCoversPage() {
   return (
     <div className="min-h-screen bg-gray-950 text-gray-100 font-sans">
@@ -146,9 +242,9 @@ export default function HouseCoversPage() {
                className="inline-flex items-center gap-2 px-8 py-4 font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors">
               Request a Quote →
             </a>
-            <a href="#cover-types"
+            <a href="#catalog"
                className="inline-flex items-center gap-2 px-8 py-4 font-semibold text-gray-300 border border-gray-700 hover:border-gray-500 hover:text-white rounded-xl transition-colors">
-              See Cover Types
+              Browse the Catalog
             </a>
           </div>
         </div>
@@ -274,6 +370,9 @@ export default function HouseCoversPage() {
           </a>
         </div>
       </section>
+
+      {/* Cover Catalog */}
+      <CoverCatalog />
 
       {/* FAQs */}
       <section className="py-16 max-w-3xl mx-auto px-5">
