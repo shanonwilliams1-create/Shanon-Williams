@@ -5,6 +5,7 @@ import BrantValeSoftwarePage from './pages/BrantValeSoftwarePage.jsx';
 import PhoneSystemPage from './pages/PhoneSystemPage.jsx';
 import GovernmentContractingPage from './pages/GovernmentContractingPage.jsx';
 import HouseCoversPage from './pages/HouseCoversPage.jsx';
+import CoverOrderPage from './pages/CoverOrderPage.jsx';
 import PricingPage from './pages/PricingPage.jsx';
 import WhyWeWinPage from './pages/WhyWeWinPage.jsx';
 import HowItWorksPage from './pages/HowItWorksPage.jsx';
@@ -41,6 +42,7 @@ export default function App() {
         <Route path="/phone-system"   element={<PhoneSystemPage />} />
         <Route path="/government"     element={<GovernmentContractingPage />} />
         <Route path="/house-covers"   element={<HouseCoversPage />} />
+        <Route path="/order-cover"    element={<CoverOrderPage />} />
         {/* Legacy IntakeAI pages */}
         <Route path="/pricing"        element={<PricingPage />} />
         <Route path="/why-we-win"     element={<WhyWeWinPage />} />

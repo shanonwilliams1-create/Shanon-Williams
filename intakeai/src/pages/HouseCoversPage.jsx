@@ -216,9 +216,9 @@ export default function HouseCoversPage() {
           </div>
           <div className="flex items-center gap-3">
             <a href="tel:+15126768893" className="hidden sm:block text-sm text-gray-400 hover:text-white transition-colors">(512) 676-8893</a>
-            <a href="mailto:sales@myintakeai.com"
+            <a href="/order-cover"
                className="px-4 py-2 text-sm font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-lg transition-colors">
-              Get a Quote
+              Order a Cover
             </a>
           </div>
         </div>
@@ -238,9 +238,9 @@ export default function HouseCoversPage() {
             Professional, genre-ready covers for self-publishing artists. Ebook, paperback, hardcover, audiobook, and series designs — built to sell your book in every store it lives in.
           </p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <a href="mailto:sales@myintakeai.com"
+            <a href="/order-cover"
                className="inline-flex items-center gap-2 px-8 py-4 font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors">
-              Request a Quote →
+              Order Your Cover →
             </a>
             <a href="#catalog"
                className="inline-flex items-center gap-2 px-8 py-4 font-semibold text-gray-300 border border-gray-700 hover:border-gray-500 hover:text-white rounded-xl transition-colors">
@@ -364,9 +364,9 @@ export default function HouseCoversPage() {
               ))}
             </div>
           </div>
-          <a href="mailto:sales@myintakeai.com"
+          <a href="/order-cover"
              className="inline-flex items-center gap-2 px-8 py-4 font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors">
-            Request a Quote →
+            Start Your Order →
           </a>
         </div>
       </section>
@@ -388,11 +388,11 @@ export default function HouseCoversPage() {
       <section className="px-5 py-20 text-center bg-gray-900 border-t border-white/5">
         <div className="max-w-xl mx-auto">
           <h2 className="text-3xl font-black mb-4">Ready to get your cover?</h2>
-          <p className="text-gray-400 mb-8">Tell us about your book. We'll get back to you with what we can do and what it costs.</p>
+          <p className="text-gray-400 mb-8">Fill out the order form with your book details and we'll build it to the right specs — no redos, no rejected files.</p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <a href="mailto:sales@myintakeai.com"
+            <a href="/order-cover"
                className="px-8 py-4 font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors">
-              Email Us About Your Book →
+              Start Your Cover Order →
             </a>
             <a href="tel:+15126768893"
                className="px-8 py-4 font-semibold text-gray-300 border border-gray-700 hover:border-gray-500 hover:text-white rounded-xl transition-colors">

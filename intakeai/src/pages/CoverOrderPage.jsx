@@ -1,0 +1,488 @@
+import { useState, useRef } from 'react';
+import { Upload, CheckCircle, AlertCircle, X, FileText, Image } from 'lucide-react';
+
+const VIOLET = '#8b5cf6';
+
+const PLATFORMS = [
+  { id: 'kdp',      label: 'Amazon KDP',           note: 'Kindle + KDP Print' },
+  { id: 'ingram',   label: 'IngramSpark',           note: 'Wide print distribution' },
+  { id: 'bn',       label: 'Barnes & Noble Press',  note: 'B&N print + Nook' },
+  { id: 'kobo',     label: 'Kobo Writing Life',     note: 'Kobo ereaders' },
+  { id: 'lulu',     label: 'Lulu',                  note: 'Print + ebook' },
+  { id: 'd2d',      label: 'Draft2Digital',         note: 'Wide ebook distribution' },
+  { id: 'apple',    label: 'Apple Books',           note: 'Apple ecosystem' },
+  { id: 'acx',      label: 'ACX',                   note: 'Audible audiobook production' },
+  { id: 'findaway', label: 'Findaway Voices',       note: 'Wide audio distribution' },
+  { id: 'bookbaby', label: 'BookBaby',              note: 'Full-service publishing' },
+  { id: 'other',    label: 'Other / Not sure yet',  note: '' },
+];
+
+const COVER_TYPES = [
+  { id: 'ebook',     label: 'Ebook Cover',                desc: 'Front cover for digital storefronts',           isPrint: false },
+  { id: 'paperback', label: 'Paperback Cover',            desc: 'Full wrap — front, spine & back',               isPrint: true  },
+  { id: 'hardcover', label: 'Hardcover / Dust Jacket',    desc: 'Hardback wrap with dust jacket flaps',          isPrint: true  },
+  { id: 'audiobook', label: 'Audiobook Thumbnail',        desc: 'Square audio cover (3000 × 3000)',              isPrint: false },
+  { id: 'boxset',    label: 'Box Set / Series Cover',     desc: 'Bundled series visual',                         isPrint: false },
+  { id: 'magnet',    label: 'Reader Magnet / Bonus',      desc: 'Free offer or lead magnet cover',               isPrint: false },
+];
+
+const TRIM_SIZES = [
+  { id: '5x8',       label: '5" × 8"',       note: 'Most common trade paperback' },
+  { id: '5.5x8.5',   label: '5.5" × 8.5"',   note: 'Standard trade' },
+  { id: '6x9',       label: '6" × 9"',        note: 'Large trade / non-fiction' },
+  { id: '5.06x7.81', label: '5.06" × 7.81"', note: 'Mass market paperback' },
+  { id: '8.5x11',    label: '8.5" × 11"',     note: 'Workbooks / textbooks' },
+  { id: 'custom',    label: 'Custom size',     note: '' },
+];
+
+const GENRES = [
+  'Romance', 'Fantasy', 'Thriller & Mystery', 'Science Fiction', 'Horror',
+  'Non-Fiction', 'Young Adult', "Children's", 'Christian & Faith', 'LGBTQ+',
+  'Self-Help / Personal Development', 'Business & Finance', 'Historical Fiction',
+  'Literary Fiction', 'Memoir / Biography', 'Other',
+];
+
+const PAPER_TYPES = [
+  { id: 'white', label: 'White', note: 'Brighter, more vibrant colors' },
+  { id: 'cream', label: 'Cream / Natural', note: 'Warmer, easier on the eyes for long reads' },
+];
+
+function FileDropZone({ label, accept, hint, onChange, files, maxFiles = 1, icon: Icon = FileText }) {
+  const inputRef = useRef(null);
+  const [dragging, setDragging] = useState(false);
+
+  function handleFiles(newFiles) {
+    const arr = Array.from(newFiles).slice(0, maxFiles);
+    onChange(arr);
+  }
+
+  return (
+    <div>
+      <label className="block text-sm font-semibold text-gray-300 mb-2">{label}</label>
+      <div
+        onClick={() => inputRef.current?.click()}
+        onDragOver={e => { e.preventDefault(); setDragging(true); }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={e => { e.preventDefault(); setDragging(false); handleFiles(e.dataTransfer.files); }}
+        className={`relative cursor-pointer rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
+          dragging
+            ? 'border-violet-400 bg-violet-950/30'
+            : 'border-white/10 hover:border-violet-500/50 bg-gray-800/50'
+        }`}
+      >
+        <Icon className="w-8 h-8 mx-auto mb-2 text-gray-500" />
+        <p className="text-sm text-gray-400">
+          <span className="font-semibold text-violet-400">Click to upload</span> or drag & drop
+        </p>
+        {hint && <p className="text-xs text-gray-600 mt-1">{hint}</p>}
+        <input
+          ref={inputRef}
+          type="file"
+          accept={accept}
+          multiple={maxFiles > 1}
+          className="hidden"
+          onChange={e => handleFiles(e.target.files)}
+        />
+      </div>
+      {files.length > 0 && (
+        <ul className="mt-2 space-y-1">
+          {files.map((f, i) => (
+            <li key={i} className="flex items-center gap-2 text-xs text-gray-400 bg-gray-800 rounded-lg px-3 py-2">
+              <Icon className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+              <span className="truncate flex-1">{f.name}</span>
+              <span className="text-gray-600 shrink-0">{(f.size / 1024 / 1024).toFixed(1)} MB</span>
+              <button
+                type="button"
+                onClick={e => { e.stopPropagation(); onChange(files.filter((_, idx) => idx !== i)); }}
+                className="text-gray-600 hover:text-red-400 transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Checkbox({ checked, onChange, label, sublabel }) {
+  return (
+    <label className="flex items-start gap-3 cursor-pointer group">
+      <div
+        className={`mt-0.5 w-5 h-5 rounded-md border-2 shrink-0 flex items-center justify-center transition-colors ${
+          checked ? 'border-violet-500 bg-violet-600' : 'border-white/20 bg-gray-800 group-hover:border-violet-500/50'
+        }`}
+        onClick={onChange}
+      >
+        {checked && <svg viewBox="0 0 12 10" className="w-3 h-2.5 fill-none stroke-white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 5 4 8 11 1"/></svg>}
+      </div>
+      <div>
+        <p className="text-sm text-gray-200 font-medium leading-tight">{label}</p>
+        {sublabel && <p className="text-xs text-gray-500 mt-0.5">{sublabel}</p>}
+      </div>
+    </label>
+  );
+}
+
+function FormSection({ title, children }) {
+  return (
+    <div className="bg-gray-900 border border-white/5 rounded-2xl p-6 sm:p-8">
+      <h2 className="text-base font-black text-white uppercase tracking-wide mb-6" style={{ color: VIOLET }}>{title}</h2>
+      <div className="space-y-5">{children}</div>
+    </div>
+  );
+}
+
+function Field({ label, required, children, hint }) {
+  return (
+    <div>
+      <label className="block text-sm font-semibold text-gray-300 mb-1.5">
+        {label}{required && <span className="text-violet-400 ml-1">*</span>}
+      </label>
+      {children}
+      {hint && <p className="text-xs text-gray-600 mt-1">{hint}</p>}
+    </div>
+  );
+}
+
+const inputClass = 'w-full bg-gray-800 border border-white/10 text-gray-100 rounded-xl px-4 py-3 text-sm placeholder-gray-600 focus:outline-none focus:border-violet-500/60 focus:ring-1 focus:ring-violet-500/30 transition-colors';
+
+export default function CoverOrderPage() {
+  const [form, setForm] = useState({
+    name: '', email: '', phone: '',
+    bookTitle: '', seriesName: '', genre: '', description: '',
+    platforms: [],
+    coverTypes: [],
+    pageCount: '', paperType: '', trimSize: '',
+    customTrimSize: '',
+    mood: '',
+    notes: '',
+  });
+  const [interiorFiles, setInteriorFiles] = useState([]);
+  const [referenceFiles, setReferenceFiles] = useState([]);
+  const [status, setStatus] = useState('idle'); // idle | submitting | success | error
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const needsPrint = form.coverTypes.some(t => COVER_TYPES.find(c => c.id === t)?.isPrint);
+
+  function toggle(field, value) {
+    setForm(f => ({
+      ...f,
+      [field]: f[field].includes(value) ? f[field].filter(x => x !== value) : [...f[field], value],
+    }));
+  }
+
+  function set(field, value) {
+    setForm(f => ({ ...f, [field]: value }));
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    if (!form.name || !form.email || !form.bookTitle || form.platforms.length === 0 || form.coverTypes.length === 0) {
+      setErrorMsg('Please fill in all required fields (Name, Email, Book Title, at least one Platform, and at least one Cover Type).');
+      setStatus('error');
+      return;
+    }
+    setStatus('submitting');
+    setErrorMsg('');
+
+    try {
+      const data = new FormData();
+      Object.entries(form).forEach(([k, v]) => {
+        data.append(k, Array.isArray(v) ? v.join(', ') : v);
+      });
+      interiorFiles.forEach(f => data.append('interiorFile', f));
+      referenceFiles.forEach(f => data.append('referenceFile', f));
+
+      const res = await fetch('/api/cover-order', { method: 'POST', body: data });
+      if (!res.ok) throw new Error(await res.text());
+      setStatus('success');
+    } catch (err) {
+      setErrorMsg(err.message || 'Something went wrong. Please email us directly at sales@myintakeai.com.');
+      setStatus('error');
+    }
+  }
+
+  if (status === 'success') {
+    return (
+      <div className="min-h-screen bg-gray-950 text-gray-100 font-sans flex items-center justify-center px-5">
+        <div className="max-w-lg text-center">
+          <div className="w-16 h-16 rounded-full bg-violet-900/40 border border-violet-700/50 flex items-center justify-center mx-auto mb-6">
+            <CheckCircle className="w-8 h-8 text-violet-400" />
+          </div>
+          <h1 className="text-3xl font-black text-white mb-4">Order Received!</h1>
+          <p className="text-gray-400 leading-relaxed mb-6">
+            We've got your cover order and will review the details shortly.
+            Expect a follow-up at <span className="text-white font-semibold">{form.email}</span> within 1–2 business days.
+          </p>
+          <p className="text-sm text-gray-600 mb-8">
+            If you have questions in the meantime, email us at{' '}
+            <a href="mailto:sales@myintakeai.com" className="text-violet-400 hover:underline">sales@myintakeai.com</a>.
+          </p>
+          <a href="/house-covers"
+             className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm text-gray-950"
+             style={{ background: VIOLET }}>
+            ← Back to House Covers
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-950 text-gray-100 font-sans">
+
+      {/* Nav */}
+      <header className="sticky top-0 z-40 bg-gray-950/95 backdrop-blur border-b border-white/5">
+        <div className="max-w-4xl mx-auto px-5 py-3.5 flex items-center justify-between">
+          <div className="flex items-center gap-2 text-sm text-gray-400 font-medium">
+            <a href="/" className="hover:text-white transition-colors">BrantVale</a>
+            <span className="text-gray-700">/</span>
+            <a href="/house-covers" className="hover:text-white transition-colors">House Covers</a>
+            <span className="text-gray-700">/</span>
+            <span className="text-white">Order Form</span>
+          </div>
+          <a href="/house-covers" className="text-xs text-gray-500 hover:text-white transition-colors">← Back</a>
+        </div>
+      </header>
+
+      {/* Hero */}
+      <section className="relative overflow-hidden px-5 py-14 text-center">
+        <div className="absolute inset-0 pointer-events-none"
+             style={{ background: 'radial-gradient(ellipse at center top, rgba(139,92,246,0.08) 0%, transparent 60%)' }} />
+        <div className="relative max-w-2xl mx-auto">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-violet-950/80 border border-violet-800/50 text-violet-400 text-xs font-semibold tracking-wide mb-6">
+            📚 BRANTvale HOUSE COVERS & MORE
+          </div>
+          <h1 className="text-4xl sm:text-5xl font-black leading-tight mb-4">
+            Start Your <span style={{ color: VIOLET }}>Cover Order</span>
+          </h1>
+          <p className="text-gray-400 leading-relaxed">
+            Fill out the details below so we can build your cover to the exact right dimensions the first time — no redos, no rejected files.
+          </p>
+        </div>
+      </section>
+
+      {/* Form */}
+      <form onSubmit={handleSubmit} className="max-w-2xl mx-auto px-5 pb-24 space-y-6">
+
+        {/* Author Info */}
+        <FormSection title="Your Information">
+          <div className="grid sm:grid-cols-2 gap-5">
+            <Field label="Your Name" required>
+              <input className={inputClass} placeholder="Pen name or legal name" value={form.name}
+                     onChange={e => set('name', e.target.value)} />
+            </Field>
+            <Field label="Email Address" required>
+              <input className={inputClass} type="email" placeholder="you@example.com" value={form.email}
+                     onChange={e => set('email', e.target.value)} />
+            </Field>
+          </div>
+          <Field label="Phone Number" hint="Optional — for quick questions">
+            <input className={inputClass} type="tel" placeholder="(555) 000-0000" value={form.phone}
+                   onChange={e => set('phone', e.target.value)} />
+          </Field>
+        </FormSection>
+
+        {/* Book Details */}
+        <FormSection title="About Your Book">
+          <div className="grid sm:grid-cols-2 gap-5">
+            <Field label="Book Title" required>
+              <input className={inputClass} placeholder="Working title is fine" value={form.bookTitle}
+                     onChange={e => set('bookTitle', e.target.value)} />
+            </Field>
+            <Field label="Series Name" hint="Leave blank if standalone">
+              <input className={inputClass} placeholder="Series name (if any)" value={form.seriesName}
+                     onChange={e => set('seriesName', e.target.value)} />
+            </Field>
+          </div>
+          <Field label="Genre" required>
+            <select className={inputClass} value={form.genre} onChange={e => set('genre', e.target.value)}>
+              <option value="">Select a genre…</option>
+              {GENRES.map(g => <option key={g} value={g}>{g}</option>)}
+            </select>
+          </Field>
+          <Field label="Book Description / Back Cover Blurb"
+                 hint="Share as much as you have — the plot, the mood, the main character. This is how we match the cover to the story.">
+            <textarea className={`${inputClass} resize-none`} rows={5}
+                      placeholder="A brief summary of your story — themes, tone, main characters, setting…"
+                      value={form.description} onChange={e => set('description', e.target.value)} />
+          </Field>
+          <Field label="Mood / Visual Direction"
+                 hint="Describe the feel you want. Examples: 'dark and moody, lots of shadow', 'bright contemporary romance', 'epic fantasy with gold foil-style title'">
+            <textarea className={`${inputClass} resize-none`} rows={3}
+                      placeholder="What feeling should the cover give the reader?"
+                      value={form.mood} onChange={e => set('mood', e.target.value)} />
+          </Field>
+        </FormSection>
+
+        {/* Publishing Platforms */}
+        <FormSection title="Publishing Platforms">
+          <p className="text-sm text-gray-500 -mt-3">
+            Select every platform you plan to publish on. Each platform has different spec requirements — we'll size the covers accordingly.
+          </p>
+          <div className="grid sm:grid-cols-2 gap-3">
+            {PLATFORMS.map(p => (
+              <Checkbox
+                key={p.id}
+                checked={form.platforms.includes(p.id)}
+                onChange={() => toggle('platforms', p.id)}
+                label={p.label}
+                sublabel={p.note}
+              />
+            ))}
+          </div>
+          {form.platforms.length === 0 && (
+            <p className="text-xs text-violet-400">Select at least one platform</p>
+          )}
+        </FormSection>
+
+        {/* Cover Types */}
+        <FormSection title="Cover Types Needed">
+          <p className="text-sm text-gray-500 -mt-3">
+            Check everything you need. We'll quote each format separately if needed.
+          </p>
+          <div className="space-y-3">
+            {COVER_TYPES.map(c => (
+              <Checkbox
+                key={c.id}
+                checked={form.coverTypes.includes(c.id)}
+                onChange={() => toggle('coverTypes', c.id)}
+                label={c.label}
+                sublabel={c.desc}
+              />
+            ))}
+          </div>
+          {form.coverTypes.length === 0 && (
+            <p className="text-xs text-violet-400">Select at least one cover type</p>
+          )}
+        </FormSection>
+
+        {/* Print Specs — only shown when print types selected */}
+        {needsPrint && (
+          <FormSection title="Print Specifications">
+            <div className="flex items-start gap-3 p-4 bg-amber-950/30 border border-amber-800/40 rounded-xl">
+              <span className="text-amber-400 text-lg shrink-0">⚠️</span>
+              <p className="text-sm text-amber-200/80 leading-relaxed">
+                <strong>Spine width is calculated from your page count and paper type.</strong>{' '}
+                Getting this right the first time prevents rejected files at KDP and IngramSpark.
+                Please fill this in as accurately as you can — estimates are fine if the manuscript isn't final yet.
+              </p>
+            </div>
+            <Field label="Page Count (interior pages)"
+                   hint="Count the printed pages, not word count. If the book isn't finished, give your best estimate.">
+              <input className={inputClass} type="number" min="1" max="2000" placeholder="e.g. 342"
+                     value={form.pageCount} onChange={e => set('pageCount', e.target.value)} />
+            </Field>
+            <Field label="Paper Type">
+              <div className="space-y-2.5">
+                {PAPER_TYPES.map(p => (
+                  <label key={p.id} className="flex items-start gap-3 cursor-pointer group">
+                    <div className={`mt-0.5 w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center transition-colors ${
+                      form.paperType === p.id ? 'border-violet-500 bg-violet-600' : 'border-white/20 bg-gray-800 group-hover:border-violet-500/50'
+                    }`} onClick={() => set('paperType', p.id)}>
+                      {form.paperType === p.id && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                    </div>
+                    <div>
+                      <p className="text-sm text-gray-200 font-medium">{p.label}</p>
+                      <p className="text-xs text-gray-500">{p.note}</p>
+                    </div>
+                  </label>
+                ))}
+              </div>
+            </Field>
+            <Field label="Trim Size">
+              <div className="grid sm:grid-cols-2 gap-2">
+                {TRIM_SIZES.map(t => (
+                  <label key={t.id} onClick={() => set('trimSize', t.id)}
+                         className={`cursor-pointer rounded-xl border px-4 py-3 text-sm transition-colors ${
+                           form.trimSize === t.id
+                             ? 'border-violet-500/60 bg-violet-950/40 text-white'
+                             : 'border-white/10 bg-gray-800/50 text-gray-400 hover:border-white/20'
+                         }`}>
+                    <p className="font-semibold">{t.label}</p>
+                    {t.note && <p className="text-xs text-gray-500 mt-0.5">{t.note}</p>}
+                  </label>
+                ))}
+              </div>
+            </Field>
+            {form.trimSize === 'custom' && (
+              <Field label="Custom Trim Size" hint={'e.g. 7" x 10"'}>
+                <input className={inputClass} placeholder={'e.g. 7" x 10"'} value={form.customTrimSize}
+                       onChange={e => set('customTrimSize', e.target.value)} />
+              </Field>
+            )}
+          </FormSection>
+        )}
+
+        {/* File Uploads */}
+        <FormSection title="Files & References">
+          <FileDropZone
+            label="Interior PDF or Manuscript"
+            accept=".pdf,.docx,.doc"
+            hint="Upload your formatted interior file or manuscript. Used to calculate exact spine width for print covers. Max 50 MB."
+            onChange={setInteriorFiles}
+            files={interiorFiles}
+            maxFiles={1}
+            icon={FileText}
+          />
+          <FileDropZone
+            label="Reference Images / Mood Board"
+            accept="image/*"
+            hint="Covers you love, screenshots, any visual inspiration. Up to 5 images."
+            onChange={setReferenceFiles}
+            files={referenceFiles}
+            maxFiles={5}
+            icon={Image}
+          />
+        </FormSection>
+
+        {/* Notes */}
+        <FormSection title="Anything Else?">
+          <Field label="Additional Notes"
+                 hint="Specific text for the back cover, author photo instructions, color restrictions, series branding notes — anything we should know.">
+            <textarea className={`${inputClass} resize-none`} rows={4}
+                      placeholder="Any specific requests, constraints, or things we should know about your project…"
+                      value={form.notes} onChange={e => set('notes', e.target.value)} />
+          </Field>
+        </FormSection>
+
+        {/* Error */}
+        {status === 'error' && (
+          <div className="flex items-start gap-3 p-4 bg-red-950/40 border border-red-800/50 rounded-xl">
+            <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+            <p className="text-sm text-red-300">{errorMsg}</p>
+          </div>
+        )}
+
+        {/* Submit */}
+        <div className="pt-2">
+          <button
+            type="submit"
+            disabled={status === 'submitting'}
+            className="w-full py-4 rounded-xl font-black text-sm text-gray-950 transition-opacity disabled:opacity-60"
+            style={{ background: VIOLET, color: '#fff' }}
+          >
+            {status === 'submitting' ? 'Submitting…' : 'Submit Cover Order →'}
+          </button>
+          <p className="text-xs text-gray-600 text-center mt-3">
+            We'll review your order and reach out within 1–2 business days.
+          </p>
+        </div>
+      </form>
+
+      {/* Footer */}
+      <footer className="border-t border-white/5 py-6">
+        <div className="max-w-4xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <span className="font-bold text-white text-sm">BrantVale House Covers & More</span>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
+          <div className="flex gap-4 text-xs text-gray-600">
+            <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
+            <a href="mailto:sales@myintakeai.com" className="hover:text-white transition-colors">sales@myintakeai.com</a>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
