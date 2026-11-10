@@ -1,6 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Upload, CheckCircle, XCircle, AlertCircle, Info, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Upload, CheckCircle, XCircle, AlertCircle, Info, RefreshCw, FileText } from 'lucide-react';
 
 // ─── Platform specs ────────────────────────────────────────────────────────────
 const PLATFORMS = [
@@ -456,6 +456,221 @@ export default function CoverCheckerPage() {
 
   const isPrintType = coverType === 'paperback' || coverType === 'hardcover';
 
+  // ── Report generator ────────────────────────────────────────────────────────
+  const generateReport = () => {
+    if (!imgDims || !imgFile) return;
+
+    // Grab cover thumbnail from canvas as data URI
+    let thumbDataUrl = '';
+    if (canvasRef.current) {
+      const tc = document.createElement('canvas');
+      tc.width = 320; tc.height = 180;
+      const tctx = tc.getContext('2d');
+      tctx.drawImage(canvasRef.current, 0, 0, 320, 180);
+      thumbDataUrl = tc.toDataURL('image/jpeg', 0.82);
+    }
+
+    // Build all-platform summary
+    const allPlatformRows = PLATFORMS.map(p => {
+      if (!p.types.includes(coverType)) return null;
+      const pd = (coverType === 'paperback' || coverType === 'hardcover') && p.print
+        ? calcPrint(p, trimId, pages, paper, coverType) : null;
+      const pc = runChecks(imgDims.w, imgDims.h, coverType, p, pd, pages);
+      const fails = pc.filter(c => !c.pass && !c.advisory).length;
+      const total = pc.filter(c => !c.advisory).length;
+      const passes = pc.filter(c => c.pass && !c.advisory).length;
+      return { platform: p, fails, passes, total };
+    }).filter(Boolean);
+
+    const coverTypeFmt = coverType === 'ebook' ? 'eBook' : coverType === 'audiobook' ? 'Audiobook' : coverType.charAt(0).toUpperCase() + coverType.slice(1);
+    const trim = TRIM_SIZES.find(t => t.id === trimId);
+    const now = new Date();
+    const dateStr = now.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+    const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+
+    const statusIcon = (pass, advisory) => {
+      if (advisory) return pass ? '&#9432;' : '&#9888;';
+      return pass ? '&#10003;' : '&#10007;';
+    };
+    const statusColor = (pass, advisory) => {
+      if (advisory) return pass ? '#2563eb' : '#d97706';
+      return pass ? '#16a34a' : '#dc2626';
+    };
+
+    const checksHtml = checks.map(c => `
+      <tr>
+        <td style="padding:7px 10px; border-bottom:1px solid #e5e7eb;">
+          <span style="color:${statusColor(c.pass, c.advisory)}; font-size:14px; font-weight:700;">${statusIcon(c.pass, c.advisory)}</span>
+        </td>
+        <td style="padding:7px 10px; border-bottom:1px solid #e5e7eb; font-weight:600; font-size:13px; color:#111827;">
+          ${c.label}${c.advisory ? ' <span style="font-size:11px;color:#9ca3af;font-weight:400">(advisory)</span>' : ''}
+        </td>
+        <td style="padding:7px 10px; border-bottom:1px solid #e5e7eb; font-size:12px; color:#374151;">${c.detail}</td>
+      </tr>`).join('');
+
+    const allPlatformHtml = allPlatformRows.map(row => `
+      <tr>
+        <td style="padding:7px 10px; border-bottom:1px solid #e5e7eb;">
+          <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${row.platform.color};margin-right:6px;vertical-align:middle;"></span>
+          <strong style="font-size:13px;">${row.platform.name}</strong>
+        </td>
+        <td style="padding:7px 10px; border-bottom:1px solid #e5e7eb; text-align:center;">
+          ${row.total === 0
+            ? '<span style="color:#9ca3af;font-size:12px;">N/A</span>'
+            : row.fails === 0
+              ? `<span style="color:#16a34a;font-weight:700;">&#10003; Pass</span>`
+              : `<span style="color:#dc2626;font-weight:700;">&#10007; ${row.fails} issue${row.fails > 1 ? 's' : ''}</span>`
+          }
+        </td>
+        <td style="padding:7px 10px; border-bottom:1px solid #e5e7eb; font-size:12px; color:#374151;">
+          ${row.total > 0 ? `${row.passes}/${row.total} checks passed` : 'Cover type not available on this platform'}
+        </td>
+      </tr>`).join('');
+
+    const printDimsHtml = printDims ? `
+      <div style="margin:16px 0; padding:14px 18px; background:#f5f3ff; border:1px solid #c4b5fd; border-radius:8px;">
+        <div style="font-weight:700; font-size:12px; color:#6d28d9; text-transform:uppercase; letter-spacing:.06em; margin-bottom:10px;">Print Dimensions</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:12px;">
+          <div><span style="color:#6b7280;">Trim size:</span> <strong>${trim ? trim.label : trimId}</strong></div>
+          <div><span style="color:#6b7280;">Pages:</span> <strong>${pages} (${paper} paper)</strong></div>
+          <div><span style="color:#6b7280;">Spine width:</span> <strong>${printDims.spine.toFixed(4)}"</strong></div>
+          <div><span style="color:#6b7280;">Full wrap:</span> <strong>${printDims.fullW.toFixed(3)}" &times; ${printDims.fullH.toFixed(3)}"</strong></div>
+          <div><span style="color:#6b7280;">Required pixels:</span> <strong style="color:#7c3aed;">${printDims.reqW} &times; ${printDims.reqH} px</strong></div>
+          <div><span style="color:#6b7280;">Bleed:</span> <strong>${printDims.bleed}" all sides</strong></div>
+        </div>
+        ${printDims.note ? `<div style="margin-top:8px;font-size:11px;color:#b45309;">&#9432; ${printDims.note}</div>` : ''}
+      </div>` : '';
+
+    const overallPass = allPlatformRows.filter(r => r.total > 0 && r.fails === 0).length;
+    const overallFail = allPlatformRows.filter(r => r.total > 0 && r.fails > 0).length;
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cover Spec Report — ${imgFile.name}</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #111827; background: #fff; }
+  @media print {
+    .no-print { display: none !important; }
+    body { font-size: 12px; }
+    .page-break { page-break-before: always; }
+  }
+  .container { max-width: 820px; margin: 0 auto; padding: 32px 24px; }
+  h2 { font-size: 15px; font-weight: 700; color: #111827; margin-bottom: 10px; border-bottom: 2px solid #8b5cf6; padding-bottom: 6px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+  th { background: #f3f4f6; padding: 8px 10px; text-align: left; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #374151; border-bottom: 2px solid #d1d5db; }
+  .print-btn { display: inline-block; padding: 10px 24px; background: #7c3aed; color: white; border: none; border-radius: 8px; font-size: 14px; font-weight: 700; cursor: pointer; margin-right: 10px; }
+  .print-btn:hover { background: #6d28d9; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- Header -->
+  <div style="display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:28px; padding-bottom:20px; border-bottom:3px solid #8b5cf6;">
+    <div>
+      <div style="font-size:11px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:#8b5cf6; margin-bottom:4px;">BrantVale House Covers &amp; More</div>
+      <div style="font-size:24px; font-weight:900; color:#111827; line-height:1.1;">Cover Spec Report</div>
+      <div style="font-size:13px; color:#6b7280; margin-top:4px;">${dateStr} at ${timeStr}</div>
+    </div>
+    <div style="text-align:right; font-size:12px; color:#6b7280;">
+      <div style="font-size:11px; color:#9ca3af;">brantvale.com</div>
+      <div>(512) 676-8893</div>
+    </div>
+  </div>
+
+  <!-- Action bar -->
+  <div class="no-print" style="margin-bottom:24px; display:flex; gap:8px; flex-wrap:wrap;">
+    <button class="print-btn" onclick="window.print()">&#128438; Print / Save as PDF</button>
+    <span style="font-size:13px; color:#6b7280; align-self:center;">Use your browser's Print dialog to save as PDF and share with your customer.</span>
+  </div>
+
+  <!-- Summary banner -->
+  <div style="display:flex; gap:12px; margin-bottom:24px; flex-wrap:wrap;">
+    <div style="flex:1; min-width:160px; padding:14px 18px; border-radius:10px; background:${failCount === 0 && realChecks.length > 0 ? '#f0fdf4' : '#fef2f2'}; border:1px solid ${failCount === 0 && realChecks.length > 0 ? '#86efac' : '#fca5a5'};">
+      <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:${failCount === 0 && realChecks.length > 0 ? '#16a34a' : '#dc2626'}; margin-bottom:4px;">${activePlatform.name} Result</div>
+      <div style="font-size:22px; font-weight:900; color:${failCount === 0 && realChecks.length > 0 ? '#16a34a' : '#dc2626'};">${failCount === 0 && realChecks.length > 0 ? '&#10003; Passes' : failCount + ' Issue' + (failCount !== 1 ? 's' : '')}</div>
+      <div style="font-size:12px; color:#6b7280;">${passCount} of ${realChecks.length} checks passed</div>
+    </div>
+    <div style="flex:1; min-width:160px; padding:14px 18px; border-radius:10px; background:#f5f3ff; border:1px solid #c4b5fd;">
+      <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:#7c3aed; margin-bottom:4px;">All Platforms</div>
+      <div style="font-size:22px; font-weight:900; color:#7c3aed;">${overallPass} / ${overallPass + overallFail}</div>
+      <div style="font-size:12px; color:#6b7280;">platforms pass for ${coverTypeFmt}</div>
+    </div>
+    <div style="flex:1; min-width:160px; padding:14px 18px; border-radius:10px; background:#f9fafb; border:1px solid #e5e7eb;">
+      <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:#374151; margin-bottom:4px;">Cover File</div>
+      <div style="font-size:14px; font-weight:700; color:#111827; word-break:break-all;">${imgFile.name}</div>
+      <div style="font-size:12px; color:#6b7280;">${imgDims.w} &times; ${imgDims.h} px &nbsp;&middot;&nbsp; ${(imgFile.size / 1024 / 1024).toFixed(2)} MB</div>
+    </div>
+  </div>
+
+  <!-- Preview image -->
+  ${thumbDataUrl ? `<div style="margin-bottom:24px;">
+    <img src="${thumbDataUrl}" alt="Cover preview" style="width:100%; max-height:220px; object-fit:contain; border-radius:8px; border:1px solid #e5e7eb; background:#f9fafb;" />
+  </div>` : ''}
+
+  <!-- Config -->
+  <div style="margin-bottom:20px; padding:14px 18px; background:#f9fafb; border:1px solid #e5e7eb; border-radius:8px;">
+    <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:#6b7280; margin-bottom:8px;">Configuration</div>
+    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; font-size:13px;">
+      <div><span style="color:#9ca3af;">Platform:</span> <strong>${activePlatform.name}</strong></div>
+      <div><span style="color:#9ca3af;">Cover type:</span> <strong>${coverTypeFmt}</strong></div>
+      <div><span style="color:#9ca3af;">Image size:</span> <strong>${imgDims.w} &times; ${imgDims.h} px</strong></div>
+      ${isPrintType ? `<div><span style="color:#9ca3af;">Trim size:</span> <strong>${trim ? trim.label : trimId}</strong></div>` : ''}
+      ${isPrintType ? `<div><span style="color:#9ca3af;">Pages:</span> <strong>${pages}</strong></div>` : ''}
+      ${isPrintType ? `<div><span style="color:#9ca3af;">Paper:</span> <strong>${paper.charAt(0).toUpperCase() + paper.slice(1)}</strong></div>` : ''}
+    </div>
+  </div>
+
+  ${printDimsHtml}
+
+  <!-- Detailed checks -->
+  <h2>${activePlatform.name} — Detailed Results</h2>
+  <table>
+    <thead><tr><th style="width:36px;"></th><th>Check</th><th>Details</th></tr></thead>
+    <tbody>${checksHtml}</tbody>
+  </table>
+
+  <!-- All platforms summary -->
+  <h2>All Platforms — ${coverTypeFmt} Summary</h2>
+  <table>
+    <thead><tr><th>Platform</th><th style="width:120px; text-align:center;">Result</th><th>Notes</th></tr></thead>
+    <tbody>${allPlatformHtml}</tbody>
+  </table>
+
+  <!-- Recommendations -->
+  ${failCount > 0 ? `
+  <div style="margin-top:24px; padding:16px 20px; background:#fffbeb; border:1px solid #fcd34d; border-radius:8px;">
+    <div style="font-weight:700; color:#92400e; margin-bottom:8px;">&#9888; What to fix for ${activePlatform.name}</div>
+    <ul style="font-size:13px; color:#78350f; padding-left:18px; line-height:1.7;">
+      ${checks.filter(c => !c.pass && !c.advisory).map(c => `<li><strong>${c.label}:</strong> ${c.detail}</li>`).join('')}
+    </ul>
+  </div>` : `
+  <div style="margin-top:24px; padding:16px 20px; background:#f0fdf4; border:1px solid #86efac; border-radius:8px;">
+    <div style="font-weight:700; color:#166534; margin-bottom:4px;">&#10003; Your cover meets all ${activePlatform.name} requirements</div>
+    <div style="font-size:13px; color:#15803d;">This cover is ready to upload to ${activePlatform.name} as a ${coverTypeFmt} cover.</div>
+  </div>`}
+
+  <!-- Footer -->
+  <div style="margin-top:36px; padding-top:16px; border-top:1px solid #e5e7eb; font-size:11px; color:#9ca3af; display:flex; justify-content:space-between;">
+    <span>BrantVale House Covers &amp; More &nbsp;&middot;&nbsp; (512) 676-8893 &nbsp;&middot;&nbsp; brantvale.com</span>
+    <span>Generated ${dateStr} ${timeStr}</span>
+  </div>
+
+</div>
+</body>
+</html>`;
+
+    const win = window.open('', '_blank', 'width=900,height=700');
+    if (win) {
+      win.document.write(html);
+      win.document.close();
+    }
+  };
+
   return (
     <div className="min-h-screen bg-gray-950 text-white">
       {/* Header */}
@@ -747,6 +962,14 @@ export default function CoverCheckerPage() {
                   <span className="text-xs text-gray-500 ml-2 capitalize">— {coverType === 'ebook' ? 'eBook' : coverType}</span>
                 </div>
                 <div className="flex items-center gap-3 text-sm">
+                  <button
+                    onClick={generateReport}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-700 hover:bg-violet-600 text-white text-xs font-semibold transition-colors"
+                    title="Open printable report in new tab"
+                  >
+                    <FileText size={13} />
+                    Print Report
+                  </button>
                   {failCount === 0 && realChecks.length > 0 ? (
                     <span className="flex items-center gap-1.5 text-emerald-400 font-semibold">
                       <CheckCircle size={15} /> All checks passed
