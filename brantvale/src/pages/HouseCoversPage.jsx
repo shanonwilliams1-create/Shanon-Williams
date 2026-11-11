@@ -608,7 +608,9 @@ function CoverCatalog() {
                       <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${tc.bg} ${tc.text} ${tc.border}`}>
                         {TYPE_LABELS[cover.type] || 'Cover'}
                       </span>
-                      <span className="text-sm font-black text-violet-300">$39</span>
+                      <span className={`text-sm font-black ${cover.type === 'handpainted' ? 'text-amber-400' : 'text-violet-300'}`}>
+                        {cover.type === 'handpainted' ? 'Quote' : '$39'}
+                      </span>
                     </div>
                   </div>
                 </div>
