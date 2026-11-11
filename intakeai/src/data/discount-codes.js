@@ -8,5 +8,9 @@ export const MONTHLY_CODES = [
   'BVNOV3',
 ];
 
+// Permanent reward code — earned by checking your own cover in the Cover Checker.
+// Never expires. Counts as one of the three stackable slots.
+export const CHECKER_REWARD_CODE = 'BVCHECK10';
+
 export const DISCOUNT_PER_CODE = 0.10; // 10% per code
 export const MAX_CODES = 3;

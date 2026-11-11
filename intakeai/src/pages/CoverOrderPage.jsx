@@ -1,6 +1,6 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Upload, CheckCircle, AlertCircle, X, FileText, Image, Tag } from 'lucide-react';
-import { MONTHLY_CODES, DISCOUNT_PER_CODE, MAX_CODES } from '../data/discount-codes.js';
+import { MONTHLY_CODES, CHECKER_REWARD_CODE, DISCOUNT_PER_CODE, MAX_CODES } from '../data/discount-codes.js';
 
 const VIOLET = '#8b5cf6';
 
@@ -191,12 +191,26 @@ export default function CoverOrderPage() {
   const [appliedCodes, setAppliedCodes] = useState([]);
   const [codeError, setCodeError] = useState('');
 
+  // Auto-apply a code passed via ?code= query param (e.g. from the QR code on Cover Checker)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    if (code) {
+      const upper = code.toUpperCase();
+      const validCodes = [...MONTHLY_CODES, CHECKER_REWARD_CODE].map(c => c.toUpperCase());
+      if (validCodes.includes(upper)) {
+        setAppliedCodes([upper]);
+      }
+    }
+  }, []);
+
   function applyCode(raw) {
     const code = raw.trim().toUpperCase();
     if (!code) return;
     if (appliedCodes.includes(code)) { setCodeError('That code is already applied.'); return; }
     if (appliedCodes.length >= MAX_CODES) { setCodeError(`You can stack up to ${MAX_CODES} codes.`); return; }
-    if (!MONTHLY_CODES.map(c => c.toUpperCase()).includes(code)) { setCodeError('That code isn\'t valid this month.'); return; }
+    const validCodes = [...MONTHLY_CODES, CHECKER_REWARD_CODE].map(c => c.toUpperCase());
+    if (!validCodes.includes(code)) { setCodeError('That code isn\'t valid.'); return; }
     setAppliedCodes(prev => [...prev, code]);
     setCodeError('');
   }
