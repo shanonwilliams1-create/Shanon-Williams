@@ -226,9 +226,10 @@ export default function BrowseSavePage() {
             <div className="text-5xl mb-4">🎉</div>
             <h2 className="text-2xl font-black text-white mb-2">You earned 10% off</h2>
             <p className="text-gray-400 text-sm mb-1">Saved to this device automatically.</p>
-            <p className="text-amber-400 text-sm font-semibold mb-8">
+            <p className="text-amber-400 text-sm font-semibold mb-1">
               Expires {expiryDisplay} — use it before the month's out.
             </p>
+            <p className="text-xs text-gray-600 mb-8">Not valid on hand-painted or hand-drawn covers.</p>
             <a
               href="/order-cover"
               className="flex items-center justify-center gap-2 w-full py-4 rounded-2xl bg-violet-600 hover:bg-violet-500 text-white font-black text-base transition-colors mb-4"

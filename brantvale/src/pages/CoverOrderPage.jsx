@@ -324,10 +324,14 @@ export default function CoverOrderPage() {
           <div className="w-16 h-16 rounded-full bg-violet-900/40 border border-violet-700/50 flex items-center justify-center mx-auto mb-6">
             <CheckCircle className="w-8 h-8 text-violet-400" />
           </div>
-          <h1 className="text-3xl font-black text-white mb-4">Order Received!</h1>
+          <h1 className="text-3xl font-black text-white mb-4">
+            {orderType === 'handpainted' ? 'Quote Request Received!' : 'Order Received!'}
+          </h1>
           <p className="text-gray-400 leading-relaxed mb-6">
-            We've got your cover order and will review the details shortly.
-            Expect a follow-up at <span className="text-white font-semibold">{form.email}</span> within 1–2 business days.
+            {orderType === 'handpainted'
+              ? <>We'll review your details and reach out at <span className="text-white font-semibold">{form.email}</span> with a quote. You can also call or text us at <span className="text-white font-semibold">(512) 676-8893</span> if you'd like to talk it through.</>
+              : <>We've got your cover order and will review the details shortly. Expect a follow-up at <span className="text-white font-semibold">{form.email}</span> within 1–2 business days.</>
+            }
           </p>
           <p className="text-sm text-gray-600 mb-8">
             If you have questions in the meantime, email us at{' '}
@@ -384,18 +388,19 @@ export default function CoverOrderPage() {
         <FormSection title="What Are You Ordering?">
           <div className="grid sm:grid-cols-2 gap-4">
             {[
-              { id: 'premade', label: 'Premade Cover', price: '$39', desc: 'Choose from our ready-made catalog — fast, affordable, yours the same day.' },
-              { id: 'custom',  label: 'Custom Cover Design', price: '$45+', desc: 'We design a cover built around your book, your genre, and your vision.' },
+              { id: 'premade',     label: 'Premade Cover',              price: '$39',   desc: 'Choose from our ready-made catalog — fast, affordable, yours the same day.' },
+              { id: 'custom',      label: 'Custom Cover Design',        price: '$45+',  desc: 'We design a cover built around your book, your genre, and your vision.' },
+              { id: 'handpainted', label: 'Hand-Painted / Hand-Drawn',  price: 'Quote', desc: 'Original artwork created entirely by hand. Priced individually — we\'ll contact you after reviewing your details.' },
             ].map(opt => (
               <button key={opt.id} type="button" onClick={() => setOrderType(opt.id)}
                 className={`text-left p-4 rounded-xl border-2 transition-colors ${
                   orderType === opt.id
                     ? 'border-violet-500 bg-violet-950/40'
                     : 'border-white/10 bg-gray-800/50 hover:border-white/20'
-                }`}>
+                } ${opt.id === 'handpainted' ? 'sm:col-span-2' : ''}`}>
                 <div className="flex items-center justify-between mb-1">
                   <p className="font-bold text-white text-sm">{opt.label}</p>
-                  <span className="text-violet-300 font-black text-sm">{opt.price}</span>
+                  <span className={`font-black text-sm ${opt.id === 'handpainted' ? 'text-amber-400' : 'text-violet-300'}`}>{opt.price}</span>
                 </div>
                 <p className="text-xs text-gray-500 leading-snug">{opt.desc}</p>
               </button>
@@ -481,8 +486,28 @@ export default function CoverOrderPage() {
           </FormSection>
         )}
 
+        {/* Hand-painted quote panel */}
+        {orderType === 'handpainted' && (
+          <div className="bg-gray-900 border border-amber-800/40 rounded-2xl p-6">
+            <p className="text-xs font-bold tracking-widest text-amber-400 uppercase mb-3">Quote Required</p>
+            <p className="text-sm text-gray-300 leading-relaxed mb-4">
+              Hand-painted and hand-drawn covers are priced individually based on complexity, subject matter, and scope.
+              Fill out the rest of this form with as much detail as you can — especially your mood board and reference images — and we'll review it and reach out with a quote.
+            </p>
+            <div className="bg-amber-950/30 border border-amber-800/30 rounded-xl p-4 text-xs text-amber-200/80 leading-relaxed mb-3">
+              <strong>Discounts do not apply to hand-painted or hand-drawn covers.</strong> This includes the Cover Checker reward, Cover Vote reward, Browse &amp; Save reward, and the BrantVale ad page discount.
+            </div>
+            <p className="text-xs text-gray-500">
+              Want to reach out directly?{' '}
+              <a href="mailto:hello@brantvale.com" className="text-violet-400 hover:underline">hello@brantvale.com</a>
+              {' '}or{' '}
+              <a href="tel:+15126768893" className="text-violet-400 hover:underline">(512) 676-8893</a>
+            </p>
+          </div>
+        )}
+
         {/* Price Summary */}
-        {orderType && (
+        {orderType && orderType !== 'handpainted' && (
           <div className="bg-gray-900 border border-violet-800/40 rounded-2xl p-6">
             <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">Order Total</p>
             <div className="space-y-2 mb-4">
@@ -822,8 +847,8 @@ export default function CoverOrderPage() {
           />
         </FormSection>
 
-        {/* Ad page opt-in */}
-        <div className="bg-gray-900 border border-emerald-800/30 rounded-2xl p-6 sm:p-8">
+        {/* Ad page opt-in — not available for hand-painted */}
+        {orderType !== 'handpainted' && <div className="bg-gray-900 border border-emerald-800/30 rounded-2xl p-6 sm:p-8">
           <div className="flex items-start gap-4">
             <div
               className={`mt-0.5 w-6 h-6 rounded-lg border-2 shrink-0 flex items-center justify-center cursor-pointer transition-colors ${
@@ -849,7 +874,7 @@ export default function CoverOrderPage() {
               )}
             </div>
           </div>
-        </div>
+        </div>}
 
         {/* Notes */}
         <FormSection title="Anything Else?">
@@ -877,7 +902,7 @@ export default function CoverOrderPage() {
             className="w-full py-4 rounded-xl font-black text-sm text-gray-950 transition-opacity disabled:opacity-60"
             style={{ background: VIOLET, color: '#fff' }}
           >
-            {status === 'submitting' ? 'Submitting…' : 'Submit Cover Order →'}
+            {status === 'submitting' ? 'Submitting…' : orderType === 'handpainted' ? 'Submit Quote Request →' : 'Submit Cover Order →'}
           </button>
           <p className="text-xs text-gray-600 text-center mt-3">
             We'll review your order and reach out within 1–2 business days.

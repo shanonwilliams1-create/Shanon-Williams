@@ -1040,11 +1040,12 @@ export default function CoverCheckerPage() {
                 <Tag className="w-4 h-4 text-violet-400" />
                 <p className="text-sm font-black text-white">You earned 10% off — saved to this device</p>
               </div>
-              <p className="text-xs text-gray-500 mb-4 ml-6">
+              <p className="text-xs text-gray-500 mb-1 ml-6">
                 Because you checked your own cover, 10% off will automatically apply when you order.
                 {' '}
                 <span className="text-amber-400 font-semibold">Expires {checkerExpiryStr}.</span>
               </p>
+              <p className="text-xs text-gray-600 mb-4 ml-6">Not valid on hand-painted or hand-drawn covers.</p>
               <a
                 href="/cover-order"
                 className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-sm transition-colors"
