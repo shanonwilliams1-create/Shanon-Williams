@@ -555,7 +555,13 @@ function CoverCatalog() {
       <div className="max-w-6xl mx-auto">
         <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3">Cover Catalog</p>
         <h2 className="text-3xl font-black mb-3">Browse Covers by Genre</h2>
-        <p className="text-gray-400 mb-8 text-sm">Click a genre to see available covers. New designs are added regularly.</p>
+        <div className="flex flex-wrap items-center gap-3 mb-8">
+          <p className="text-gray-400 text-sm">Click a genre to see available covers. New designs are added regularly.</p>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <span className="px-3 py-1 rounded-full text-sm font-bold bg-violet-900/50 text-violet-200 border border-violet-700/50">$39 per cover</span>
+            <span className="px-3 py-1 rounded-full text-sm font-semibold bg-gray-800 text-gray-300 border border-white/10">+ $5.99 text &amp; title lettering</span>
+          </div>
+        </div>
 
         {/* Genre tabs — scrollable on mobile */}
         <div className="flex gap-2 overflow-x-auto pb-2 mb-8 scrollbar-none">
@@ -597,10 +603,13 @@ function CoverCatalog() {
                   </div>
                   <div className="p-3">
                     <p className="text-xs font-bold text-white leading-tight mb-1 line-clamp-2">{cover.title}</p>
-                    {cover.author && <p className="text-xs text-gray-500 mb-2">{cover.author}</p>}
-                    <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${tc.bg} ${tc.text} ${tc.border}`}>
-                      {TYPE_LABELS[cover.type] || 'Cover'}
-                    </span>
+                    {cover.author && <p className="text-xs text-gray-500 mb-1">{cover.author}</p>}
+                    <div className="flex items-center justify-between mt-2">
+                      <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${tc.bg} ${tc.text} ${tc.border}`}>
+                        {TYPE_LABELS[cover.type] || 'Cover'}
+                      </span>
+                      <span className="text-sm font-black text-violet-300">$39</span>
+                    </div>
                   </div>
                 </div>
               );
