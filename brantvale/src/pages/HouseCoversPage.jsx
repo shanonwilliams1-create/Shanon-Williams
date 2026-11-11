@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { CATALOG_GENRES, COVERS } from '../data/covers-catalog.js';
+import { CATALOG_GENRES, COVERS, HANDWORK_GENRES } from '../data/covers-catalog.js';
 
 const COVER_TYPES = [
   {
@@ -608,8 +608,8 @@ function CoverCatalog() {
                       <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${tc.bg} ${tc.text} ${tc.border}`}>
                         {TYPE_LABELS[cover.type] || 'Cover'}
                       </span>
-                      <span className={`text-sm font-black ${cover.type === 'handpainted' ? 'text-amber-400' : 'text-violet-300'}`}>
-                        {cover.type === 'handpainted' ? 'Quote' : '$39'}
+                      <span className={`text-sm font-black ${HANDWORK_GENRES.has(cover.genre) ? 'text-amber-400' : 'text-violet-300'}`}>
+                        {HANDWORK_GENRES.has(cover.genre) ? 'Quote' : '$39'}
                       </span>
                     </div>
                   </div>

@@ -1,17 +1,30 @@
 export const CATALOG_GENRES = [
-  { id: 'romance',      label: 'Romance',              icon: '💕' },
-  { id: 'fantasy',      label: 'Fantasy',               icon: '🗡️' },
-  { id: 'thriller',     label: 'Thriller & Mystery',    icon: '🔪' },
-  { id: 'scifi',        label: 'Science Fiction',       icon: '🚀' },
-  { id: 'horror',       label: 'Horror',                icon: '👻' },
-  { id: 'nonfiction',   label: 'Non-Fiction',           icon: '📚' },
-  { id: 'youngadult',   label: 'Young Adult',           icon: '🏫' },
-  { id: 'childrens',    label: "Children's",            icon: '🧒' },
-  { id: 'christian',    label: 'Christian & Faith',     icon: '✝️' },
-  { id: 'lgbtq',        label: 'LGBTQ+',                icon: '🧡' },
-  { id: 'handpainted',  label: 'Hand Drawn & Painting', icon: '🎨' },
-  { id: 'other',        label: 'Other Genres',          icon: '📖' },
+  { id: 'romance',      label: 'Romance',                    icon: '💕' },
+  { id: 'fantasy',      label: 'Fantasy',                    icon: '🗡️' },
+  { id: 'thriller',     label: 'Thriller & Mystery',         icon: '🔪' },
+  { id: 'scifi',        label: 'Science Fiction',            icon: '🚀' },
+  { id: 'horror',       label: 'Horror',                     icon: '👻' },
+  { id: 'nonfiction',   label: 'Non-Fiction',                icon: '📚' },
+  { id: 'youngadult',   label: 'Young Adult',                icon: '🏫' },
+  { id: 'childrens',    label: "Children's",                 icon: '🧒' },
+  { id: 'christian',    label: 'Christian & Faith',          icon: '✝️' },
+  { id: 'lgbtq',        label: 'LGBTQ+',                     icon: '🧡' },
+  { id: 'handpainted',  label: 'Hand Painted',               icon: '🎨' },
+  { id: 'handdrawn',    label: 'Hand Drawn',                 icon: '✏️' },
+  { id: 'pencil',       label: 'Pencil',                     icon: '🖊️' },
+  { id: 'colorpencil',  label: 'Colored Pencil',             icon: '🖍️' },
+  { id: 'inkwork',      label: 'Pen & Ink',                  icon: '🖋️' },
+  { id: 'other',        label: 'Other Genres',               icon: '📖' },
 ];
+
+// All handwork genre IDs — quote required, no discounts apply
+export const HANDWORK_GENRES = new Set([
+  'handpainted',
+  'handdrawn',
+  'pencil',
+  'colorpencil',
+  'inkwork',
+]);
 
 export const COVERS = [
   // ── Romance ───────────────────────────────────────────────────────────────

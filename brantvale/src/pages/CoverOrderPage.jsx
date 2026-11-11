@@ -390,7 +390,7 @@ export default function CoverOrderPage() {
             {[
               { id: 'premade',     label: 'Premade Cover',              price: '$39',   desc: 'Choose from our ready-made catalog — fast, affordable, yours the same day.' },
               { id: 'custom',      label: 'Custom Cover Design',        price: '$45+',  desc: 'We design a cover built around your book, your genre, and your vision.' },
-              { id: 'handpainted', label: 'Hand-Painted / Hand-Drawn',  price: 'Quote', desc: 'Original artwork created entirely by hand. Priced individually — we\'ll contact you after reviewing your details.' },
+              { id: 'handpainted', label: 'All Handwork',  price: 'Quote', desc: 'Hand-painted, hand-drawn, pencil, colored pencil, pen & ink — any original artwork created by hand. Priced individually per project.' },
             ].map(opt => (
               <button key={opt.id} type="button" onClick={() => setOrderType(opt.id)}
                 className={`text-left p-4 rounded-xl border-2 transition-colors ${
@@ -491,11 +491,11 @@ export default function CoverOrderPage() {
           <div className="bg-gray-900 border border-amber-800/40 rounded-2xl p-6">
             <p className="text-xs font-bold tracking-widest text-amber-400 uppercase mb-3">Quote Required</p>
             <p className="text-sm text-gray-300 leading-relaxed mb-4">
-              Hand-painted and hand-drawn covers are priced individually based on complexity, subject matter, and scope.
+              All handwork — hand-painted, hand-drawn, pencil, colored pencil, pen & ink — is priced individually based on complexity, subject matter, and scope.
               Fill out the rest of this form with as much detail as you can — especially your mood board and reference images — and we'll review it and reach out with a quote.
             </p>
             <div className="bg-amber-950/30 border border-amber-800/30 rounded-xl p-4 text-xs text-amber-200/80 leading-relaxed mb-3">
-              <strong>Discounts do not apply to hand-painted or hand-drawn covers.</strong> This includes the Cover Checker reward, Cover Vote reward, Browse &amp; Save reward, and the BrantVale ad page discount.
+              <strong>Discounts do not apply to any handwork covers.</strong> This includes hand-painted, hand-drawn, pencil, colored pencil, and pen & ink. The Cover Checker reward, Cover Vote reward, Browse &amp; Save reward, and BrantVale ad page discount are not valid on handwork orders.
             </div>
             <p className="text-xs text-gray-500">
               Want to reach out directly?{' '}
