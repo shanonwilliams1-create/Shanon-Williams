@@ -354,7 +354,7 @@ export default function CoverOrderPage() {
           <div className="mt-2 p-4 bg-gray-900 border border-violet-800/30 rounded-xl text-left">
             <p className="text-sm font-bold text-white mb-1">🎁 Know another author who needs a cover?</p>
             <p className="text-xs text-gray-500 mb-3">
-              Refer them and earn — 5 referrals gets you $50 store credit, 10 gets you $50 cash via Venmo or PayPal.
+              Refer them and earn — 5 referrals gets you $50 store credit, 10 gets you $100 cash via Venmo or PayPal.
             </p>
             <a href="/refer" className="text-xs text-violet-400 font-semibold hover:text-violet-300 transition-colors">
               Get your referral link →

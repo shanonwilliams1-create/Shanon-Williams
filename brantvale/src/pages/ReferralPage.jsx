@@ -140,7 +140,7 @@ export default function ReferralPage() {
                 <p className="text-xs text-gray-500">Power referrer</p>
               </div>
             </div>
-            <p className="text-3xl font-black text-emerald-300 mb-1">$50 Cash</p>
+            <p className="text-3xl font-black text-emerald-300 mb-1">$100 Cash</p>
             <p className="text-sm text-gray-400 mb-3">Venmo or PayPal</p>
             <p className="text-xs text-gray-600 leading-relaxed">
               Real money, sent to your Venmo or PayPal within a day or two of hitting 10.
@@ -256,7 +256,7 @@ export default function ReferralPage() {
               {/* Payout note */}
               <div className="text-xs text-gray-600 leading-relaxed space-y-1.5 border-t border-white/5 pt-4">
                 <p><strong className="text-gray-500">5 referrals</strong> → $50 store credit applied to your account</p>
-                <p><strong className="text-gray-500">10 referrals</strong> → $50 cash via Venmo or PayPal, within a day or two</p>
+                <p><strong className="text-gray-500">10 referrals</strong> → $100 cash via Venmo or PayPal, within a day or two</p>
                 <p className="text-gray-700 mt-2">
                   Questions? <a href="mailto:hello@brantvale.com" className="text-violet-500 hover:text-violet-400">hello@brantvale.com</a> or <a href="tel:+15126768893" className="text-violet-500 hover:text-violet-400">(512) 676-8893</a>
                 </p>
