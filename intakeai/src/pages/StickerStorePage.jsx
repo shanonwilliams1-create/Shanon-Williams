@@ -288,7 +288,7 @@ export default function StickerStorePage() {
 
             {!loggedIn && (
               <div style={{ background: 'rgba(244,63,94,0.12)', border: '1px solid rgba(244,63,94,0.3)', borderRadius: '0.9rem', padding: '1rem 1.25rem', marginBottom: '1.5rem', textAlign: 'center' }}>
-                <p style={{ color: '#fb7185', fontSize: '0.85rem', margin: '0 0 0.75rem' }}>🔐 Sign in to your IntakeAI account to create custom stickers</p>
+                <p style={{ color: '#fb7185', fontSize: '0.85rem', margin: '0 0 0.75rem' }}>🔐 Sign in to your BrantVale account to create custom stickers</p>
                 <a href="/attorney/login" style={{ display: 'inline-block', padding: '0.5rem 1.5rem', background: '#7c3aed', color: '#fff', borderRadius: '0.6rem', textDecoration: 'none', fontSize: '0.85rem', fontWeight: 700 }}>Sign In →</a>
               </div>
             )}
@@ -424,7 +424,7 @@ export default function StickerStorePage() {
       )}
 
       <div style={{ textAlign: 'center', padding: '2rem', color: '#1e293b', fontSize: '0.72rem' }}>
-        Powered by IntakeAI · AI Sticker Store © 2026
+        Powered by BrantVale · AI Sticker Store © 2026
       </div>
     </div>
   );

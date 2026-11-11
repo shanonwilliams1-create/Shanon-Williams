@@ -243,7 +243,7 @@ export default function SalesChatWidget({ open, onClose, plan }) {
             <div className="flex items-center gap-1.5 mt-0.5">
               <span className="w-1.5 h-1.5 rounded-full bg-green-400" style={{ animation: 'pulse 2s infinite' }} />
               <p className="text-xs" style={{ color: 'rgba(255,255,255,0.75)' }}>
-                {es ? 'IntakeAI · En línea ahora' : 'IntakeAI · Online now'}
+                {es ? 'BrantVale · En línea ahora' : 'BrantVale · Online now'}
               </p>
             </div>
           </div>

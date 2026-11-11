@@ -45,7 +45,7 @@ export default function App() {
         <Route path="/house-covers"   element={<HouseCoversPage />} />
         <Route path="/cover-checker"  element={<CoverCheckerPage />} />
         <Route path="/order-cover"    element={<CoverOrderPage />} />
-        {/* Legacy IntakeAI pages */}
+        {/* Legacy BrantVale pages */}
         <Route path="/pricing"        element={<PricingPage />} />
         <Route path="/why-we-win"     element={<WhyWeWinPage />} />
         <Route path="/how-it-works"   element={<HowItWorksPage />} />

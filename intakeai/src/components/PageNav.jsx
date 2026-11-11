@@ -5,7 +5,7 @@ const NAV_LINKS = [
   { href: '/',              label: 'Home'         },
   { href: '/features',     label: 'What We Do'   },
   { href: '/how-it-works', label: 'How It Works' },
-  { href: '/why-we-win',   label: 'Why IntakeAI' },
+  { href: '/why-we-win',   label: 'Why BrantVale' },
   { href: '/pricing',      label: 'Pricing'      },
 ];
 
@@ -82,7 +82,7 @@ export default function PageNav({ current = '' }) {
             <div className="w-8 h-8 rounded-lg bg-violet-600 flex items-center justify-center">
               <Scale size={15} className="text-white" />
             </div>
-            <span className="font-extrabold text-white text-lg tracking-tight">IntakeAI</span>
+            <span className="font-extrabold text-white text-lg tracking-tight">BrantVale</span>
           </a>
 
           <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-gray-400">

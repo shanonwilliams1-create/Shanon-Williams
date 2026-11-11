@@ -62,7 +62,7 @@ export default function AttorneyLogin() {
           <div className="w-9 h-9 rounded-xl bg-violet-600 flex items-center justify-center">
             <Scale size={18} className="text-white" />
           </div>
-          <span className="text-xl font-bold text-gray-900">IntakeAI</span>
+          <span className="text-xl font-bold text-gray-900">BrantVale</span>
           <span className="text-sm text-gray-400 ml-1">Attorney Portal</span>
         </div>
 
@@ -140,7 +140,7 @@ export default function AttorneyLogin() {
         </div>
 
         <p className="text-center text-xs text-gray-400 mt-4">
-          Need help? <a href="mailto:support@myintakeai.com" className="text-violet-500">support@myintakeai.com</a>
+          Need help? <a href="mailto:hello@brantvale.com" className="text-violet-500">hello@brantvale.com</a>
         </p>
       </div>
     </div>

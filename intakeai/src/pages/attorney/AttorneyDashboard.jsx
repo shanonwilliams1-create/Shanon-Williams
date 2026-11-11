@@ -217,7 +217,7 @@ function StarterOnboarding({ attorney, onDone }) {
             {[
               ['📵', 'In court or a meeting?', 'Hit the red DND button in the header — Rachel takes messages and auto-resets each morning.'],
               ['📞', 'Change Rachel\'s voice or hours?', 'Go to the Rachel tab in your dashboard.'],
-              ['❓', 'Need help?', 'Email support@myintakeai.com anytime.'],
+              ['❓', 'Need help?', 'Email hello@brantvale.com anytime.'],
             ].map(([icon, title, desc]) => (
               <div key={title} className="flex gap-3 bg-gray-50 rounded-xl px-4 py-3">
                 <span className="text-lg flex-shrink-0">{icon}</span>
@@ -5056,7 +5056,7 @@ export default function AttorneyDashboard() {
             <div className="w-8 h-8 rounded-xl bg-violet-600 flex items-center justify-center">
               <Scale size={16} className="text-white" />
             </div>
-            <span className="font-bold text-gray-900">IntakeAI</span>
+            <span className="font-bold text-gray-900">BrantVale</span>
             <span className="text-xs text-gray-400 ml-1">Attorney Portal</span>
           </div>
 
@@ -5545,7 +5545,7 @@ export default function AttorneyDashboard() {
                 <div>
                   <p className="text-sm font-semibold text-amber-800">Always-connect numbers</p>
                   <p className="text-sm text-amber-700 mt-0.5">
-                    When someone on this list calls your IntakeAI number, the call rings through to you
+                    When someone on this list calls your BrantVale number, the call rings through to you
                     immediately — no AI intake, no status check. If you are marked as unavailable or in court,
                     the call still comes through.
                   </p>
@@ -5850,7 +5850,7 @@ export default function AttorneyDashboard() {
                           className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-lg transition-colors">
                           ✓ Yes — show me the checklist
                         </button>
-                        <button onClick={() => window.open('mailto:support@myintakeai.com?subject=Computer+Cleanup+Session+Request', '_blank')}
+                        <button onClick={() => window.open('mailto:hello@brantvale.com?subject=Computer+Cleanup+Session+Request', '_blank')}
                           className="px-3 py-1.5 bg-white border border-amber-300 text-amber-700 text-xs font-semibold rounded-lg hover:bg-amber-50 transition-colors">
                           📅 Schedule a session
                         </button>
@@ -7223,7 +7223,7 @@ export default function AttorneyDashboard() {
                   <Check size={16} className="text-green-600" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="font-semibold text-green-800 text-sm">Payment confirmed — welcome to IntakeAI {billingSaved.charAt(0).toUpperCase() + billingSaved.slice(1)}!</p>
+                  <p className="font-semibold text-green-800 text-sm">Payment confirmed — welcome to BrantVale {billingSaved.charAt(0).toUpperCase() + billingSaved.slice(1)}!</p>
                   <p className="text-xs text-green-600">Your account is now active. Rachel is live and your dashboard is fully unlocked.</p>
                 </div>
                 <button onClick={() => setBillingSaved(null)} className="text-green-400 hover:text-green-600 flex-shrink-0">
@@ -7311,10 +7311,10 @@ export default function AttorneyDashboard() {
                         </span>
                       </div>
                       <p className="text-slate-300 text-xs mb-3 leading-relaxed">
-                        Every firm using IntakeAI trains our AI on what actually converts — not just leads, but retained clients. As our model learns your firm's patterns against thousands of others, we identify where your marketing spend is working and where it's not. Firms that commit to our Analytics add-on for 4+ months unlock a Performance Pricing Review — our AI shows you exactly what it saved you, and we match that in subscription credits.
+                        Every firm using BrantVale trains our AI on what actually converts — not just leads, but retained clients. As our model learns your firm's patterns against thousands of others, we identify where your marketing spend is working and where it's not. Firms that commit to our Analytics add-on for 4+ months unlock a Performance Pricing Review — our AI shows you exactly what it saved you, and we match that in subscription credits.
                       </p>
                       <div className="flex flex-wrap gap-3 text-xs text-slate-400">
-                        <span>📊 Pattern recognition across all IntakeAI firms</span>
+                        <span>📊 Pattern recognition across all BrantVale firms</span>
                         <span>💡 Spend waste alerts per channel</span>
                         <span>💰 Savings → subscription credits</span>
                         <span>🔒 4-month data commitment to unlock</span>
@@ -7472,7 +7472,7 @@ export default function AttorneyDashboard() {
                   <div>
                     <p className="font-bold text-lg">Firm Intelligence Engine</p>
                     <p className="text-violet-200 text-sm mt-1">
-                      Teach IntakeAI how your firm thinks — every intake decision is scored, logged, and reviewed.
+                      Teach BrantVale how your firm thinks — every intake decision is scored, logged, and reviewed.
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
@@ -7581,7 +7581,7 @@ export default function AttorneyDashboard() {
                       <p className="text-sm font-semibold text-gray-700 mb-1">No rules yet</p>
                       <p className="text-xs text-gray-400 max-w-md mx-auto">
                         Rules are what separate a generic AI from one that truly knows your firm.
-                        Add your first rule to start teaching IntakeAI how you work.
+                        Add your first rule to start teaching BrantVale how you work.
                       </p>
                       <div className="mt-4 grid sm:grid-cols-2 gap-2 text-left max-w-lg mx-auto">
                         {[
@@ -7686,7 +7686,7 @@ export default function AttorneyDashboard() {
                         {queueFilter === 'pending' ? 'No items waiting for review.' : 'No items in this view.'}
                       </p>
                       <p className="text-xs text-gray-400 mt-1">
-                        Items appear here when IntakeAI's confidence score falls below 70% or a rule flags a concern.
+                        Items appear here when BrantVale's confidence score falls below 70% or a rule flags a concern.
                       </p>
                     </div>
                   ) : (
@@ -9934,7 +9934,7 @@ export default function AttorneyDashboard() {
                   <div>
                     <h2 className="text-xl font-bold mb-1">Custom Implementation Requests</h2>
                     <p className="text-violet-200 text-sm leading-relaxed max-w-xl">
-                      Every IntakeAI model is custom-built for your firm. Tell us what you want added, changed, or automated — we build to spec within the same business day.
+                      Every BrantVale model is custom-built for your firm. Tell us what you want added, changed, or automated — we build to spec within the same business day.
                     </p>
                   </div>
                   <div className="flex-shrink-0 bg-white/15 rounded-xl px-4 py-3 text-center">
@@ -10021,7 +10021,7 @@ export default function AttorneyDashboard() {
                           <p className="text-sm text-gray-800 leading-relaxed whitespace-pre-wrap">{r.request_text}</p>
                           {r.response_text && (
                             <div className="mt-3 bg-violet-50 border border-violet-100 rounded-lg p-3">
-                              <p className="text-xs font-semibold text-violet-700 mb-1">IntakeAI Response</p>
+                              <p className="text-xs font-semibold text-violet-700 mb-1">BrantVale Response</p>
                               <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">{r.response_text}</p>
                               {r.responded_at && (
                                 <p className="text-xs text-gray-400 mt-1">
@@ -10700,7 +10700,7 @@ export default function AttorneyDashboard() {
                   <div className="text-3xl flex-shrink-0">📱</div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold text-violet-800">Add to your home screen</p>
-                    <p className="text-xs text-violet-600 mt-0.5">Install IntakeAI like an app for quick one-tap access</p>
+                    <p className="text-xs text-violet-600 mt-0.5">Install BrantVale like an app for quick one-tap access</p>
                   </div>
                   <button onClick={installPwa}
                     className="bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold px-4 py-2 rounded-xl flex-shrink-0 transition-all">
@@ -13080,11 +13080,11 @@ export default function AttorneyDashboard() {
                 <div className="space-y-2.5 text-sm text-blue-700">
                   <div className="flex items-start gap-2.5">
                     <span className="w-5 h-5 rounded-full bg-blue-200 text-blue-800 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">1</span>
-                    <p>IntakeAI runs in the cloud 24/7 — <strong>even when your computer is off or sleeping</strong>, the app is always available.</p>
+                    <p>BrantVale runs in the cloud 24/7 — <strong>even when your computer is off or sleeping</strong>, the app is always available.</p>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <span className="w-5 h-5 rounded-full bg-blue-200 text-blue-800 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">2</span>
-                    <p>Open <strong>Safari or Chrome</strong> on your iPhone and go to your IntakeAI web address.</p>
+                    <p>Open <strong>Safari or Chrome</strong> on your iPhone and go to your BrantVale web address.</p>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <span className="w-5 h-5 rounded-full bg-blue-200 text-blue-800 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">3</span>
@@ -15081,7 +15081,7 @@ export default function AttorneyDashboard() {
                           <li>• Current active lead workload</li>
                         </ul>
                         <p className="text-xs text-amber-700 mt-2 pt-2 border-t border-amber-200">
-                          <strong>Important:</strong> All data is limited to activity within IntakeAI. No external systems, communications, or client-privileged content are accessed. Attorneys should be informed this tracking is active.
+                          <strong>Important:</strong> All data is limited to activity within BrantVale. No external systems, communications, or client-privileged content are accessed. Attorneys should be informed this tracking is active.
                         </p>
                       </div>
                       {attorney?.is_firm_admin ? (
@@ -15091,7 +15091,7 @@ export default function AttorneyDashboard() {
                               onChange={e => setAnalyticsAcknowledged(e.target.checked)}
                               className="mt-0.5 h-4 w-4 rounded border-gray-300 text-violet-600 focus:ring-violet-500" />
                             <span className="text-xs text-gray-600">
-                              I acknowledge that enabling this feature will collect attorney performance data as described above, and I confirm that our firm has informed or will inform attorneys that their activity within IntakeAI is measured.
+                              I acknowledge that enabling this feature will collect attorney performance data as described above, and I confirm that our firm has informed or will inform attorneys that their activity within BrantVale is measured.
                             </span>
                           </label>
                           <button
@@ -19278,7 +19278,7 @@ export default function AttorneyDashboard() {
 
                       <div className="bg-white border border-gray-100 rounded-xl overflow-hidden mb-5">
                         <div className="px-5 py-3.5 border-b border-gray-50 bg-gray-50/50">
-                          <p className="text-xs font-semibold text-gray-500">Match each CSV column to an IntakeAI field. Unmapped columns are ignored.</p>
+                          <p className="text-xs font-semibold text-gray-500">Match each CSV column to an BrantVale field. Unmapped columns are ignored.</p>
                         </div>
                         <div className="divide-y divide-gray-50">
                           {importPreview.headers.map(header => (
@@ -19336,7 +19336,7 @@ export default function AttorneyDashboard() {
                         <p className="text-xs font-semibold text-gray-600 mb-2">Tips for a smooth import:</p>
                         <ul className="text-xs text-gray-500 space-y-1 list-disc list-inside">
                           <li>Include a header row with column names (Name, Phone, Email, etc.)</li>
-                          <li>IntakeAI auto-detects common column names and pre-fills the mapping</li>
+                          <li>BrantVale auto-detects common column names and pre-fills the mapping</li>
                           <li>Rows with no name and no phone will be skipped</li>
                           <li>Duplicate leads are not filtered — run the dedup tool after importing if needed</li>
                         </ul>

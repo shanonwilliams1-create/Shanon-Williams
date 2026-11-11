@@ -94,7 +94,7 @@ export default function QuoteCalculator() {
           <div className="w-8 h-8 rounded-lg bg-violet-600 flex items-center justify-center">
             <Zap size={16} className="text-white" />
           </div>
-          <span className="font-black text-white text-lg tracking-tight">IntakeAI</span>
+          <span className="font-black text-white text-lg tracking-tight">BrantVale</span>
         </a>
         <a href="/#pricing" className="text-sm text-gray-400 hover:text-white transition-colors">← Back to Pricing</a>
       </nav>
@@ -363,7 +363,7 @@ export default function QuoteCalculator() {
               <p className="text-xs font-black tracking-widest text-gray-500 uppercase mb-4">The Math</p>
               <div className="space-y-3">
                 <div className="flex justify-between text-sm">
-                  <span className="text-gray-400">IntakeAI ({seats} seat{seats > 1 ? 's' : ''})</span>
+                  <span className="text-gray-400">BrantVale ({seats} seat{seats > 1 ? 's' : ''})</span>
                   <span className="text-white font-bold">${monthly}/mo + ${retainer} setup</span>
                 </div>
                 <div className="flex justify-between text-sm">
