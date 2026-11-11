@@ -195,6 +195,8 @@ export default function CoverOrderPage() {
   const [gameDiscount, setGameDiscount] = useState(false);
   const [gameExpiry, setGameExpiry] = useState('');
   const [adPageOptIn, setAdPageOptIn] = useState(false);
+  const [browseDiscount, setBrowseDiscount] = useState(false);
+  const [browseExpiry, setBrowseExpiry] = useState('');
 
   // Check for checker reward and game reward saved in localStorage
   useEffect(() => {
@@ -214,6 +216,15 @@ export default function CoverOrderPage() {
         const d = new Date(exp2);
         const displayDate = new Date(d.getFullYear(), d.getMonth(), 0);
         setGameExpiry(displayDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric' }));
+      }
+    } catch {}
+    try {
+      const exp3 = localStorage.getItem('bv_browse_expiry');
+      if (exp3 && new Date() < new Date(exp3)) {
+        setBrowseDiscount(true);
+        const d = new Date(exp3);
+        const displayDate = new Date(d.getFullYear(), d.getMonth(), 0);
+        setBrowseExpiry(displayDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric' }));
       }
     } catch {}
   }, []);
@@ -240,9 +251,10 @@ export default function CoverOrderPage() {
   const subtotal = basePrice + addonTotal + formatTotal;
   const checkerDiscountAmount = checkerDiscount ? subtotal * CHECKER_DISCOUNT : 0;
   const gameDiscountAmount = gameDiscount ? subtotal * CHECKER_DISCOUNT : 0;
+  const browseDiscountAmount = browseDiscount ? subtotal * CHECKER_DISCOUNT : 0;
   const adPageDiscountAmount = adPageOptIn ? subtotal * 0.20 : 0;
   const codeDiscountAmount = subtotal * (appliedCodes.length * DISCOUNT_PER_CODE);
-  const discountAmount = checkerDiscountAmount + gameDiscountAmount + adPageDiscountAmount + codeDiscountAmount;
+  const discountAmount = checkerDiscountAmount + gameDiscountAmount + browseDiscountAmount + adPageDiscountAmount + codeDiscountAmount;
   const discountRate = discountAmount / (subtotal || 1);
   const orderTotal = subtotal - discountAmount;
 
@@ -277,6 +289,7 @@ export default function CoverOrderPage() {
       data.append('orderType', orderType);
       data.append('checkerReward', checkerDiscount ? 'Yes (10% off)' : 'No');
       data.append('gameReward', gameDiscount ? 'Yes (10% off)' : 'No');
+      data.append('browseReward', browseDiscount ? 'Yes (10% off)' : 'No');
       data.append('adPageOptIn', adPageOptIn ? 'Yes (20% off)' : 'No');
       data.append('discountCodes', appliedCodes.join(', '));
       data.append('discountPercent', (discountRate * 100).toFixed(0) + '%');
@@ -520,6 +533,18 @@ export default function CoverOrderPage() {
               </div>
             )}
 
+            {/* Browse reward badge */}
+            {browseDiscount && (
+              <div className="border-t border-white/10 pt-4 mt-2 flex items-center gap-3 bg-violet-950/30 border border-violet-800/40 rounded-xl px-4 py-3">
+                <Tag className="w-4 h-4 text-violet-400 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-bold text-violet-200">Browse & Save Reward — 10% off</p>
+                  <p className="text-xs text-gray-500">Earned by browsing our catalog. Expires {browseExpiry}.</p>
+                </div>
+                <span className="text-green-400 font-black text-sm shrink-0">−${browseDiscountAmount.toFixed(2)}</span>
+              </div>
+            )}
+
             {/* Ad page opt-in badge */}
             {adPageOptIn && (
               <div className="border-t border-white/10 pt-4 mt-2 flex items-center gap-3 bg-emerald-950/30 border border-emerald-800/40 rounded-xl px-4 py-3">
@@ -529,6 +554,33 @@ export default function CoverOrderPage() {
                   <p className="text-xs text-gray-500">You're letting us include a promotional page in your book.</p>
                 </div>
                 <span className="text-green-400 font-black text-sm shrink-0">−${adPageDiscountAmount.toFixed(2)}</span>
+              </div>
+            )}
+
+            {/* Earn more discounts prompt */}
+            {(!checkerDiscount || !gameDiscount || !browseDiscount) && (
+              <div className="border-t border-white/10 pt-4 mt-2">
+                <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-2">Earn More Discounts</p>
+                <div className="space-y-1.5">
+                  {!checkerDiscount && (
+                    <a href="/cover-checker" className="flex items-center justify-between p-2.5 rounded-xl border border-white/5 hover:border-violet-500/30 transition-colors group">
+                      <span className="text-xs text-gray-400 group-hover:text-gray-200">🔍 Check a cover — earn 10% off</span>
+                      <span className="text-xs text-violet-400 font-semibold">Go →</span>
+                    </a>
+                  )}
+                  {!gameDiscount && (
+                    <a href="/cover-vote" className="flex items-center justify-between p-2.5 rounded-xl border border-white/5 hover:border-violet-500/30 transition-colors group">
+                      <span className="text-xs text-gray-400 group-hover:text-gray-200">🗳️ Vote on covers — earn 10% off</span>
+                      <span className="text-xs text-violet-400 font-semibold">Go →</span>
+                    </a>
+                  )}
+                  {!browseDiscount && (
+                    <a href="/browse-save" className="flex items-center justify-between p-2.5 rounded-xl border border-white/5 hover:border-violet-500/30 transition-colors group">
+                      <span className="text-xs text-gray-400 group-hover:text-gray-200">📚 Browse our catalog — earn 10% off</span>
+                      <span className="text-xs text-violet-400 font-semibold">Go →</span>
+                    </a>
+                  )}
+                </div>
               </div>
             )}
 
