@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Upload, CheckCircle, AlertCircle, X, FileText, Image, Tag } from 'lucide-react';
 import { MONTHLY_CODES, CHECKER_DISCOUNT, DISCOUNT_PER_CODE, MAX_CODES } from '../data/discount-codes.js';
 
@@ -169,6 +170,7 @@ const COMPLEXITY_ADDONS = [
 ];
 
 export default function CoverOrderPage() {
+  const [searchParams] = useSearchParams();
   const [orderType, setOrderType] = useState(''); // 'premade' | 'custom'
   const [addons, setAddons] = useState({});
   const [fileFormats, setFileFormats] = useState({});
@@ -197,6 +199,7 @@ export default function CoverOrderPage() {
   const [adPageOptIn, setAdPageOptIn] = useState(false);
   const [browseDiscount, setBrowseDiscount] = useState(false);
   const [browseExpiry, setBrowseExpiry] = useState('');
+  const [refCode, setRefCode] = useState('');
 
   // Check for checker reward and game reward saved in localStorage
   useEffect(() => {
@@ -227,6 +230,11 @@ export default function CoverOrderPage() {
         setBrowseExpiry(displayDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric' }));
       }
     } catch {}
+    // Capture referral code from URL (?ref=CODE) or localStorage fallback
+    const urlRef = searchParams.get('ref');
+    if (urlRef) {
+      setRefCode(urlRef.trim().toUpperCase());
+    }
   }, []);
 
   function applyCode(raw) {
@@ -292,6 +300,7 @@ export default function CoverOrderPage() {
       data.append('browseReward', browseDiscount ? 'Yes (10% off)' : 'No');
       data.append('adPageOptIn', adPageOptIn ? 'Yes (20% off)' : 'No');
       data.append('discountCodes', appliedCodes.join(', '));
+      data.append('referralCode', refCode || '');
       data.append('discountPercent', (discountRate * 100).toFixed(0) + '%');
       data.append('discountAmount', discountAmount.toFixed(2));
       data.append('orderTotal', orderTotal.toFixed(2));
@@ -338,10 +347,19 @@ export default function CoverOrderPage() {
             <a href="mailto:hello@brantvale.com" className="text-violet-400 hover:underline">hello@brantvale.com</a>.
           </p>
           <a href="/house-covers"
-             className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm text-gray-950"
+             className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm text-gray-950 mb-5"
              style={{ background: VIOLET }}>
             ← Back to House Covers
           </a>
+          <div className="mt-2 p-4 bg-gray-900 border border-violet-800/30 rounded-xl text-left">
+            <p className="text-sm font-bold text-white mb-1">🎁 Know another author who needs a cover?</p>
+            <p className="text-xs text-gray-500 mb-3">
+              Refer them and earn — 5 referrals gets you $50 store credit, 10 gets you $50 cash via Venmo or PayPal.
+            </p>
+            <a href="/refer" className="text-xs text-violet-400 font-semibold hover:text-violet-300 transition-colors">
+              Get your referral link →
+            </a>
+          </div>
         </div>
       </div>
     );
@@ -676,6 +694,17 @@ export default function CoverOrderPage() {
           </div>
         )}
 
+        {/* Referral banner — shown when arriving via a ref link */}
+        {refCode && (
+          <div className="flex items-center gap-3 bg-violet-950/40 border border-violet-700/40 rounded-xl px-4 py-3">
+            <span className="text-lg shrink-0">🎁</span>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-bold text-violet-200">You were referred by a friend</p>
+              <p className="text-xs text-gray-500">Referral code <span className="text-violet-300 font-mono font-bold">{refCode}</span> will be included with your order.</p>
+            </div>
+          </div>
+        )}
+
         {/* Author Info */}
         <FormSection title="Your Information">
           <div className="grid sm:grid-cols-2 gap-5">
@@ -691,6 +720,14 @@ export default function CoverOrderPage() {
           <Field label="Phone Number" hint="Optional — for quick questions">
             <input className={inputClass} type="tel" placeholder="(555) 000-0000" value={form.phone}
                    onChange={e => set('phone', e.target.value)} />
+          </Field>
+          <Field label="Referral Code" hint="If a friend sent you here, enter their code so they get credit">
+            <input
+              className={inputClass}
+              placeholder="e.g. JOHN4821"
+              value={refCode}
+              onChange={e => setRefCode(e.target.value.trim().toUpperCase())}
+            />
           </Field>
         </FormSection>
 
