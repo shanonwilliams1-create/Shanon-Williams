@@ -1047,6 +1047,48 @@ export const COVERS = [
     desc: 'Gripping WWII aviation cover — dogfights, courage, and the sky as a battlefield.',
   },
 
+  // ── Paperback Wraps — Book 1 ──────────────────────────────────────────────
+  {
+    id: 'academy-ya-01-pb',
+    title: 'Academy Fantasy — Young Adult',
+    genre: 'youngadult',
+    type: 'paperback',
+    image: '/covers/academy-ya-01-pb.jpg',
+    desc: 'Young adult academy fantasy wrap cover — magic, secrets, and chosen ones.',
+  },
+  {
+    id: 'addiction-recovery-01-pb',
+    title: 'Addiction Recovery — Vol. 1',
+    genre: 'nonfiction',
+    type: 'paperback',
+    image: '/covers/addiction-recovery-01-pb.jpg',
+    desc: 'Recovery and hope wrap cover — a story of breaking free.',
+  },
+  {
+    id: 'addiction-recovery-02-pb',
+    title: 'Addiction Recovery — Vol. 2',
+    genre: 'nonfiction',
+    type: 'paperback',
+    image: '/covers/addiction-recovery-02-pb.jpg',
+    desc: 'Second recovery wrap cover — strength, healing, and new beginnings.',
+  },
+  {
+    id: 'adoption-memoir-01-pb',
+    title: 'Adoption Memoir — Vol. 1',
+    genre: 'nonfiction',
+    type: 'paperback',
+    image: '/covers/adoption-memoir-01-pb.jpg',
+    desc: 'Memoir wrap cover about the journey of adoption — love found and chosen.',
+  },
+  {
+    id: 'adoption-memoir-02-pb',
+    title: 'Adoption Memoir — Vol. 2',
+    genre: 'nonfiction',
+    type: 'paperback',
+    image: '/covers/adoption-memoir-02-pb.jpg',
+    desc: 'Second adoption memoir wrap cover — family, identity, and belonging.',
+  },
+
   // ── Paperback Wraps — Book 2 ──────────────────────────────────────────────
   {
     id: 'adoptive-mom-01-pb',
