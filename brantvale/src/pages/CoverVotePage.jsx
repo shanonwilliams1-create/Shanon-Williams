@@ -73,7 +73,7 @@ export default function CoverVotePage() {
           <p className="text-amber-400 text-sm font-semibold mb-1">
             Expires {expiryDisplay} — use it before the month's out.
           </p>
-          <p className="text-xs text-gray-600 mb-8">Not valid on hand-painted or hand-drawn covers.</p>
+          <p className="text-xs text-gray-600 mb-8">Not valid on any handwork covers (hand-painted, hand-drawn, pencil, colored pencil, pen &amp; ink).</p>
           <a
             href="/order-cover"
             className="flex items-center justify-center gap-2 w-full py-4 rounded-2xl bg-violet-600 hover:bg-violet-500 text-white font-black text-base transition-colors mb-4"

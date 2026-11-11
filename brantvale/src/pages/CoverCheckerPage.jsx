@@ -1045,7 +1045,7 @@ export default function CoverCheckerPage() {
                 {' '}
                 <span className="text-amber-400 font-semibold">Expires {checkerExpiryStr}.</span>
               </p>
-              <p className="text-xs text-gray-600 mb-4 ml-6">Not valid on hand-painted or hand-drawn covers.</p>
+              <p className="text-xs text-gray-600 mb-4 ml-6">Not valid on any handwork covers (hand-painted, hand-drawn, pencil, colored pencil, pen &amp; ink).</p>
               <a
                 href="/cover-order"
                 className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-sm transition-colors"
