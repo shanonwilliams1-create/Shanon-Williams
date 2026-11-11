@@ -7,9 +7,9 @@ services:
     plan: free
 
   - type: web
-    name: intakeai
+    name: brantvale
     runtime: node
-    rootDir: intakeai
+    rootDir: brantvale
     buildCommand: npm install && npm run build
     startCommand: node server.js
     plan: starter
