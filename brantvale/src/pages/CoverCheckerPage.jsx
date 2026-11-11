@@ -1,8 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Upload, CheckCircle, XCircle, AlertCircle, Info, RefreshCw, FileText, Copy, Check, Tag } from 'lucide-react';
-import QRCode from 'qrcode';
-import { CHECKER_REWARD_CODE } from '../data/discount-codes.js';
+import { ArrowLeft, Upload, CheckCircle, XCircle, AlertCircle, Info, RefreshCw, FileText, Tag, ShoppingBag } from 'lucide-react';
 
 // ─── Platform specs ────────────────────────────────────────────────────────────
 const PLATFORMS = [
@@ -401,24 +399,25 @@ export default function CoverCheckerPage() {
   const [isDragging, setIsDragging] = useState(false);
   const [printDims, setPrintDims] = useState(null);
   const [checks, setChecks] = useState([]);
-  const [qrDataUrl, setQrDataUrl] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [checkerSaved, setCheckerSaved] = useState(false);
 
-  const orderUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/cover-order?code=${CHECKER_REWARD_CODE}`
-    : `/cover-order?code=${CHECKER_REWARD_CODE}`;
+  // End of current month (last day, for display)
+  const checkerExpiry = (() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth() + 1, 0); // day 0 = last day of current month
+  })();
+  const checkerExpiryStr = checkerExpiry.toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
 
+  // Save expiry to localStorage whenever results first appear
   useEffect(() => {
-    QRCode.toDataURL(orderUrl, { width: 200, margin: 1, color: { dark: '#c4b5fd', light: '#0f0f1a' } })
-      .then(url => setQrDataUrl(url))
-      .catch(() => {});
-  }, [orderUrl]);
-
-  function copyCode() {
-    navigator.clipboard.writeText(CHECKER_REWARD_CODE).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  }
+    if (imgDims && checks.length > 0) {
+      try {
+        const expiry = new Date(checkerExpiry.getFullYear(), checkerExpiry.getMonth() + 1, 1, 0, 0, 0, 0);
+        localStorage.setItem('bv_checker_expiry', expiry.toISOString());
+        setCheckerSaved(true);
+      } catch {}
+    }
+  }, [imgDims, checks.length]);
 
   // Update available cover types when platform changes
   useEffect(() => {
@@ -1034,43 +1033,27 @@ export default function CoverCheckerPage() {
             </div>
           )}
 
-          {/* Checker reward — 10% off coupon */}
+          {/* Checker reward — 10% off, expires end of month */}
           {imgDims && checks.length > 0 && (
             <div className="bg-gray-900 rounded-xl border border-violet-700/50 p-5">
               <div className="flex items-center gap-2 mb-1">
                 <Tag className="w-4 h-4 text-violet-400" />
-                <p className="text-sm font-black text-white">You checked your own cover — here's 10% off</p>
+                <p className="text-sm font-black text-white">You earned 10% off — saved to this device</p>
               </div>
-              <p className="text-xs text-gray-500 mb-4 ml-6">Use this code on any cover order — premade or custom. No restrictions.</p>
-              <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
-                {/* Code + copy */}
-                <div className="flex-1 flex items-center gap-3">
-                  <div className="bg-gray-800 border border-violet-600/40 rounded-xl px-5 py-3 flex-1">
-                    <p className="text-xs text-gray-500 mb-0.5 uppercase tracking-widest font-semibold">Discount Code</p>
-                    <p className="text-2xl font-black text-violet-300 tracking-widest">{CHECKER_REWARD_CODE}</p>
-                  </div>
-                  <button
-                    onClick={copyCode}
-                    className={`flex flex-col items-center gap-1 px-4 py-3 rounded-xl border transition-all text-xs font-bold ${
-                      copied
-                        ? 'border-emerald-600 bg-emerald-900/30 text-emerald-300'
-                        : 'border-violet-700 bg-violet-900/30 text-violet-300 hover:bg-violet-800/40'
-                    }`}
-                  >
-                    {copied ? <Check className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
-                    {copied ? 'Copied!' : 'Copy'}
-                  </button>
-                </div>
-                {/* QR code */}
-                {qrDataUrl && (
-                  <div className="flex flex-col items-center gap-1.5">
-                    <img src={qrDataUrl} alt="Scan to open order form with code applied" className="w-24 h-24 rounded-lg" />
-                    <p className="text-[10px] text-gray-600 text-center leading-snug">Scan to open<br/>order form</p>
-                  </div>
-                )}
-              </div>
-              <p className="text-xs text-gray-600 mt-3 ml-0">
-                Applies at checkout on <a href="/cover-order" className="text-violet-500 hover:underline">brantvale.com/cover-order</a>
+              <p className="text-xs text-gray-500 mb-4 ml-6">
+                Because you checked your own cover, 10% off will automatically apply when you order.
+                {' '}
+                <span className="text-amber-400 font-semibold">Expires {checkerExpiryStr}.</span>
+              </p>
+              <a
+                href="/cover-order"
+                className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-sm transition-colors"
+              >
+                <ShoppingBag className="w-4 h-4" />
+                Order a cover — discount already applied
+              </a>
+              <p className="text-xs text-gray-600 mt-3 text-center">
+                Discount is saved in this browser. Come back any time before {checkerExpiryStr} to use it.
               </p>
             </div>
           )}

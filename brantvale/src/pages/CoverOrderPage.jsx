@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Upload, CheckCircle, AlertCircle, X, FileText, Image, Tag } from 'lucide-react';
-import { MONTHLY_CODES, CHECKER_REWARD_CODE, DISCOUNT_PER_CODE, MAX_CODES } from '../data/discount-codes.js';
+import { MONTHLY_CODES, CHECKER_DISCOUNT, DISCOUNT_PER_CODE, MAX_CODES } from '../data/discount-codes.js';
 
 const VIOLET = '#8b5cf6';
 
@@ -190,18 +190,20 @@ export default function CoverOrderPage() {
   const [codeInputs, setCodeInputs] = useState(['', '', '']);
   const [appliedCodes, setAppliedCodes] = useState([]);
   const [codeError, setCodeError] = useState('');
+  const [checkerDiscount, setCheckerDiscount] = useState(false);
+  const [checkerExpiry, setCheckerExpiry] = useState('');
 
-  // Auto-apply a code passed via ?code= query param (e.g. from the QR code on Cover Checker)
+  // Check for checker reward saved in localStorage
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get('code');
-    if (code) {
-      const upper = code.toUpperCase();
-      const validCodes = [...MONTHLY_CODES, CHECKER_REWARD_CODE].map(c => c.toUpperCase());
-      if (validCodes.includes(upper)) {
-        setAppliedCodes([upper]);
+    try {
+      const expiry = localStorage.getItem('bv_checker_expiry');
+      if (expiry && new Date() < new Date(expiry)) {
+        setCheckerDiscount(true);
+        const d = new Date(expiry);
+        const displayDate = new Date(d.getFullYear(), d.getMonth(), 0); // last day of prev month = expiry month
+        setCheckerExpiry(displayDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric' }));
       }
-    }
+    } catch {}
   }, []);
 
   function applyCode(raw) {
@@ -209,7 +211,7 @@ export default function CoverOrderPage() {
     if (!code) return;
     if (appliedCodes.includes(code)) { setCodeError('That code is already applied.'); return; }
     if (appliedCodes.length >= MAX_CODES) { setCodeError(`You can stack up to ${MAX_CODES} codes.`); return; }
-    const validCodes = [...MONTHLY_CODES, CHECKER_REWARD_CODE].map(c => c.toUpperCase());
+    const validCodes = MONTHLY_CODES.map(c => c.toUpperCase());
     if (!validCodes.includes(code)) { setCodeError('That code isn\'t valid.'); return; }
     setAppliedCodes(prev => [...prev, code]);
     setCodeError('');
@@ -224,8 +226,10 @@ export default function CoverOrderPage() {
     : COMPLEXITY_ADDONS.filter(a => complexity[a.id]).reduce((s, a) => s + a.price, 0);
   const formatTotal = FILE_FORMATS.filter(f => fileFormats[f.id]).reduce((s, f) => s + f.price, 0);
   const subtotal = basePrice + addonTotal + formatTotal;
-  const discountRate = appliedCodes.length * DISCOUNT_PER_CODE;
-  const discountAmount = subtotal * discountRate;
+  const checkerDiscountAmount = checkerDiscount ? subtotal * CHECKER_DISCOUNT : 0;
+  const codeDiscountAmount = subtotal * (appliedCodes.length * DISCOUNT_PER_CODE);
+  const discountAmount = checkerDiscountAmount + codeDiscountAmount;
+  const discountRate = discountAmount / (subtotal || 1);
   const orderTotal = subtotal - discountAmount;
 
   const needsPrint = form.coverTypes.some(t => COVER_TYPES.find(c => c.id === t)?.isPrint);
@@ -257,6 +261,7 @@ export default function CoverOrderPage() {
         data.append(k, Array.isArray(v) ? v.join(', ') : v);
       });
       data.append('orderType', orderType);
+      data.append('checkerReward', checkerDiscount ? 'Yes (10% off)' : 'No');
       data.append('discountCodes', appliedCodes.join(', '));
       data.append('discountPercent', (discountRate * 100).toFixed(0) + '%');
       data.append('discountAmount', discountAmount.toFixed(2));
@@ -475,6 +480,18 @@ export default function CoverOrderPage() {
                 </div>
               ))}
             </div>
+            {/* Checker reward badge */}
+            {checkerDiscount && (
+              <div className="border-t border-white/10 pt-4 mt-2 flex items-center gap-3 bg-violet-950/30 border border-violet-800/40 rounded-xl px-4 py-3">
+                <Tag className="w-4 h-4 text-violet-400 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-bold text-violet-200">Checker Reward — 10% off</p>
+                  <p className="text-xs text-gray-500">Earned by checking your own cover. Expires {checkerExpiry}.</p>
+                </div>
+                <span className="text-green-400 font-black text-sm shrink-0">−${checkerDiscountAmount.toFixed(2)}</span>
+              </div>
+            )}
+
             {/* Discount codes */}
             <div className="border-t border-white/10 pt-4 mt-2">
               <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3 flex items-center gap-1.5">
