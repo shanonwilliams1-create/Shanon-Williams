@@ -124,7 +124,13 @@ export default function CoverVotePage() {
 
       {/* Prompt */}
       <div className="text-center pt-6 pb-4 px-4">
-        <p className="text-gray-400 text-sm font-medium">Which one do you like?</p>
+        <p className="text-white font-black text-base">Which one do you like?</p>
+        {round === 0 && picked === null && (
+          <p className="text-gray-500 text-xs mt-1.5 max-w-xs mx-auto leading-relaxed">
+            10 choices — 20 covers, 2 at a time. Tap the one you like and the next pair loads.
+            Finish all 10 and you'll earn <span className="text-violet-400 font-semibold">10% off your order.</span> Takes less than a minute.
+          </p>
+        )}
       </div>
 
       {/* Cover pair */}
@@ -162,18 +168,11 @@ export default function CoverVotePage() {
         })}
       </div>
 
-      {/* Bottom hint — only on first round */}
-      {round === 0 && picked === null && (
-        <div className="text-center pb-6">
-          <p className="text-xs text-gray-700">Tap a cover to pick it</p>
-        </div>
-      )}
-
-      {/* Reward teaser */}
+      {/* Remaining picks teaser */}
       {picked === null && round > 0 && (
         <div className="text-center pb-6">
           <p className="text-xs text-gray-700">
-            {ROUNDS - round} more {ROUNDS - round === 1 ? 'pick' : 'picks'} to unlock 10% off
+            {ROUNDS - round} {ROUNDS - round === 1 ? 'pick' : 'picks'} left to unlock 10% off
           </p>
         </div>
       )}
