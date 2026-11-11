@@ -56,7 +56,7 @@ export default function LandingPage() {
           </nav>
           <div className="flex items-center gap-3">
             <a href="tel:+15126768893" className="hidden sm:block text-sm text-gray-400 hover:text-white transition-colors">(512) 676-8893</a>
-            <a href="mailto:sales@myintakeai.com"
+            <a href="mailto:hello@brantvale.com"
                className="hidden md:flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors">
               Contact Us
             </a>
@@ -72,7 +72,7 @@ export default function LandingPage() {
               <a key={d.id} href={d.href} onClick={() => setMobileMenuOpen(false)}
                  className="block px-4 py-3 rounded-xl text-sm font-semibold text-gray-300 hover:text-white hover:bg-white/5 transition-colors">{d.name}</a>
             ))}
-            <a href="mailto:sales@myintakeai.com" onClick={() => setMobileMenuOpen(false)}
+            <a href="mailto:hello@brantvale.com" onClick={() => setMobileMenuOpen(false)}
                className="block w-full text-center px-4 py-3 rounded-xl text-sm font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 transition-colors mt-2">
               Contact Us
             </a>
@@ -136,7 +136,7 @@ export default function LandingPage() {
           <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
-            <a href="mailto:sales@myintakeai.com" className="hover:text-white transition-colors">sales@myintakeai.com</a>
+            <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>
           </div>
         </div>
       </footer>

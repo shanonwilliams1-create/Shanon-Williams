@@ -743,7 +743,7 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
                 <p>✓ Confirmation email sent to <strong>{data.attorneys[0]?.email}</strong>.</p>
                 <p>✓ A member of our team will reach out within <strong>2 business days</strong> to schedule your custom onboarding call.</p>
                 <p>✓ We'll build your intake flow, configure per-seat bots for each attorney, and test end-to-end before go-live.</p>
-                <p className="text-xs text-gray-400 mt-2">Questions? <a href="mailto:sales@myintakeai.com" className="text-violet-600">sales@myintakeai.com</a> — we're here.</p>
+                <p className="text-xs text-gray-400 mt-2">Questions? <a href="mailto:hello@brantvale.com" className="text-violet-600">hello@brantvale.com</a> — we're here.</p>
               </div>
             </div>
           )}

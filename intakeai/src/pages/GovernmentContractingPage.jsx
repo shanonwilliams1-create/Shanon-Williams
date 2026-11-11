@@ -95,7 +95,7 @@ export default function GovernmentContractingPage() {
           </div>
           <div className="flex items-center gap-3">
             <a href="tel:+15126768893" className="hidden sm:block text-sm text-gray-400 hover:text-white transition-colors">(512) 676-8893</a>
-            <a href="mailto:sales@myintakeai.com"
+            <a href="mailto:hello@brantvale.com"
                className="px-4 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors">
               Contact Us
             </a>
@@ -116,7 +116,7 @@ export default function GovernmentContractingPage() {
           <p className="text-gray-400 text-lg leading-relaxed mb-8">
             The federal government spends over $500 billion every year with businesses like yours. We help you get registered, get certified, and get in front of the right opportunities.
           </p>
-          <a href="mailto:sales@myintakeai.com"
+          <a href="mailto:hello@brantvale.com"
              className="inline-flex items-center gap-2 px-8 py-4 font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-xl transition-colors">
             Talk to Us About Your Business →
           </a>
@@ -212,7 +212,7 @@ export default function GovernmentContractingPage() {
           <h2 className="text-3xl font-black mb-4">Ready to pursue government contracts?</h2>
           <p className="text-gray-400 mb-8">Free consultation. We'll assess your business and show you where the opportunities are.</p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <a href="mailto:sales@myintakeai.com"
+            <a href="mailto:hello@brantvale.com"
                className="px-8 py-4 font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-xl transition-colors">
               Contact Us →
             </a>
@@ -231,7 +231,7 @@ export default function GovernmentContractingPage() {
           <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
-            <a href="mailto:sales@myintakeai.com" className="hover:text-white transition-colors">sales@myintakeai.com</a>
+            <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>
           </div>
         </div>
       </footer>

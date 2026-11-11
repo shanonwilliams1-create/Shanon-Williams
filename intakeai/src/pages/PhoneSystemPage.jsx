@@ -92,7 +92,7 @@ export default function PhoneSystemPage() {
           </div>
           <div className="flex items-center gap-3">
             <a href="tel:+15126768893" className="hidden sm:block text-sm text-gray-400 hover:text-white transition-colors">(512) 676-8893</a>
-            <a href="mailto:sales@myintakeai.com"
+            <a href="mailto:hello@brantvale.com"
                className="px-4 py-2 text-sm font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors">
               Free Consultation
             </a>
@@ -113,7 +113,7 @@ export default function PhoneSystemPage() {
           <p className="text-gray-400 text-lg leading-relaxed mb-8">
             A complete AI phone and automation system that answers calls, captures leads, schedules appointments, and follows up with customers — 24 hours a day, every day.
           </p>
-          <a href="mailto:sales@myintakeai.com"
+          <a href="mailto:hello@brantvale.com"
              className="inline-flex items-center gap-2 px-8 py-4 font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors">
             Book a Free Consultation →
           </a>
@@ -188,7 +188,7 @@ export default function PhoneSystemPage() {
           <h2 className="text-3xl font-black mb-4">See it for your business</h2>
           <p className="text-gray-400 mb-8">Free consultation. We'll show you exactly what we'd automate and what it would save you. No obligation.</p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <a href="mailto:sales@myintakeai.com"
+            <a href="mailto:hello@brantvale.com"
                className="px-8 py-4 font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors">
               Book Free Consultation →
             </a>
@@ -213,7 +213,7 @@ export default function PhoneSystemPage() {
           <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
-            <a href="mailto:sales@myintakeai.com" className="hover:text-white transition-colors">sales@myintakeai.com</a>
+            <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>
           </div>
         </div>
       </footer>

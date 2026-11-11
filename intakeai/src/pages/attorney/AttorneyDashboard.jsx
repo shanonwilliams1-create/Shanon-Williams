@@ -7364,7 +7364,7 @@ export default function AttorneyDashboard() {
                             <p className="text-xs text-gray-400">{p.tagline}</p>
                           </div>
                           <button
-                            onClick={() => window.open('mailto:sales@myintakeai.com?subject=Enterprise%20Inquiry', '_blank')}
+                            onClick={() => window.open('mailto:hello@brantvale.com?subject=Enterprise%20Inquiry', '_blank')}
                             className="px-4 py-2 text-xs font-semibold rounded-lg bg-gray-900 text-white hover:bg-gray-700 transition-colors">
                             Contact Sales
                           </button>

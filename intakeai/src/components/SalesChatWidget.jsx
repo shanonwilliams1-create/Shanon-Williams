@@ -153,8 +153,8 @@ export default function SalesChatWidget({ open, onClose, plan }) {
         const blocked = !err?.response;
         addMsg('bot', blocked
           ? (es
-              ? '⚠️ Parece que un bloqueador de anuncios está bloqueando la conexión.\n\nDesactívelo para myintakeai.com y actualice la página, o escríbanos directamente a sales@myintakeai.com — le responderemos en minutos.'
-              : '⚠️ Looks like an ad blocker is preventing the connection.\n\nTry disabling it for myintakeai.com and refreshing the page — or email us directly at sales@myintakeai.com and we\'ll get back to you in minutes.')
+              ? '⚠️ Parece que un bloqueador de anuncios está bloqueando la conexión.\n\nDesactívelo para myintakeai.com y actualice la página, o escríbanos directamente a hello@brantvale.com — le responderemos en minutos.'
+              : '⚠️ Looks like an ad blocker is preventing the connection.\n\nTry disabling it for myintakeai.com and refreshing the page — or email us directly at hello@brantvale.com and we\'ll get back to you in minutes.')
           : (es ? 'Algo salió mal. Por favor intente de nuevo.' : 'Something went wrong. Please try again later.'));
         setDone(true);
       });
@@ -184,8 +184,8 @@ export default function SalesChatWidget({ open, onClose, plan }) {
       const blocked = !err?.response;
       addMsg('bot', blocked
         ? (es
-            ? '⚠️ Se perdió la conexión — puede ser un bloqueador de anuncios. Intente desactivarlo para este sitio y actualice, o escríbanos a sales@myintakeai.com.'
-            : '⚠️ Connection lost — this is usually caused by an ad blocker. Try disabling it for this site and refreshing, or email us at sales@myintakeai.com.')
+            ? '⚠️ Se perdió la conexión — puede ser un bloqueador de anuncios. Intente desactivarlo para este sitio y actualice, o escríbanos a hello@brantvale.com.'
+            : '⚠️ Connection lost — this is usually caused by an ad blocker. Try disabling it for this site and refreshing, or email us at hello@brantvale.com.')
         : (es ? 'Algo salió mal. Por favor intente de nuevo.' : 'Something went wrong. Please try again.'));
       setLoading(false);
     }
@@ -300,7 +300,7 @@ export default function SalesChatWidget({ open, onClose, plan }) {
              style={{ background: '#fff' }}>
           <p className="text-xs text-gray-500">
             {es ? '¿Preguntas? Escriba a ' : 'Questions? Email '}
-            <span className="text-indigo-600">sales@myintakeai.com</span>
+            <span className="text-indigo-600">hello@brantvale.com</span>
           </p>
         </div>
       ) : (

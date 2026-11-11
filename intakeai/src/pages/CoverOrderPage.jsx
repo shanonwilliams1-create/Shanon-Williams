@@ -199,7 +199,7 @@ export default function CoverOrderPage() {
       if (!res.ok) throw new Error(await res.text());
       setStatus('success');
     } catch (err) {
-      setErrorMsg(err.message || 'Something went wrong. Please email us directly at sales@myintakeai.com.');
+      setErrorMsg(err.message || 'Something went wrong. Please email us directly at hello@brantvale.com.');
       setStatus('error');
     }
   }
@@ -218,7 +218,7 @@ export default function CoverOrderPage() {
           </p>
           <p className="text-sm text-gray-600 mb-8">
             If you have questions in the meantime, email us at{' '}
-            <a href="mailto:sales@myintakeai.com" className="text-violet-400 hover:underline">sales@myintakeai.com</a>.
+            <a href="mailto:hello@brantvale.com" className="text-violet-400 hover:underline">hello@brantvale.com</a>.
           </p>
           <a href="/house-covers"
              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm text-gray-950"
@@ -479,7 +479,7 @@ export default function CoverOrderPage() {
           <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
-            <a href="mailto:sales@myintakeai.com" className="hover:text-white transition-colors">sales@myintakeai.com</a>
+            <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>
           </div>
         </div>
       </footer>
