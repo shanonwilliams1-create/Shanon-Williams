@@ -1033,5 +1033,4 @@ export const COVERS = [
     image: '/covers/wwii-aviation-01.webp',
     desc: 'Gripping WWII aviation cover — dogfights, courage, and the sky as a battlefield.',
   },
-
-  // ── Part 16 additions ─────────────────────────────────────────────────────
+];

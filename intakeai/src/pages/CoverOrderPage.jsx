@@ -148,7 +148,30 @@ function Field({ label, required, children, hint }) {
 
 const inputClass = 'w-full bg-gray-800 border border-white/10 text-gray-100 rounded-xl px-4 py-3 text-sm placeholder-gray-600 focus:outline-none focus:border-violet-500/60 focus:ring-1 focus:ring-violet-500/30 transition-colors';
 
+const PREMADE_ADDONS = [
+  { id: 'lettering',  label: 'Text & Title Lettering',           price: 5.99,  desc: 'We add your title, subtitle, and author name to the cover.' },
+  { id: 'curation',   label: 'Curation Note — Why This Cover Works', price: 17.99, desc: "A written breakdown of what's selling in your genre and why we picked this cover for your book." },
+  { id: 'keywords',   label: 'Keywords & Description Writing',    price: 19.99, desc: 'We read your book and write your back-cover blurb plus real searchable KDP keywords — not AI fluff.' },
+];
+
+const FILE_FORMATS = [
+  { id: 'ebook',     label: 'Ebook File',     price: 1.99 },
+  { id: 'paperback', label: 'Paperback File', price: 2.99 },
+  { id: 'hardcover', label: 'Hardcover File', price: 3.59 },
+];
+
+const COMPLEXITY_ADDONS = [
+  { id: 'complex_bg',   label: 'Complex or Detailed Background', price: 14, desc: 'Fully realized scene — detailed landscape, city, interior, or environment.' },
+  { id: 'two_chars',    label: 'Two Characters',                 price: 20, desc: 'Two figures sharing the frame, each reading clearly.' },
+  { id: 'group',        label: 'Group Scene — 3 or More',        price: 34, desc: 'Three or more characters in one composition.' },
+  { id: 'beast',        label: 'Beast, Creature, or Difficult Subject', price: 26, desc: 'Dragons, demons, non-human anatomy, magical effects.' },
+];
+
 export default function CoverOrderPage() {
+  const [orderType, setOrderType] = useState(''); // 'premade' | 'custom'
+  const [addons, setAddons] = useState({});
+  const [fileFormats, setFileFormats] = useState({});
+  const [complexity, setComplexity] = useState({});
   const [form, setForm] = useState({
     name: '', email: '', phone: '',
     bookTitle: '', seriesName: '', genre: '', description: '',
@@ -161,8 +184,15 @@ export default function CoverOrderPage() {
   });
   const [interiorFiles, setInteriorFiles] = useState([]);
   const [referenceFiles, setReferenceFiles] = useState([]);
-  const [status, setStatus] = useState('idle'); // idle | submitting | success | error
+  const [status, setStatus] = useState('idle');
   const [errorMsg, setErrorMsg] = useState('');
+
+  const basePrice = orderType === 'premade' ? 39.00 : orderType === 'custom' ? 45.00 : 0;
+  const addonTotal = orderType === 'premade'
+    ? PREMADE_ADDONS.filter(a => addons[a.id]).reduce((s, a) => s + a.price, 0)
+    : COMPLEXITY_ADDONS.filter(a => complexity[a.id]).reduce((s, a) => s + a.price, 0);
+  const formatTotal = FILE_FORMATS.filter(f => fileFormats[f.id]).reduce((s, f) => s + f.price, 0);
+  const orderTotal = basePrice + addonTotal + formatTotal;
 
   const needsPrint = form.coverTypes.some(t => COVER_TYPES.find(c => c.id === t)?.isPrint);
 
@@ -192,6 +222,18 @@ export default function CoverOrderPage() {
       Object.entries(form).forEach(([k, v]) => {
         data.append(k, Array.isArray(v) ? v.join(', ') : v);
       });
+      data.append('orderType', orderType);
+      data.append('orderTotal', orderTotal.toFixed(2));
+      if (orderType === 'premade') {
+        const selectedAddons = PREMADE_ADDONS.filter(a => addons[a.id]).map(a => a.label);
+        data.append('addons', selectedAddons.join(', '));
+      }
+      if (orderType === 'custom') {
+        const selectedComplexity = COMPLEXITY_ADDONS.filter(a => complexity[a.id]).map(a => a.label);
+        data.append('complexityAddons', selectedComplexity.join(', '));
+      }
+      const selectedFormats = FILE_FORMATS.filter(f => fileFormats[f.id]).map(f => f.label);
+      data.append('fileFormats', selectedFormats.join(', '));
       interiorFiles.forEach(f => data.append('interiorFile', f));
       referenceFiles.forEach(f => data.append('referenceFile', f));
 
@@ -266,6 +308,143 @@ export default function CoverOrderPage() {
 
       {/* Form */}
       <form onSubmit={handleSubmit} className="max-w-2xl mx-auto px-5 pb-24 space-y-6">
+
+        {/* Order Type */}
+        <FormSection title="What Are You Ordering?">
+          <div className="grid sm:grid-cols-2 gap-4">
+            {[
+              { id: 'premade', label: 'Premade Cover', price: '$39', desc: 'Choose from our ready-made catalog — fast, affordable, yours the same day.' },
+              { id: 'custom',  label: 'Custom Cover Design', price: '$45+', desc: 'We design a cover built around your book, your genre, and your vision.' },
+            ].map(opt => (
+              <button key={opt.id} type="button" onClick={() => setOrderType(opt.id)}
+                className={`text-left p-4 rounded-xl border-2 transition-colors ${
+                  orderType === opt.id
+                    ? 'border-violet-500 bg-violet-950/40'
+                    : 'border-white/10 bg-gray-800/50 hover:border-white/20'
+                }`}>
+                <div className="flex items-center justify-between mb-1">
+                  <p className="font-bold text-white text-sm">{opt.label}</p>
+                  <span className="text-violet-300 font-black text-sm">{opt.price}</span>
+                </div>
+                <p className="text-xs text-gray-500 leading-snug">{opt.desc}</p>
+              </button>
+            ))}
+          </div>
+        </FormSection>
+
+        {/* Premade Add-Ons */}
+        {orderType === 'premade' && (
+          <FormSection title="Add-Ons">
+            <div className="space-y-3">
+              {PREMADE_ADDONS.map(a => (
+                <label key={a.id} className="flex items-start gap-3 cursor-pointer group p-3 rounded-xl border border-white/5 hover:border-violet-500/30 transition-colors">
+                  <div
+                    className={`mt-0.5 w-5 h-5 rounded-md border-2 shrink-0 flex items-center justify-center transition-colors ${
+                      addons[a.id] ? 'border-violet-500 bg-violet-600' : 'border-white/20 bg-gray-800 group-hover:border-violet-500/50'
+                    }`}
+                    onClick={() => setAddons(p => ({ ...p, [a.id]: !p[a.id] }))}
+                  >
+                    {addons[a.id] && <svg viewBox="0 0 12 10" className="w-3 h-2.5 fill-none stroke-white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 5 4 8 11 1"/></svg>}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm text-gray-200 font-semibold leading-tight">{a.label}</p>
+                      <span className="text-violet-300 font-black text-sm shrink-0">+${a.price.toFixed(2)}</span>
+                    </div>
+                    <p className="text-xs text-gray-500 mt-0.5 leading-snug">{a.desc}</p>
+                  </div>
+                </label>
+              ))}
+            </div>
+          </FormSection>
+        )}
+
+        {/* Custom Cover Complexity */}
+        {orderType === 'custom' && (
+          <FormSection title="Complexity Add-Ons">
+            <p className="text-sm text-gray-500 -mt-3">Base price is $45 — 1 character, simple background. Check anything that applies to your cover.</p>
+            <div className="space-y-3">
+              {COMPLEXITY_ADDONS.map(a => (
+                <label key={a.id} className="flex items-start gap-3 cursor-pointer group p-3 rounded-xl border border-white/5 hover:border-violet-500/30 transition-colors">
+                  <div
+                    className={`mt-0.5 w-5 h-5 rounded-md border-2 shrink-0 flex items-center justify-center transition-colors ${
+                      complexity[a.id] ? 'border-violet-500 bg-violet-600' : 'border-white/20 bg-gray-800 group-hover:border-violet-500/50'
+                    }`}
+                    onClick={() => setComplexity(p => ({ ...p, [a.id]: !p[a.id] }))}
+                  >
+                    {complexity[a.id] && <svg viewBox="0 0 12 10" className="w-3 h-2.5 fill-none stroke-white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 5 4 8 11 1"/></svg>}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm text-gray-200 font-semibold leading-tight">{a.label}</p>
+                      <span className="text-violet-300 font-black text-sm shrink-0">+${a.price.toFixed(2)}</span>
+                    </div>
+                    <p className="text-xs text-gray-500 mt-0.5 leading-snug">{a.desc}</p>
+                  </div>
+                </label>
+              ))}
+            </div>
+          </FormSection>
+        )}
+
+        {/* File Format Delivery */}
+        {orderType && (
+          <FormSection title="File Format Delivery">
+            <p className="text-sm text-gray-500 -mt-3">Select the formats you need delivered. Each format is sized and exported to spec for that platform.</p>
+            <div className="space-y-3">
+              {FILE_FORMATS.map(f => (
+                <label key={f.id} className="flex items-center gap-3 cursor-pointer group p-3 rounded-xl border border-white/5 hover:border-violet-500/30 transition-colors">
+                  <div
+                    className={`w-5 h-5 rounded-md border-2 shrink-0 flex items-center justify-center transition-colors ${
+                      fileFormats[f.id] ? 'border-violet-500 bg-violet-600' : 'border-white/20 bg-gray-800 group-hover:border-violet-500/50'
+                    }`}
+                    onClick={() => setFileFormats(p => ({ ...p, [f.id]: !p[f.id] }))}
+                  >
+                    {fileFormats[f.id] && <svg viewBox="0 0 12 10" className="w-3 h-2.5 fill-none stroke-white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 5 4 8 11 1"/></svg>}
+                  </div>
+                  <p className="text-sm text-gray-200 font-semibold flex-1">{f.label}</p>
+                  <span className="text-violet-300 font-black text-sm">+${f.price.toFixed(2)}</span>
+                </label>
+              ))}
+            </div>
+          </FormSection>
+        )}
+
+        {/* Price Summary */}
+        {orderType && (
+          <div className="bg-gray-900 border border-violet-800/40 rounded-2xl p-6">
+            <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">Order Total</p>
+            <div className="space-y-2 mb-4">
+              <div className="flex justify-between text-sm">
+                <span className="text-gray-400">{orderType === 'premade' ? 'Premade Cover' : 'Custom Cover Design'}</span>
+                <span className="text-white font-semibold">${basePrice.toFixed(2)}</span>
+              </div>
+              {orderType === 'premade' && PREMADE_ADDONS.filter(a => addons[a.id]).map(a => (
+                <div key={a.id} className="flex justify-between text-sm">
+                  <span className="text-gray-400">{a.label}</span>
+                  <span className="text-white font-semibold">+${a.price.toFixed(2)}</span>
+                </div>
+              ))}
+              {orderType === 'custom' && COMPLEXITY_ADDONS.filter(a => complexity[a.id]).map(a => (
+                <div key={a.id} className="flex justify-between text-sm">
+                  <span className="text-gray-400">{a.label}</span>
+                  <span className="text-white font-semibold">+${a.price.toFixed(2)}</span>
+                </div>
+              ))}
+              {FILE_FORMATS.filter(f => fileFormats[f.id]).map(f => (
+                <div key={f.id} className="flex justify-between text-sm">
+                  <span className="text-gray-400">{f.label}</span>
+                  <span className="text-white font-semibold">+${f.price.toFixed(2)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="border-t border-white/10 pt-4 flex justify-between items-center">
+              <span className="font-black text-white">Total</span>
+              <span className="font-black text-2xl text-violet-300">${orderTotal.toFixed(2)}</span>
+            </div>
+            <p className="text-xs text-gray-600 mt-2">We'll confirm this total before any work begins.</p>
+          </div>
+        )}
 
         {/* Author Info */}
         <FormSection title="Your Information">
