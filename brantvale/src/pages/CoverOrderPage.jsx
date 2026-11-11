@@ -192,16 +192,27 @@ export default function CoverOrderPage() {
   const [codeError, setCodeError] = useState('');
   const [checkerDiscount, setCheckerDiscount] = useState(false);
   const [checkerExpiry, setCheckerExpiry] = useState('');
+  const [gameDiscount, setGameDiscount] = useState(false);
+  const [gameExpiry, setGameExpiry] = useState('');
 
-  // Check for checker reward saved in localStorage
+  // Check for checker reward and game reward saved in localStorage
   useEffect(() => {
     try {
-      const expiry = localStorage.getItem('bv_checker_expiry');
-      if (expiry && new Date() < new Date(expiry)) {
+      const exp1 = localStorage.getItem('bv_checker_expiry');
+      if (exp1 && new Date() < new Date(exp1)) {
         setCheckerDiscount(true);
-        const d = new Date(expiry);
-        const displayDate = new Date(d.getFullYear(), d.getMonth(), 0); // last day of prev month = expiry month
+        const d = new Date(exp1);
+        const displayDate = new Date(d.getFullYear(), d.getMonth(), 0);
         setCheckerExpiry(displayDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric' }));
+      }
+    } catch {}
+    try {
+      const exp2 = localStorage.getItem('bv_game_expiry');
+      if (exp2 && new Date() < new Date(exp2)) {
+        setGameDiscount(true);
+        const d = new Date(exp2);
+        const displayDate = new Date(d.getFullYear(), d.getMonth(), 0);
+        setGameExpiry(displayDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric' }));
       }
     } catch {}
   }, []);
@@ -227,8 +238,9 @@ export default function CoverOrderPage() {
   const formatTotal = FILE_FORMATS.filter(f => fileFormats[f.id]).reduce((s, f) => s + f.price, 0);
   const subtotal = basePrice + addonTotal + formatTotal;
   const checkerDiscountAmount = checkerDiscount ? subtotal * CHECKER_DISCOUNT : 0;
+  const gameDiscountAmount = gameDiscount ? subtotal * CHECKER_DISCOUNT : 0;
   const codeDiscountAmount = subtotal * (appliedCodes.length * DISCOUNT_PER_CODE);
-  const discountAmount = checkerDiscountAmount + codeDiscountAmount;
+  const discountAmount = checkerDiscountAmount + gameDiscountAmount + codeDiscountAmount;
   const discountRate = discountAmount / (subtotal || 1);
   const orderTotal = subtotal - discountAmount;
 
@@ -262,6 +274,7 @@ export default function CoverOrderPage() {
       });
       data.append('orderType', orderType);
       data.append('checkerReward', checkerDiscount ? 'Yes (10% off)' : 'No');
+      data.append('gameReward', gameDiscount ? 'Yes (10% off)' : 'No');
       data.append('discountCodes', appliedCodes.join(', '));
       data.append('discountPercent', (discountRate * 100).toFixed(0) + '%');
       data.append('discountAmount', discountAmount.toFixed(2));
@@ -489,6 +502,18 @@ export default function CoverOrderPage() {
                   <p className="text-xs text-gray-500">Earned by checking your own cover. Expires {checkerExpiry}.</p>
                 </div>
                 <span className="text-green-400 font-black text-sm shrink-0">−${checkerDiscountAmount.toFixed(2)}</span>
+              </div>
+            )}
+
+            {/* Game reward badge */}
+            {gameDiscount && (
+              <div className="border-t border-white/10 pt-4 mt-2 flex items-center gap-3 bg-violet-950/30 border border-violet-800/40 rounded-xl px-4 py-3">
+                <Tag className="w-4 h-4 text-violet-400 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-bold text-violet-200">Cover Vote Reward — 10% off</p>
+                  <p className="text-xs text-gray-500">Earned by voting on covers. Expires {gameExpiry}.</p>
+                </div>
+                <span className="text-green-400 font-black text-sm shrink-0">−${gameDiscountAmount.toFixed(2)}</span>
               </div>
             )}
 

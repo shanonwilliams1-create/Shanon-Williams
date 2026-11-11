@@ -7,6 +7,7 @@ import GovernmentContractingPage from './pages/GovernmentContractingPage.jsx';
 import HouseCoversPage from './pages/HouseCoversPage.jsx';
 import CoverCheckerPage from './pages/CoverCheckerPage.jsx';
 import CoverOrderPage from './pages/CoverOrderPage.jsx';
+import CoverVotePage from './pages/CoverVotePage.jsx';
 import PricingPage from './pages/PricingPage.jsx';
 import WhyWeWinPage from './pages/WhyWeWinPage.jsx';
 import HowItWorksPage from './pages/HowItWorksPage.jsx';
@@ -44,6 +45,7 @@ export default function App() {
         <Route path="/government"     element={<GovernmentContractingPage />} />
         <Route path="/house-covers"   element={<HouseCoversPage />} />
         <Route path="/cover-checker"  element={<CoverCheckerPage />} />
+        <Route path="/cover-vote"     element={<CoverVotePage />} />
         <Route path="/order-cover"    element={<CoverOrderPage />} />
         {/* Legacy BrantVale pages */}
         <Route path="/pricing"        element={<PricingPage />} />
