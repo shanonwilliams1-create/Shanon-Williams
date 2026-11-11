@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react';
-import { Upload, CheckCircle, AlertCircle, X, FileText, Image } from 'lucide-react';
+import { Upload, CheckCircle, AlertCircle, X, FileText, Image, Tag } from 'lucide-react';
+import { MONTHLY_CODES, DISCOUNT_PER_CODE, MAX_CODES } from '../data/discount-codes.js';
 
 const VIOLET = '#8b5cf6';
 
@@ -186,13 +187,32 @@ export default function CoverOrderPage() {
   const [referenceFiles, setReferenceFiles] = useState([]);
   const [status, setStatus] = useState('idle');
   const [errorMsg, setErrorMsg] = useState('');
+  const [codeInputs, setCodeInputs] = useState(['', '', '']);
+  const [appliedCodes, setAppliedCodes] = useState([]);
+  const [codeError, setCodeError] = useState('');
+
+  function applyCode(raw) {
+    const code = raw.trim().toUpperCase();
+    if (!code) return;
+    if (appliedCodes.includes(code)) { setCodeError('That code is already applied.'); return; }
+    if (appliedCodes.length >= MAX_CODES) { setCodeError(`You can stack up to ${MAX_CODES} codes.`); return; }
+    if (!MONTHLY_CODES.map(c => c.toUpperCase()).includes(code)) { setCodeError('That code isn\'t valid this month.'); return; }
+    setAppliedCodes(prev => [...prev, code]);
+    setCodeError('');
+  }
+  function removeCode(code) {
+    setAppliedCodes(prev => prev.filter(c => c !== code));
+  }
 
   const basePrice = orderType === 'premade' ? 39.00 : orderType === 'custom' ? 45.00 : 0;
   const addonTotal = orderType === 'premade'
     ? PREMADE_ADDONS.filter(a => addons[a.id]).reduce((s, a) => s + a.price, 0)
     : COMPLEXITY_ADDONS.filter(a => complexity[a.id]).reduce((s, a) => s + a.price, 0);
   const formatTotal = FILE_FORMATS.filter(f => fileFormats[f.id]).reduce((s, f) => s + f.price, 0);
-  const orderTotal = basePrice + addonTotal + formatTotal;
+  const subtotal = basePrice + addonTotal + formatTotal;
+  const discountRate = appliedCodes.length * DISCOUNT_PER_CODE;
+  const discountAmount = subtotal * discountRate;
+  const orderTotal = subtotal - discountAmount;
 
   const needsPrint = form.coverTypes.some(t => COVER_TYPES.find(c => c.id === t)?.isPrint);
 
@@ -223,6 +243,9 @@ export default function CoverOrderPage() {
         data.append(k, Array.isArray(v) ? v.join(', ') : v);
       });
       data.append('orderType', orderType);
+      data.append('discountCodes', appliedCodes.join(', '));
+      data.append('discountPercent', (discountRate * 100).toFixed(0) + '%');
+      data.append('discountAmount', discountAmount.toFixed(2));
       data.append('orderTotal', orderTotal.toFixed(2));
       if (orderType === 'premade') {
         const selectedAddons = PREMADE_ADDONS.filter(a => addons[a.id]).map(a => a.label);
@@ -438,9 +461,68 @@ export default function CoverOrderPage() {
                 </div>
               ))}
             </div>
+            {/* Discount codes */}
+            <div className="border-t border-white/10 pt-4 mt-2">
+              <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3 flex items-center gap-1.5">
+                <Tag className="w-3.5 h-3.5" /> Discount Codes
+                <span className="ml-auto text-gray-600 font-normal normal-case tracking-normal">up to 3 — each is 10% off</span>
+              </p>
+              {/* Applied codes */}
+              {appliedCodes.length > 0 && (
+                <div className="flex flex-wrap gap-2 mb-3">
+                  {appliedCodes.map(c => (
+                    <span key={c} className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-violet-900/50 border border-violet-600/50 text-violet-200 text-xs font-bold">
+                      {c} <span className="text-violet-400 font-black">−10%</span>
+                      <button type="button" onClick={() => removeCode(c)} className="ml-0.5 text-violet-400 hover:text-red-400 transition-colors">
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              {/* Code input */}
+              {appliedCodes.length < MAX_CODES && (
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="Enter code"
+                    className="flex-1 bg-gray-800 border border-white/10 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-600 uppercase tracking-widest focus:outline-none focus:border-violet-500"
+                    value={codeInputs[appliedCodes.length]}
+                    onChange={e => {
+                      const next = [...codeInputs];
+                      next[appliedCodes.length] = e.target.value;
+                      setCodeInputs(next);
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') { e.preventDefault(); applyCode(codeInputs[appliedCodes.length]); }
+                    }}
+                  />
+                  <button type="button"
+                    onClick={() => applyCode(codeInputs[appliedCodes.length])}
+                    className="px-4 py-2 rounded-xl bg-violet-700 hover:bg-violet-600 text-white text-sm font-bold transition-colors">
+                    Apply
+                  </button>
+                </div>
+              )}
+              {codeError && <p className="text-red-400 text-xs mt-2">{codeError}</p>}
+            </div>
+
+            {/* Discount line */}
+            {discountAmount > 0 && (
+              <div className="flex justify-between text-sm pt-3">
+                <span className="text-green-400 font-semibold">Discount ({(discountRate * 100).toFixed(0)}% off)</span>
+                <span className="text-green-400 font-bold">−${discountAmount.toFixed(2)}</span>
+              </div>
+            )}
+
             <div className="border-t border-white/10 pt-4 flex justify-between items-center">
               <span className="font-black text-white">Total</span>
-              <span className="font-black text-2xl text-violet-300">${orderTotal.toFixed(2)}</span>
+              <div className="text-right">
+                {discountAmount > 0 && (
+                  <p className="text-xs text-gray-500 line-through">${subtotal.toFixed(2)}</p>
+                )}
+                <span className="font-black text-2xl text-violet-300">${orderTotal.toFixed(2)}</span>
+              </div>
             </div>
             <p className="text-xs text-gray-600 mt-2">We'll confirm this total before any work begins.</p>
           </div>
