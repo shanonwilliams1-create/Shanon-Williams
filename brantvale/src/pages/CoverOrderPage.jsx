@@ -194,6 +194,7 @@ export default function CoverOrderPage() {
   const [checkerExpiry, setCheckerExpiry] = useState('');
   const [gameDiscount, setGameDiscount] = useState(false);
   const [gameExpiry, setGameExpiry] = useState('');
+  const [adPageOptIn, setAdPageOptIn] = useState(false);
 
   // Check for checker reward and game reward saved in localStorage
   useEffect(() => {
@@ -239,8 +240,9 @@ export default function CoverOrderPage() {
   const subtotal = basePrice + addonTotal + formatTotal;
   const checkerDiscountAmount = checkerDiscount ? subtotal * CHECKER_DISCOUNT : 0;
   const gameDiscountAmount = gameDiscount ? subtotal * CHECKER_DISCOUNT : 0;
+  const adPageDiscountAmount = adPageOptIn ? subtotal * 0.20 : 0;
   const codeDiscountAmount = subtotal * (appliedCodes.length * DISCOUNT_PER_CODE);
-  const discountAmount = checkerDiscountAmount + gameDiscountAmount + codeDiscountAmount;
+  const discountAmount = checkerDiscountAmount + gameDiscountAmount + adPageDiscountAmount + codeDiscountAmount;
   const discountRate = discountAmount / (subtotal || 1);
   const orderTotal = subtotal - discountAmount;
 
@@ -275,6 +277,7 @@ export default function CoverOrderPage() {
       data.append('orderType', orderType);
       data.append('checkerReward', checkerDiscount ? 'Yes (10% off)' : 'No');
       data.append('gameReward', gameDiscount ? 'Yes (10% off)' : 'No');
+      data.append('adPageOptIn', adPageOptIn ? 'Yes (20% off)' : 'No');
       data.append('discountCodes', appliedCodes.join(', '));
       data.append('discountPercent', (discountRate * 100).toFixed(0) + '%');
       data.append('discountAmount', discountAmount.toFixed(2));
@@ -517,6 +520,18 @@ export default function CoverOrderPage() {
               </div>
             )}
 
+            {/* Ad page opt-in badge */}
+            {adPageOptIn && (
+              <div className="border-t border-white/10 pt-4 mt-2 flex items-center gap-3 bg-emerald-950/30 border border-emerald-800/40 rounded-xl px-4 py-3">
+                <Tag className="w-4 h-4 text-emerald-400 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-bold text-emerald-200">BrantVale Ad Page — 20% off</p>
+                  <p className="text-xs text-gray-500">You're letting us include a promotional page in your book.</p>
+                </div>
+                <span className="text-green-400 font-black text-sm shrink-0">−${adPageDiscountAmount.toFixed(2)}</span>
+              </div>
+            )}
+
             {/* Discount codes */}
             <div className="border-t border-white/10 pt-4 mt-2">
               <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3 flex items-center gap-1.5">
@@ -754,6 +769,35 @@ export default function CoverOrderPage() {
             icon={Image}
           />
         </FormSection>
+
+        {/* Ad page opt-in */}
+        <div className="bg-gray-900 border border-emerald-800/30 rounded-2xl p-6 sm:p-8">
+          <div className="flex items-start gap-4">
+            <div
+              className={`mt-0.5 w-6 h-6 rounded-lg border-2 shrink-0 flex items-center justify-center cursor-pointer transition-colors ${
+                adPageOptIn ? 'border-emerald-500 bg-emerald-600' : 'border-white/20 bg-gray-800 hover:border-emerald-500/50'
+              }`}
+              onClick={() => setAdPageOptIn(v => !v)}
+            >
+              {adPageOptIn && <svg viewBox="0 0 12 10" className="w-3 h-2.5 fill-none stroke-white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 5 4 8 11 1"/></svg>}
+            </div>
+            <div className="flex-1">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <p className="text-base font-black text-white">Let BrantVale include a promotional page in your book</p>
+                <span className="text-emerald-400 font-black text-lg shrink-0">−20%</span>
+              </div>
+              <p className="text-sm text-gray-400 mt-1 leading-relaxed">
+                We'll design a single page — our cover services, contact info, and QR code — that goes in the back matter of your book.
+                You keep full control of placement. In exchange, you get <span className="text-white font-semibold">20% off this order.</span>
+              </p>
+              {adPageOptIn && (
+                <p className="text-xs text-emerald-400 font-semibold mt-3">
+                  ✓ 20% discount applied — we'll send you the page file before your book goes live.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
 
         {/* Notes */}
         <FormSection title="Anything Else?">
