@@ -697,7 +697,7 @@ export default function CoverCheckerPage() {
         <div className="max-w-7xl mx-auto px-4 py-3 flex items-center gap-4">
           <button
             onClick={() => navigate('/house-covers')}
-            className="flex items-center gap-2 text-violet-400 hover:text-violet-300 transition-colors text-sm"
+            className="flex items-center gap-2 text-violet-300 hover:text-violet-300 transition-colors text-sm"
           >
             <ArrowLeft size={16} />
             House Covers
@@ -705,7 +705,7 @@ export default function CoverCheckerPage() {
           <div className="h-5 w-px bg-violet-800/60" />
           <div>
             <h1 className="text-lg font-bold text-white leading-tight">Cover Checker</h1>
-            <p className="text-xs text-violet-400">Verify specs across 8 publishing platforms</p>
+            <p className="text-xs text-violet-300">Verify specs across 8 publishing platforms</p>
           </div>
         </div>
       </header>
@@ -716,7 +716,7 @@ export default function CoverCheckerPage() {
 
           {/* Platform grid */}
           <div className="bg-gray-900 rounded-xl border border-gray-800 p-4">
-            <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Publishing Platform</h2>
+            <h2 className="text-xs font-semibold text-gray-200 uppercase tracking-wider mb-3">Publishing Platform</h2>
             <div className="grid grid-cols-2 gap-2">
               {PLATFORMS.map(p => (
                 <button
@@ -725,7 +725,7 @@ export default function CoverCheckerPage() {
                   className={`flex items-center gap-2 px-3 py-2.5 rounded-lg border text-sm font-medium transition-all ${
                     activePlatform.id === p.id
                       ? 'border-violet-500 bg-violet-500/10 text-white'
-                      : 'border-gray-700 bg-gray-800/50 text-gray-400 hover:border-gray-600 hover:text-gray-300'
+                      : 'border-gray-700 bg-gray-800/50 text-gray-200 hover:border-gray-600 hover:text-gray-300'
                   }`}
                 >
                   <span
@@ -748,7 +748,7 @@ export default function CoverCheckerPage() {
 
           {/* Cover type */}
           <div className="bg-gray-900 rounded-xl border border-gray-800 p-4">
-            <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Cover Type</h2>
+            <h2 className="text-xs font-semibold text-gray-200 uppercase tracking-wider mb-3">Cover Type</h2>
             <div className="flex gap-2 flex-wrap">
               {activePlatform.types.map(t => (
                 <button
@@ -757,7 +757,7 @@ export default function CoverCheckerPage() {
                   className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all capitalize ${
                     coverType === t
                       ? 'bg-violet-600 text-white'
-                      : 'bg-gray-800 text-gray-400 hover:bg-gray-700 hover:text-white'
+                      : 'bg-gray-800 text-gray-200 hover:bg-gray-700 hover:text-white'
                   }`}
                 >
                   {t === 'ebook' ? 'eBook' : t === 'audiobook' ? 'Audiobook' : t.charAt(0).toUpperCase() + t.slice(1)}
@@ -769,10 +769,10 @@ export default function CoverCheckerPage() {
           {/* Print options (shown for paperback/hardcover) */}
           {isPrintType && (
             <div className="bg-gray-900 rounded-xl border border-gray-800 p-4 space-y-4">
-              <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Print Options</h2>
+              <h2 className="text-xs font-semibold text-gray-200 uppercase tracking-wider">Print Options</h2>
 
               <div>
-                <label className="block text-xs text-gray-400 mb-1.5">Trim Size</label>
+                <label className="block text-xs text-gray-200 mb-1.5">Trim Size</label>
                 <select
                   value={trimId}
                   onChange={e => setTrimId(e.target.value)}
@@ -785,7 +785,7 @@ export default function CoverCheckerPage() {
               </div>
 
               <div>
-                <label className="block text-xs text-gray-400 mb-1.5">Page Count (interior)</label>
+                <label className="block text-xs text-gray-200 mb-1.5">Page Count (interior)</label>
                 <input
                   type="number"
                   min="1"
@@ -797,14 +797,14 @@ export default function CoverCheckerPage() {
               </div>
 
               <div>
-                <label className="block text-xs text-gray-400 mb-1.5">Paper Color</label>
+                <label className="block text-xs text-gray-200 mb-1.5">Paper Color</label>
                 <div className="flex gap-2">
                   {['white', 'cream'].map(c => (
                     <button
                       key={c}
                       onClick={() => setPaper(c)}
                       className={`flex-1 py-1.5 rounded-lg text-sm capitalize transition-all ${
-                        paper === c ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-400 hover:bg-gray-700 hover:text-white'
+                        paper === c ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-200 hover:bg-gray-700 hover:text-white'
                       }`}
                     >
                       {c}
@@ -818,26 +818,26 @@ export default function CoverCheckerPage() {
           {/* Calculated dims */}
           {printDims && (
             <div className="bg-gray-900 rounded-xl border border-violet-900/40 p-4">
-              <h2 className="text-xs font-semibold text-violet-400 uppercase tracking-wider mb-3">Calculated Dimensions</h2>
+              <h2 className="text-xs font-semibold text-violet-300 uppercase tracking-wider mb-3">Calculated Dimensions</h2>
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Spine width</span>
+                  <span className="text-gray-200">Spine width</span>
                   <span className="font-mono text-white">{printDims.spine.toFixed(4)}"</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Full wrap size</span>
+                  <span className="text-gray-200">Full wrap size</span>
                   <span className="font-mono text-white">{printDims.fullW.toFixed(3)}" × {printDims.fullH.toFixed(3)}"</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Required pixels</span>
+                  <span className="text-gray-200">Required pixels</span>
                   <span className="font-mono text-violet-300">{printDims.reqW} × {printDims.reqH} px</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Bleed</span>
+                  <span className="text-gray-200">Bleed</span>
                   <span className="font-mono text-white">{printDims.bleed}" all sides</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Safety margin</span>
+                  <span className="text-gray-200">Safety margin</span>
                   <span className="font-mono text-white">{printDims.safety}" inside trim</span>
                 </div>
                 {printDims.note && (
@@ -853,22 +853,22 @@ export default function CoverCheckerPage() {
           {/* eBook spec summary */}
           {coverType === 'ebook' && activePlatform.ebook && (
             <div className="bg-gray-900 rounded-xl border border-gray-800 p-4">
-              <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">eBook Specs</h2>
+              <h2 className="text-xs font-semibold text-gray-200 uppercase tracking-wider mb-3">eBook Specs</h2>
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Min size</span>
+                  <span className="text-gray-200">Min size</span>
                   <span className="font-mono text-white">{activePlatform.ebook.minW} × {activePlatform.ebook.minH} px</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Recommended</span>
+                  <span className="text-gray-200">Recommended</span>
                   <span className="font-mono text-violet-300">{activePlatform.ebook.recW} × {activePlatform.ebook.recH} px</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Target ratio</span>
+                  <span className="text-gray-200">Target ratio</span>
                   <span className="font-mono text-white">{activePlatform.ebook.ratio} h/w</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Formats</span>
+                  <span className="text-gray-200">Formats</span>
                   <span className="text-white">{activePlatform.ebook.fmts}</span>
                 </div>
               </div>
@@ -878,22 +878,22 @@ export default function CoverCheckerPage() {
           {/* Audiobook spec summary */}
           {coverType === 'audiobook' && activePlatform.audiobook && (
             <div className="bg-gray-900 rounded-xl border border-gray-800 p-4">
-              <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Audiobook Specs</h2>
+              <h2 className="text-xs font-semibold text-gray-200 uppercase tracking-wider mb-3">Audiobook Specs</h2>
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Min size</span>
+                  <span className="text-gray-200">Min size</span>
                   <span className="font-mono text-white">{activePlatform.audiobook.minW} × {activePlatform.audiobook.minH} px</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Recommended</span>
+                  <span className="text-gray-200">Recommended</span>
                   <span className="font-mono text-violet-300">{activePlatform.audiobook.recW} × {activePlatform.audiobook.recH} px</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Format</span>
+                  <span className="text-gray-200">Format</span>
                   <span className="text-white">Square (1:1)</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">File types</span>
+                  <span className="text-gray-200">File types</span>
                   <span className="text-white">{activePlatform.audiobook.fmts}</span>
                 </div>
               </div>
@@ -930,23 +930,23 @@ export default function CoverCheckerPage() {
               <div className="p-4 flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-white">{imgFile.name}</p>
-                  <p className="text-xs text-gray-400 mt-0.5">
+                  <p className="text-xs text-gray-200 mt-0.5">
                     {imgDims ? `${imgDims.w} × ${imgDims.h} px` : 'Loading…'}
                     {imgFile.size ? ` · ${(imgFile.size / 1024 / 1024).toFixed(2)} MB` : ''}
                   </p>
                 </div>
                 <button
                   onClick={e => { e.stopPropagation(); setImgFile(null); setImgDims(null); imgRef.current = null; setChecks([]); }}
-                  className="p-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-400 hover:text-white transition-colors"
+                  className="p-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 hover:text-white transition-colors"
                 >
                   <RefreshCw size={14} />
                 </button>
               </div>
             ) : (
               <div className="p-8 text-center">
-                <Upload size={28} className="mx-auto text-violet-500 mb-3" />
+                <Upload size={28} className="mx-auto text-violet-300 mb-3" />
                 <p className="text-sm font-medium text-white">Drop your cover image here</p>
-                <p className="text-xs text-gray-500 mt-1">or click to browse — JPEG, PNG, TIFF</p>
+                <p className="text-xs text-gray-300 mt-1">or click to browse — JPEG, PNG, TIFF</p>
               </div>
             )}
           </div>
@@ -954,11 +954,11 @@ export default function CoverCheckerPage() {
           {/* Canvas preview */}
           <div className={`bg-gray-950 rounded-xl border border-gray-800 overflow-hidden transition-all ${imgFile ? 'block' : 'hidden'}`}>
             <div className="px-4 py-2.5 border-b border-gray-800 flex items-center justify-between">
-              <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+              <span className="text-xs font-semibold text-gray-200 uppercase tracking-wider">
                 {isPrintType ? 'Full Wrap Preview' : 'Cover Preview'}
               </span>
               {isPrintType && (
-                <span className="text-xs text-gray-500">Red = bleed · Teal = spine · Yellow = safety</span>
+                <span className="text-xs text-gray-300">Red = bleed · Teal = spine · Yellow = safety</span>
               )}
             </div>
             <div className="p-2">
@@ -978,7 +978,7 @@ export default function CoverCheckerPage() {
               <div className="px-4 py-3 border-b border-gray-800 flex items-center justify-between">
                 <div>
                   <span className="text-sm font-semibold text-white">{activePlatform.name} Results</span>
-                  <span className="text-xs text-gray-500 ml-2 capitalize">— {coverType === 'ebook' ? 'eBook' : coverType}</span>
+                  <span className="text-xs text-gray-300 ml-2 capitalize">— {coverType === 'ebook' ? 'eBook' : coverType}</span>
                 </div>
                 <div className="flex items-center gap-3 text-sm">
                   <button
@@ -1023,9 +1023,9 @@ export default function CoverCheckerPage() {
                           : 'text-amber-300'
                       }`}>
                         {check.label}
-                        {check.advisory && <span className="ml-2 text-xs text-gray-500 font-normal">(advisory)</span>}
+                        {check.advisory && <span className="ml-2 text-xs text-gray-300 font-normal">(advisory)</span>}
                       </p>
-                      <p className="text-xs text-gray-400 mt-0.5">{check.detail}</p>
+                      <p className="text-xs text-gray-200 mt-0.5">{check.detail}</p>
                     </div>
                   </div>
                 ))}
@@ -1037,15 +1037,15 @@ export default function CoverCheckerPage() {
           {imgDims && checks.length > 0 && (
             <div className="bg-gray-900 rounded-xl border border-violet-700/50 p-5">
               <div className="flex items-center gap-2 mb-1">
-                <Tag className="w-4 h-4 text-violet-400" />
+                <Tag className="w-4 h-4 text-violet-300" />
                 <p className="text-sm font-black text-white">You earned 10% off — saved to this device</p>
               </div>
-              <p className="text-xs text-gray-500 mb-1 ml-6">
+              <p className="text-xs text-gray-300 mb-1 ml-6">
                 Because you checked your own cover, 10% off will automatically apply when you order.
                 {' '}
                 <span className="text-amber-400 font-semibold">Expires {checkerExpiryStr}.</span>
               </p>
-              <p className="text-xs text-gray-600 mb-4 ml-6">Not valid on any handwork covers (hand-painted, hand-drawn, pencil, colored pencil, pen &amp; ink).</p>
+              <p className="text-xs text-gray-300 mb-4 ml-6">Not valid on any handwork covers (hand-painted, hand-drawn, pencil, colored pencil, pen &amp; ink).</p>
               <a
                 href="/cover-order"
                 className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-sm transition-colors"
@@ -1053,7 +1053,7 @@ export default function CoverCheckerPage() {
                 <ShoppingBag className="w-4 h-4" />
                 Order a cover — discount already applied
               </a>
-              <p className="text-xs text-gray-600 mt-3 text-center">
+              <p className="text-xs text-gray-300 mt-3 text-center">
                 Discount is saved in this browser. Come back any time before {checkerExpiryStr} to use it.
               </p>
             </div>
@@ -1063,10 +1063,10 @@ export default function CoverCheckerPage() {
           {!imgFile && (
             <div className="bg-gray-900/50 rounded-xl border border-gray-800/60 p-10 text-center">
               <div className="w-14 h-14 rounded-full bg-violet-500/10 border border-violet-500/20 flex items-center justify-center mx-auto mb-4">
-                <Upload size={22} className="text-violet-500" />
+                <Upload size={22} className="text-violet-300" />
               </div>
               <h3 className="text-base font-semibold text-white mb-1">Upload a cover to begin</h3>
-              <p className="text-sm text-gray-500 max-w-xs mx-auto">
+              <p className="text-sm text-gray-300 max-w-xs mx-auto">
                 Select a platform and cover type on the left, then drop your image to check it against the platform's requirements.
               </p>
             </div>
@@ -1075,7 +1075,7 @@ export default function CoverCheckerPage() {
           {/* Quick comparison chips */}
           {imgDims && (
             <div className="bg-gray-900 rounded-xl border border-gray-800 p-4">
-              <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Quick Compare — All Platforms</h2>
+              <h2 className="text-xs font-semibold text-gray-200 uppercase tracking-wider mb-3">Quick Compare — All Platforms</h2>
               <div className="flex flex-wrap gap-2">
                 {PLATFORMS.map(p => {
                   if (!p.types.includes(coverType)) return null;
@@ -1095,7 +1095,7 @@ export default function CoverCheckerPage() {
                       className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${
                         activePlatform.id === p.id ? 'ring-2 ring-violet-500' : ''
                       } ${
-                        !hasChecks ? 'border-gray-700 bg-gray-800 text-gray-500'
+                        !hasChecks ? 'border-gray-700 bg-gray-800 text-gray-300'
                           : pFail === 0 ? 'border-emerald-700 bg-emerald-900/30 text-emerald-300'
                           : 'border-red-800 bg-red-900/30 text-red-300'
                       }`}
@@ -1111,7 +1111,7 @@ export default function CoverCheckerPage() {
                   );
                 })}
               </div>
-              <p className="text-xs text-gray-600 mt-2">Click any platform to see its full results above</p>
+              <p className="text-xs text-gray-300 mt-2">Click any platform to see its full results above</p>
             </div>
           )}
         </div>

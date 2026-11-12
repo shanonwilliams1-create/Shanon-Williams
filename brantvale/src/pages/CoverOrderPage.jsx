@@ -72,11 +72,11 @@ function FileDropZone({ label, accept, hint, onChange, files, maxFiles = 1, icon
             : 'border-white/10 hover:border-violet-500/50 bg-gray-800/50'
         }`}
       >
-        <Icon className="w-8 h-8 mx-auto mb-2 text-gray-500" />
-        <p className="text-sm text-gray-400">
-          <span className="font-semibold text-violet-400">Click to upload</span> or drag & drop
+        <Icon className="w-8 h-8 mx-auto mb-2 text-gray-300" />
+        <p className="text-sm text-gray-200">
+          <span className="font-semibold text-violet-300">Click to upload</span> or drag & drop
         </p>
-        {hint && <p className="text-xs text-gray-600 mt-1">{hint}</p>}
+        {hint && <p className="text-xs text-gray-300 mt-1">{hint}</p>}
         <input
           ref={inputRef}
           type="file"
@@ -89,14 +89,14 @@ function FileDropZone({ label, accept, hint, onChange, files, maxFiles = 1, icon
       {files.length > 0 && (
         <ul className="mt-2 space-y-1">
           {files.map((f, i) => (
-            <li key={i} className="flex items-center gap-2 text-xs text-gray-400 bg-gray-800 rounded-lg px-3 py-2">
-              <Icon className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+            <li key={i} className="flex items-center gap-2 text-xs text-gray-200 bg-gray-800 rounded-lg px-3 py-2">
+              <Icon className="w-3.5 h-3.5 text-violet-300 shrink-0" />
               <span className="truncate flex-1">{f.name}</span>
-              <span className="text-gray-600 shrink-0">{(f.size / 1024 / 1024).toFixed(1)} MB</span>
+              <span className="text-gray-300 shrink-0">{(f.size / 1024 / 1024).toFixed(1)} MB</span>
               <button
                 type="button"
                 onClick={e => { e.stopPropagation(); onChange(files.filter((_, idx) => idx !== i)); }}
-                className="text-gray-600 hover:text-red-400 transition-colors"
+                className="text-gray-300 hover:text-red-400 transition-colors"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -121,7 +121,7 @@ function Checkbox({ checked, onChange, label, sublabel }) {
       </div>
       <div>
         <p className="text-sm text-gray-200 font-medium leading-tight">{label}</p>
-        {sublabel && <p className="text-xs text-gray-500 mt-0.5">{sublabel}</p>}
+        {sublabel && <p className="text-xs text-gray-300 mt-0.5">{sublabel}</p>}
       </div>
     </label>
   );
@@ -140,15 +140,15 @@ function Field({ label, required, children, hint }) {
   return (
     <div>
       <label className="block text-sm font-semibold text-gray-300 mb-1.5">
-        {label}{required && <span className="text-violet-400 ml-1">*</span>}
+        {label}{required && <span className="text-violet-300 ml-1">*</span>}
       </label>
       {children}
-      {hint && <p className="text-xs text-gray-600 mt-1">{hint}</p>}
+      {hint && <p className="text-xs text-gray-300 mt-1">{hint}</p>}
     </div>
   );
 }
 
-const inputClass = 'w-full bg-gray-800 border border-white/10 text-gray-100 rounded-xl px-4 py-3 text-sm placeholder-gray-600 focus:outline-none focus:border-violet-500/60 focus:ring-1 focus:ring-violet-500/30 transition-colors';
+const inputClass = 'w-full bg-gray-800 border border-white/10 text-gray-100 rounded-xl px-4 py-3 text-sm placeholder-gray-400 focus:outline-none focus:border-violet-500/60 focus:ring-1 focus:ring-violet-500/30 transition-colors';
 
 const PREMADE_ADDONS = [
   { id: 'lettering',  label: 'Text & Title Lettering',           price: 5.99,  desc: 'We add your title, subtitle, and author name to the cover.' },
@@ -387,20 +387,20 @@ export default function CoverOrderPage() {
       <div className="min-h-screen bg-gray-950 text-gray-100 font-sans flex items-center justify-center px-5">
         <div className="max-w-lg text-center">
           <div className="w-16 h-16 rounded-full bg-violet-900/40 border border-violet-700/50 flex items-center justify-center mx-auto mb-6">
-            <CheckCircle className="w-8 h-8 text-violet-400" />
+            <CheckCircle className="w-8 h-8 text-violet-300" />
           </div>
           <h1 className="text-3xl font-black text-white mb-4">
             {orderType === 'handpainted' ? 'Quote Request Received!' : 'Order Received!'}
           </h1>
-          <p className="text-gray-400 leading-relaxed mb-6">
+          <p className="text-gray-200 leading-relaxed mb-6">
             {orderType === 'handpainted'
               ? <>We'll review your details and reach out at <span className="text-white font-semibold">{form.email}</span> with a quote. You can also call or text us at <span className="text-white font-semibold">(512) 676-8893</span> if you'd like to talk it through.</>
               : <>We've got your cover order and will review the details shortly. Expect a follow-up at <span className="text-white font-semibold">{form.email}</span> within 1–2 business days.</>
             }
           </p>
-          <p className="text-sm text-gray-600 mb-8">
+          <p className="text-sm text-gray-300 mb-8">
             If you have questions in the meantime, email us at{' '}
-            <a href="mailto:hello@brantvale.com" className="text-violet-400 hover:underline">hello@brantvale.com</a>.
+            <a href="mailto:hello@brantvale.com" className="text-violet-300 hover:underline">hello@brantvale.com</a>.
           </p>
           <a href="/house-covers"
              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm text-gray-950 mb-5"
@@ -409,10 +409,10 @@ export default function CoverOrderPage() {
           </a>
           <div className="mt-2 p-4 bg-gray-900 border border-violet-800/30 rounded-xl text-left">
             <p className="text-sm font-bold text-white mb-1">🎁 Know another author who needs a cover?</p>
-            <p className="text-xs text-gray-500 mb-3">
+            <p className="text-xs text-gray-300 mb-3">
               Refer them and earn — 5 referrals gets you $50 store credit, 10 gets you $100 cash via Venmo or PayPal.
             </p>
-            <a href="/refer" className="text-xs text-violet-400 font-semibold hover:text-violet-300 transition-colors">
+            <a href="/refer" className="text-xs text-violet-300 font-semibold hover:text-violet-300 transition-colors">
               Get your referral link →
             </a>
           </div>
@@ -427,14 +427,14 @@ export default function CoverOrderPage() {
       {/* Nav */}
       <header className="sticky top-0 z-40 bg-gray-950/95 backdrop-blur border-b border-white/5">
         <div className="max-w-4xl mx-auto px-5 py-3.5 flex items-center justify-between">
-          <div className="flex items-center gap-2 text-sm text-gray-400 font-medium">
+          <div className="flex items-center gap-2 text-sm text-gray-200 font-medium">
             <a href="/" className="hover:text-white transition-colors">Brantvale</a>
-            <span className="text-gray-700">/</span>
+            <span className="text-gray-400">/</span>
             <a href="/house-covers" className="hover:text-white transition-colors">House Covers</a>
-            <span className="text-gray-700">/</span>
+            <span className="text-gray-400">/</span>
             <span className="text-white">Order Form</span>
           </div>
-          <a href="/house-covers" className="text-xs text-gray-500 hover:text-white transition-colors">← Back</a>
+          <a href="/house-covers" className="text-xs text-gray-300 hover:text-white transition-colors">← Back</a>
         </div>
       </header>
 
@@ -443,13 +443,13 @@ export default function CoverOrderPage() {
         <div className="absolute inset-0 pointer-events-none"
              style={{ background: 'radial-gradient(ellipse at center top, rgba(139,92,246,0.08) 0%, transparent 60%)' }} />
         <div className="relative max-w-2xl mx-auto">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-violet-950/80 border border-violet-800/50 text-violet-400 text-xs font-semibold tracking-wide mb-6">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-violet-950/80 border border-violet-800/50 text-violet-300 text-xs font-semibold tracking-wide mb-6">
             📚 BRANTvale HOUSE COVERS & MORE
           </div>
           <h1 className="text-4xl sm:text-5xl font-black leading-tight mb-4">
             Start Your <span style={{ color: VIOLET }}>Cover Order</span>
           </h1>
-          <p className="text-gray-400 leading-relaxed">
+          <p className="text-gray-200 leading-relaxed">
             Fill out the details below so we can build your cover to the exact right dimensions the first time — no redos, no rejected files.
           </p>
         </div>
@@ -479,7 +479,7 @@ export default function CoverOrderPage() {
                   <p className="font-bold text-white text-sm">{opt.label}</p>
                   <span className={`font-black text-sm ${opt.id === 'handpainted' ? 'text-amber-400' : 'text-violet-300'}`}>{opt.price}</span>
                 </div>
-                <p className="text-xs text-gray-500 leading-snug">{opt.desc}</p>
+                <p className="text-xs text-gray-300 leading-snug">{opt.desc}</p>
               </button>
             ))}
           </div>
@@ -504,7 +504,7 @@ export default function CoverOrderPage() {
                       <p className="text-sm text-gray-200 font-semibold leading-tight">{a.label}</p>
                       <span className="text-violet-300 font-black text-sm shrink-0">+${a.price.toFixed(2)}</span>
                     </div>
-                    <p className="text-xs text-gray-500 mt-0.5 leading-snug">{a.desc}</p>
+                    <p className="text-xs text-gray-300 mt-0.5 leading-snug">{a.desc}</p>
                   </div>
                 </label>
               ))}
@@ -515,7 +515,7 @@ export default function CoverOrderPage() {
         {/* Custom Cover Complexity */}
         {orderType === 'custom' && (
           <FormSection title="Complexity Add-Ons">
-            <p className="text-sm text-gray-500 -mt-3">Base price is $45 — 1 character, simple background. Check anything that applies to your cover.</p>
+            <p className="text-sm text-gray-300 -mt-3">Base price is $45 — 1 character, simple background. Check anything that applies to your cover.</p>
             <div className="space-y-3">
               {COMPLEXITY_ADDONS.map(a => (
                 <label key={a.id} className="flex items-start gap-3 cursor-pointer group p-3 rounded-xl border border-white/5 hover:border-violet-500/30 transition-colors">
@@ -532,7 +532,7 @@ export default function CoverOrderPage() {
                       <p className="text-sm text-gray-200 font-semibold leading-tight">{a.label}</p>
                       <span className="text-violet-300 font-black text-sm shrink-0">+${a.price.toFixed(2)}</span>
                     </div>
-                    <p className="text-xs text-gray-500 mt-0.5 leading-snug">{a.desc}</p>
+                    <p className="text-xs text-gray-300 mt-0.5 leading-snug">{a.desc}</p>
                   </div>
                 </label>
               ))}
@@ -543,7 +543,7 @@ export default function CoverOrderPage() {
         {/* File Format Delivery */}
         {orderType && (
           <FormSection title="File Format Delivery">
-            <p className="text-sm text-gray-500 -mt-3">Select the formats you need delivered. Each format is sized and exported to spec for that platform.</p>
+            <p className="text-sm text-gray-300 -mt-3">Select the formats you need delivered. Each format is sized and exported to spec for that platform.</p>
             <div className="space-y-3">
               {FILE_FORMATS.map(f => (
                 <label key={f.id} className="flex items-center gap-3 cursor-pointer group p-3 rounded-xl border border-white/5 hover:border-violet-500/30 transition-colors">
@@ -574,11 +574,11 @@ export default function CoverOrderPage() {
             <div className="bg-amber-950/30 border border-amber-800/30 rounded-xl p-4 text-xs text-amber-200/80 leading-relaxed mb-3">
               <strong>Discounts do not apply to any handwork covers.</strong> This includes hand-painted, hand-drawn, pencil, colored pencil, and pen & ink. The Cover Checker reward, Cover Vote reward, Browse &amp; Save reward, and Brantvale ad page discount are not valid on handwork orders.
             </div>
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-gray-300">
               Want to reach out directly?{' '}
-              <a href="mailto:hello@brantvale.com" className="text-violet-400 hover:underline">hello@brantvale.com</a>
+              <a href="mailto:hello@brantvale.com" className="text-violet-300 hover:underline">hello@brantvale.com</a>
               {' '}or{' '}
-              <a href="tel:+15126768893" className="text-violet-400 hover:underline">(512) 676-8893</a>
+              <a href="tel:+15126768893" className="text-violet-300 hover:underline">(512) 676-8893</a>
             </p>
           </div>
         )}
@@ -586,27 +586,27 @@ export default function CoverOrderPage() {
         {/* Price Summary */}
         {orderType && orderType !== 'handpainted' && (
           <div className="bg-gray-900 border border-violet-800/40 rounded-2xl p-6">
-            <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">Order Total</p>
+            <p className="text-xs font-bold tracking-widest text-violet-300 uppercase mb-4">Order Total</p>
             <div className="space-y-2 mb-4">
               <div className="flex justify-between text-sm">
-                <span className="text-gray-400">{orderType === 'premade' ? 'Premade Cover' : 'Custom Cover Design'}</span>
+                <span className="text-gray-200">{orderType === 'premade' ? 'Premade Cover' : 'Custom Cover Design'}</span>
                 <span className="text-white font-semibold">${basePrice.toFixed(2)}</span>
               </div>
               {orderType === 'premade' && PREMADE_ADDONS.filter(a => addons[a.id]).map(a => (
                 <div key={a.id} className="flex justify-between text-sm">
-                  <span className="text-gray-400">{a.label}</span>
+                  <span className="text-gray-200">{a.label}</span>
                   <span className="text-white font-semibold">+${a.price.toFixed(2)}</span>
                 </div>
               ))}
               {orderType === 'custom' && COMPLEXITY_ADDONS.filter(a => complexity[a.id]).map(a => (
                 <div key={a.id} className="flex justify-between text-sm">
-                  <span className="text-gray-400">{a.label}</span>
+                  <span className="text-gray-200">{a.label}</span>
                   <span className="text-white font-semibold">+${a.price.toFixed(2)}</span>
                 </div>
               ))}
               {FILE_FORMATS.filter(f => fileFormats[f.id]).map(f => (
                 <div key={f.id} className="flex justify-between text-sm">
-                  <span className="text-gray-400">{f.label}</span>
+                  <span className="text-gray-200">{f.label}</span>
                   <span className="text-white font-semibold">+${f.price.toFixed(2)}</span>
                 </div>
               ))}
@@ -614,10 +614,10 @@ export default function CoverOrderPage() {
             {/* Checker reward badge */}
             {checkerDiscount && (
               <div className="border-t border-white/10 pt-4 mt-2 flex items-center gap-3 bg-violet-950/30 border border-violet-800/40 rounded-xl px-4 py-3">
-                <Tag className="w-4 h-4 text-violet-400 shrink-0" />
+                <Tag className="w-4 h-4 text-violet-300 shrink-0" />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-bold text-violet-200">Checker Reward — 10% off</p>
-                  <p className="text-xs text-gray-500">Earned by checking your own cover. Expires {checkerExpiry}.</p>
+                  <p className="text-xs text-gray-300">Earned by checking your own cover. Expires {checkerExpiry}.</p>
                 </div>
                 <span className="text-green-400 font-black text-sm shrink-0">−${checkerDiscountAmount.toFixed(2)}</span>
               </div>
@@ -626,10 +626,10 @@ export default function CoverOrderPage() {
             {/* Game reward badge */}
             {gameDiscount && (
               <div className="border-t border-white/10 pt-4 mt-2 flex items-center gap-3 bg-violet-950/30 border border-violet-800/40 rounded-xl px-4 py-3">
-                <Tag className="w-4 h-4 text-violet-400 shrink-0" />
+                <Tag className="w-4 h-4 text-violet-300 shrink-0" />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-bold text-violet-200">Cover Vote Reward — 10% off</p>
-                  <p className="text-xs text-gray-500">Earned by voting on covers. Expires {gameExpiry}.</p>
+                  <p className="text-xs text-gray-300">Earned by voting on covers. Expires {gameExpiry}.</p>
                 </div>
                 <span className="text-green-400 font-black text-sm shrink-0">−${gameDiscountAmount.toFixed(2)}</span>
               </div>
@@ -638,10 +638,10 @@ export default function CoverOrderPage() {
             {/* Browse reward badge */}
             {browseDiscount && (
               <div className="border-t border-white/10 pt-4 mt-2 flex items-center gap-3 bg-violet-950/30 border border-violet-800/40 rounded-xl px-4 py-3">
-                <Tag className="w-4 h-4 text-violet-400 shrink-0" />
+                <Tag className="w-4 h-4 text-violet-300 shrink-0" />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-bold text-violet-200">Browse & Save Reward — 10% off</p>
-                  <p className="text-xs text-gray-500">Earned by browsing our catalog. Expires {browseExpiry}.</p>
+                  <p className="text-xs text-gray-300">Earned by browsing our catalog. Expires {browseExpiry}.</p>
                 </div>
                 <span className="text-green-400 font-black text-sm shrink-0">−${browseDiscountAmount.toFixed(2)}</span>
               </div>
@@ -653,7 +653,7 @@ export default function CoverOrderPage() {
                 <Tag className="w-4 h-4 text-emerald-400 shrink-0" />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-bold text-emerald-200">Brantvale Ad Page — 20% off</p>
-                  <p className="text-xs text-gray-500">You're letting us include a promotional page in your book.</p>
+                  <p className="text-xs text-gray-300">You're letting us include a promotional page in your book.</p>
                 </div>
                 <span className="text-green-400 font-black text-sm shrink-0">−${adPageDiscountAmount.toFixed(2)}</span>
               </div>
@@ -662,24 +662,24 @@ export default function CoverOrderPage() {
             {/* Earn more discounts prompt */}
             {(!checkerDiscount || !gameDiscount || !browseDiscount) && (
               <div className="border-t border-white/10 pt-4 mt-2">
-                <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-2">Earn More Discounts</p>
+                <p className="text-xs font-bold tracking-widest text-violet-300 uppercase mb-2">Earn More Discounts</p>
                 <div className="space-y-1.5">
                   {!checkerDiscount && (
                     <a href="/cover-checker" className="flex items-center justify-between p-2.5 rounded-xl border border-white/5 hover:border-violet-500/30 transition-colors group">
-                      <span className="text-xs text-gray-400 group-hover:text-gray-200">🔍 Check a cover — earn 10% off</span>
-                      <span className="text-xs text-violet-400 font-semibold">Go →</span>
+                      <span className="text-xs text-gray-200 group-hover:text-gray-200">🔍 Check a cover — earn 10% off</span>
+                      <span className="text-xs text-violet-300 font-semibold">Go →</span>
                     </a>
                   )}
                   {!gameDiscount && (
                     <a href="/cover-vote" className="flex items-center justify-between p-2.5 rounded-xl border border-white/5 hover:border-violet-500/30 transition-colors group">
-                      <span className="text-xs text-gray-400 group-hover:text-gray-200">🗳️ Vote on covers — earn 10% off</span>
-                      <span className="text-xs text-violet-400 font-semibold">Go →</span>
+                      <span className="text-xs text-gray-200 group-hover:text-gray-200">🗳️ Vote on covers — earn 10% off</span>
+                      <span className="text-xs text-violet-300 font-semibold">Go →</span>
                     </a>
                   )}
                   {!browseDiscount && (
                     <a href="/browse-save" className="flex items-center justify-between p-2.5 rounded-xl border border-white/5 hover:border-violet-500/30 transition-colors group">
-                      <span className="text-xs text-gray-400 group-hover:text-gray-200">📚 Browse our catalog — earn 10% off</span>
-                      <span className="text-xs text-violet-400 font-semibold">Go →</span>
+                      <span className="text-xs text-gray-200 group-hover:text-gray-200">📚 Browse our catalog — earn 10% off</span>
+                      <span className="text-xs text-violet-300 font-semibold">Go →</span>
                     </a>
                   )}
                 </div>
@@ -688,17 +688,17 @@ export default function CoverOrderPage() {
 
             {/* Discount codes */}
             <div className="border-t border-white/10 pt-4 mt-2">
-              <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3 flex items-center gap-1.5">
+              <p className="text-xs font-bold tracking-widest text-violet-300 uppercase mb-3 flex items-center gap-1.5">
                 <Tag className="w-3.5 h-3.5" /> Discount Codes
-                <span className="ml-auto text-gray-600 font-normal normal-case tracking-normal">up to 3 — each is 10% off</span>
+                <span className="ml-auto text-gray-300 font-normal normal-case tracking-normal">up to 3 — each is 10% off</span>
               </p>
               {/* Applied codes */}
               {appliedCodes.length > 0 && (
                 <div className="flex flex-wrap gap-2 mb-3">
                   {appliedCodes.map(c => (
                     <span key={c} className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-violet-900/50 border border-violet-600/50 text-violet-200 text-xs font-bold">
-                      {c} <span className="text-violet-400 font-black">−10%</span>
-                      <button type="button" onClick={() => removeCode(c)} className="ml-0.5 text-violet-400 hover:text-red-400 transition-colors">
+                      {c} <span className="text-violet-300 font-black">−10%</span>
+                      <button type="button" onClick={() => removeCode(c)} className="ml-0.5 text-violet-300 hover:text-red-400 transition-colors">
                         <X className="w-3 h-3" />
                       </button>
                     </span>
@@ -711,7 +711,7 @@ export default function CoverOrderPage() {
                   <input
                     type="text"
                     placeholder="Enter code"
-                    className="flex-1 bg-gray-800 border border-white/10 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-600 uppercase tracking-widest focus:outline-none focus:border-violet-500"
+                    className="flex-1 bg-gray-800 border border-white/10 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-400 uppercase tracking-widest focus:outline-none focus:border-violet-500"
                     value={codeInputs[appliedCodes.length]}
                     onChange={e => {
                       const next = [...codeInputs];
@@ -744,12 +744,12 @@ export default function CoverOrderPage() {
               <span className="font-black text-white">Total</span>
               <div className="text-right">
                 {discountAmount > 0 && (
-                  <p className="text-xs text-gray-500 line-through">${subtotal.toFixed(2)}</p>
+                  <p className="text-xs text-gray-300 line-through">${subtotal.toFixed(2)}</p>
                 )}
                 <span className="font-black text-2xl text-violet-300">${orderTotal.toFixed(2)}</span>
               </div>
             </div>
-            <p className="text-xs text-gray-600 mt-2">We'll confirm this total before any work begins.</p>
+            <p className="text-xs text-gray-300 mt-2">We'll confirm this total before any work begins.</p>
           </div>
         )}
 
@@ -759,7 +759,7 @@ export default function CoverOrderPage() {
             <span className="text-lg shrink-0">🎁</span>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-bold text-violet-200">You were referred by a friend</p>
-              <p className="text-xs text-gray-500">Referral code <span className="text-violet-300 font-mono font-bold">{refCode}</span> will be included with your order.</p>
+              <p className="text-xs text-gray-300">Referral code <span className="text-violet-300 font-mono font-bold">{refCode}</span> will be included with your order.</p>
             </div>
           </div>
         )}
@@ -824,7 +824,7 @@ export default function CoverOrderPage() {
 
         {/* Publishing Platforms */}
         <FormSection title="Publishing Platforms">
-          <p className="text-sm text-gray-500 -mt-3">
+          <p className="text-sm text-gray-300 -mt-3">
             Select every platform you plan to publish on. Each platform has different spec requirements — we'll size the covers accordingly.
           </p>
           <div className="grid sm:grid-cols-2 gap-3">
@@ -839,13 +839,13 @@ export default function CoverOrderPage() {
             ))}
           </div>
           {form.platforms.length === 0 && (
-            <p className="text-xs text-violet-400">Select at least one platform</p>
+            <p className="text-xs text-violet-300">Select at least one platform</p>
           )}
         </FormSection>
 
         {/* Cover Types */}
         <FormSection title="Cover Types Needed">
-          <p className="text-sm text-gray-500 -mt-3">
+          <p className="text-sm text-gray-300 -mt-3">
             Check everything you need. We'll quote each format separately if needed.
           </p>
           <div className="space-y-3">
@@ -860,7 +860,7 @@ export default function CoverOrderPage() {
             ))}
           </div>
           {form.coverTypes.length === 0 && (
-            <p className="text-xs text-violet-400">Select at least one cover type</p>
+            <p className="text-xs text-violet-300">Select at least one cover type</p>
           )}
         </FormSection>
 
@@ -891,7 +891,7 @@ export default function CoverOrderPage() {
                     </div>
                     <div>
                       <p className="text-sm text-gray-200 font-medium">{p.label}</p>
-                      <p className="text-xs text-gray-500">{p.note}</p>
+                      <p className="text-xs text-gray-300">{p.note}</p>
                     </div>
                   </label>
                 ))}
@@ -904,10 +904,10 @@ export default function CoverOrderPage() {
                          className={`cursor-pointer rounded-xl border px-4 py-3 text-sm transition-colors ${
                            form.trimSize === t.id
                              ? 'border-violet-500/60 bg-violet-950/40 text-white'
-                             : 'border-white/10 bg-gray-800/50 text-gray-400 hover:border-white/20'
+                             : 'border-white/10 bg-gray-800/50 text-gray-200 hover:border-white/20'
                          }`}>
                     <p className="font-semibold">{t.label}</p>
-                    {t.note && <p className="text-xs text-gray-500 mt-0.5">{t.note}</p>}
+                    {t.note && <p className="text-xs text-gray-300 mt-0.5">{t.note}</p>}
                   </label>
                 ))}
               </div>
@@ -959,7 +959,7 @@ export default function CoverOrderPage() {
                 <p className="text-base font-black text-white">Let Brantvale include a promotional page in your book</p>
                 <span className="text-emerald-400 font-black text-lg shrink-0">−20%</span>
               </div>
-              <p className="text-sm text-gray-400 mt-1 leading-relaxed">
+              <p className="text-sm text-gray-200 mt-1 leading-relaxed">
                 We'll design a single page — our cover services, contact info, and QR code — that goes in the back matter of your book.
                 You keep full control of placement. In exchange, you get <span className="text-white font-semibold">20% off this order.</span>
               </p>
@@ -1000,7 +1000,7 @@ export default function CoverOrderPage() {
           >
             {status === 'submitting' ? 'Submitting…' : orderType === 'handpainted' ? 'Submit Quote Request →' : 'Submit Cover Order →'}
           </button>
-          <p className="text-xs text-gray-600 text-center mt-3">
+          <p className="text-xs text-gray-300 text-center mt-3">
             We'll review your order and reach out within 1–2 business days.
           </p>
         </div>
@@ -1010,8 +1010,8 @@ export default function CoverOrderPage() {
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-4xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <span className="font-bold text-white text-sm">Brantvale House Covers & More</span>
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
-          <div className="flex gap-4 text-xs text-gray-600">
+          <p className="text-xs text-gray-300">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
+          <div className="flex gap-4 text-xs text-gray-300">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>
           </div>

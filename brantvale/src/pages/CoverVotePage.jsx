@@ -67,13 +67,13 @@ export default function CoverVotePage() {
         <div className="max-w-sm w-full">
           <div className="text-6xl mb-5">🎉</div>
           <h1 className="text-3xl font-black text-white mb-2">You earned 10% off</h1>
-          <p className="text-gray-400 text-sm mb-1">
+          <p className="text-gray-200 text-sm mb-1">
             Saved to this device automatically.
           </p>
           <p className="text-amber-400 text-sm font-semibold mb-1">
             Expires {expiryDisplay} — use it before the month's out.
           </p>
-          <p className="text-xs text-gray-600 mb-8">Not valid on any handwork covers (hand-painted, hand-drawn, pencil, colored pencil, pen &amp; ink).</p>
+          <p className="text-xs text-gray-300 mb-8">Not valid on any handwork covers (hand-painted, hand-drawn, pencil, colored pencil, pen &amp; ink).</p>
           <a
             href="/order-cover"
             className="flex items-center justify-center gap-2 w-full py-4 rounded-2xl bg-violet-600 hover:bg-violet-500 text-white font-black text-base transition-colors mb-4"
@@ -83,7 +83,7 @@ export default function CoverVotePage() {
           </a>
           <button
             onClick={() => navigate('/house-covers')}
-            className="w-full py-3 rounded-2xl border border-white/10 text-gray-400 hover:text-white text-sm font-semibold transition-colors"
+            className="w-full py-3 rounded-2xl border border-white/10 text-gray-200 hover:text-white text-sm font-semibold transition-colors"
           >
             Browse the cover catalog
           </button>
@@ -104,13 +104,13 @@ export default function CoverVotePage() {
         <div className="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between">
           <button
             onClick={() => navigate('/house-covers')}
-            className="flex items-center gap-2 text-violet-400 hover:text-violet-300 text-sm transition-colors"
+            className="flex items-center gap-2 text-violet-300 hover:text-violet-300 text-sm transition-colors"
           >
             <ArrowLeft size={16} />
             House Covers
           </button>
           <span className="text-sm font-bold text-white tabular-nums">
-            {round} <span className="text-gray-600">/ {ROUNDS}</span>
+            {round} <span className="text-gray-300">/ {ROUNDS}</span>
           </span>
         </div>
 
@@ -127,9 +127,9 @@ export default function CoverVotePage() {
       <div className="text-center pt-6 pb-4 px-4">
         <p className="text-white font-black text-base">Which one do you like?</p>
         {round === 0 && picked === null && (
-          <p className="text-gray-500 text-xs mt-1.5 max-w-xs mx-auto leading-relaxed">
+          <p className="text-gray-300 text-xs mt-1.5 max-w-xs mx-auto leading-relaxed">
             10 choices — 20 covers, 2 at a time. Tap the one you like and the next pair loads.
-            Finish all 10 and you'll earn <span className="text-violet-400 font-semibold">10% off your order.</span> Takes less than a minute.
+            Finish all 10 and you'll earn <span className="text-violet-300 font-semibold">10% off your order.</span> Takes less than a minute.
           </p>
         )}
       </div>
@@ -172,7 +172,7 @@ export default function CoverVotePage() {
       {/* Remaining picks teaser */}
       {picked === null && round > 0 && (
         <div className="text-center pb-6">
-          <p className="text-xs text-gray-700">
+          <p className="text-xs text-gray-400">
             {ROUNDS - round} {ROUNDS - round === 1 ? 'pick' : 'picks'} left to unlock 10% off
           </p>
         </div>

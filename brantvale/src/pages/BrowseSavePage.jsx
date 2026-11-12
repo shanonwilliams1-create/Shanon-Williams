@@ -120,20 +120,20 @@ export default function BrowseSavePage() {
         <div className="max-w-6xl mx-auto px-5 py-3 flex items-center justify-between">
           <button
             onClick={() => navigate(-1)}
-            className="flex items-center gap-2 text-violet-400 hover:text-violet-300 text-sm transition-colors"
+            className="flex items-center gap-2 text-violet-300 hover:text-violet-300 text-sm transition-colors"
           >
             <ArrowLeft size={16} />
             Back
           </button>
           <div className="flex items-center gap-3">
             {!earned ? (
-              <span className="text-xs text-gray-500 font-medium">
-                Scroll to the bottom — earn <span className="text-violet-400 font-bold">10% off</span>
+              <span className="text-xs text-gray-300 font-medium">
+                Scroll to the bottom — earn <span className="text-violet-300 font-bold">10% off</span>
               </span>
             ) : (
               <span className="text-xs text-emerald-400 font-bold">✓ 10% off earned</span>
             )}
-            <span className="text-xs text-gray-600 tabular-nums w-8 text-right">{scrollPct}%</span>
+            <span className="text-xs text-gray-300 tabular-nums w-8 text-right">{scrollPct}%</span>
           </div>
         </div>
         {/* Progress bar */}
@@ -150,11 +150,11 @@ export default function BrowseSavePage() {
 
       {/* Hero */}
       <section className="px-5 pt-14 pb-10 text-center max-w-2xl mx-auto">
-        <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3">Brantvale House Covers & More</p>
+        <p className="text-xs font-bold tracking-widest text-violet-300 uppercase mb-3">Brantvale House Covers & More</p>
         <h1 className="text-4xl sm:text-5xl font-black text-white leading-tight mb-4">
           Browse & Save
         </h1>
-        <p className="text-gray-400 leading-relaxed">
+        <p className="text-gray-200 leading-relaxed">
           Scroll through our covers and services. When you reach the bottom you'll earn{' '}
           <span className="text-white font-semibold">10% off your order</span> — saved to this device automatically.
         </p>
@@ -162,7 +162,7 @@ export default function BrowseSavePage() {
 
       {/* Services strip */}
       <section className="max-w-6xl mx-auto px-5 pb-16">
-        <h2 className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-6">What We Do</h2>
+        <h2 className="text-xs font-bold tracking-widest text-violet-300 uppercase mb-6">What We Do</h2>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {SERVICES.map(s => (
             <a
@@ -172,8 +172,8 @@ export default function BrowseSavePage() {
             >
               <div className="text-3xl mb-3">{s.emoji}</div>
               <p className="font-black text-white text-sm mb-2">{s.title}</p>
-              <p className="text-xs text-gray-500 leading-relaxed mb-4">{s.desc}</p>
-              <span className="text-xs text-violet-400 font-semibold group-hover:text-violet-300 transition-colors">
+              <p className="text-xs text-gray-300 leading-relaxed mb-4">{s.desc}</p>
+              <span className="text-xs text-violet-300 font-semibold group-hover:text-violet-300 transition-colors">
                 {s.cta}
               </span>
             </a>
@@ -184,9 +184,9 @@ export default function BrowseSavePage() {
       {/* Covers by genre */}
       {genreGroups.map(group => (
         <section key={group.id} className="max-w-6xl mx-auto px-5 pb-16">
-          <h2 className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-6 flex items-center gap-2">
+          <h2 className="text-xs font-bold tracking-widest text-violet-300 uppercase mb-6 flex items-center gap-2">
             <span>{group.icon}</span> {group.label}
-            <span className="text-gray-700 font-normal normal-case tracking-normal ml-1">
+            <span className="text-gray-400 font-normal normal-case tracking-normal ml-1">
               {group.covers.length} cover{group.covers.length !== 1 ? 's' : ''}
             </span>
           </h2>
@@ -200,11 +200,11 @@ export default function BrowseSavePage() {
           <div className="bg-gray-900 border border-emerald-700/50 rounded-2xl p-8">
             <div className="text-5xl mb-4">🎉</div>
             <h2 className="text-2xl font-black text-white mb-2">You earned 10% off</h2>
-            <p className="text-gray-400 text-sm mb-1">Saved to this device automatically.</p>
+            <p className="text-gray-200 text-sm mb-1">Saved to this device automatically.</p>
             <p className="text-amber-400 text-sm font-semibold mb-1">
               Expires {expiryDisplay} — use it before the month's out.
             </p>
-            <p className="text-xs text-gray-600 mb-8">Not valid on any handwork covers (hand-painted, hand-drawn, pencil, colored pencil, pen &amp; ink).</p>
+            <p className="text-xs text-gray-300 mb-8">Not valid on any handwork covers (hand-painted, hand-drawn, pencil, colored pencil, pen &amp; ink).</p>
             <a
               href="/order-cover"
               className="flex items-center justify-center gap-2 w-full py-4 rounded-2xl bg-violet-600 hover:bg-violet-500 text-white font-black text-base transition-colors mb-4"
@@ -214,13 +214,13 @@ export default function BrowseSavePage() {
             </a>
             <button
               onClick={() => navigate('/house-covers')}
-              className="w-full py-3 rounded-2xl border border-white/10 text-gray-400 hover:text-white text-sm font-semibold transition-colors"
+              className="w-full py-3 rounded-2xl border border-white/10 text-gray-200 hover:text-white text-sm font-semibold transition-colors"
             >
               Back to House Covers
             </button>
           </div>
         ) : (
-          <div className="text-gray-700 text-sm py-12">
+          <div className="text-gray-400 text-sm py-12">
             Keep scrolling — 10% off is waiting at the bottom
           </div>
         )}
@@ -230,8 +230,8 @@ export default function BrowseSavePage() {
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <span className="font-bold text-white text-sm">Brantvale House Covers & More</span>
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
-          <div className="flex gap-4 text-xs text-gray-600">
+          <p className="text-xs text-gray-300">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
+          <div className="flex gap-4 text-xs text-gray-300">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>
           </div>
