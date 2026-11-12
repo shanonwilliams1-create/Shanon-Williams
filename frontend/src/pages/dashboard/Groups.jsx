@@ -1,0 +1,310 @@
+/**
+ * Groups — BrantVale reading groups and community rooms
+ */
+import React, { useState, useEffect } from 'react';
+import { Users, Video, Calendar, ChevronDown, ChevronUp, CheckCircle, X } from 'lucide-react';
+import { groupsAPI } from '../../services/api';
+
+const CATEGORY_LABELS = {
+  reading: { label: 'Reading Group', color: '#3B82F6', bg: 'rgba(59,130,246,0.1)' },
+  youth: { label: 'Young Readers', color: '#10B981', bg: 'rgba(16,185,129,0.1)' },
+  author: { label: 'Authors', color: '#8B5CF6', bg: 'rgba(139,92,246,0.1)' },
+  vip: { label: 'Red Letter VIP', color: '#F59E0B', bg: 'rgba(245,158,11,0.1)' },
+  world: { label: 'World News', color: '#06B6D4', bg: 'rgba(6,182,212,0.1)' },
+  partner: { label: 'Partner & Sponsor', color: '#EC4899', bg: 'rgba(236,72,153,0.1)' },
+};
+
+function CategoryBadge({ category }) {
+  const c = CATEGORY_LABELS[category] || { label: category, color: '#6B7280', bg: 'rgba(107,114,128,0.1)' };
+  return (
+    <span style={{
+      background: c.bg, color: c.color, border: `1px solid ${c.color}40`,
+      borderRadius: 20, padding: '3px 10px', fontSize: 11, fontWeight: 700, letterSpacing: 0.5,
+    }}>
+      {c.label}
+    </span>
+  );
+}
+
+function SignupModal({ group, onClose }) {
+  const [form, setForm] = useState({ display_name: '', email: '' });
+  const [status, setStatus] = useState('idle'); // idle | loading | success | error
+  const [result, setResult] = useState(null);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setStatus('loading');
+    try {
+      const res = await groupsAPI.signup(group.id, form);
+      setResult(res.data);
+      setStatus('success');
+    } catch (err) {
+      setStatus('error');
+      setResult({ message: err.response?.data?.detail || 'Something went wrong. Try again.' });
+    }
+  };
+
+  return (
+    <div style={{
+      position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 999,
+      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
+    }}>
+      <div style={{
+        background: '#fff', borderRadius: 16, padding: 32, maxWidth: 440, width: '100%',
+        boxShadow: '0 20px 60px rgba(0,0,0,0.3)', position: 'relative',
+      }}>
+        <button onClick={onClose} style={{ position: 'absolute', top: 16, right: 16, background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF' }}>
+          <X size={20} />
+        </button>
+
+        {status === 'success' ? (
+          <div style={{ textAlign: 'center' }}>
+            <CheckCircle size={48} style={{ color: '#10B981', margin: '0 auto 16px' }} />
+            <h3 style={{ fontSize: 20, fontWeight: 700, marginBottom: 10, color: '#1F2937' }}>You're in!</h3>
+            <p style={{ color: '#6B7280', fontSize: 15, marginBottom: 20 }}>{result?.message}</p>
+            {result?.zoom_url && (
+              <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 10, padding: 16, marginBottom: 20 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#059669', marginBottom: 6 }}>NEXT MEETING</div>
+                <div style={{ fontSize: 14, color: '#1F2937', marginBottom: 8 }}>{result.meeting_schedule}</div>
+                <a href={result.zoom_url} target="_blank" rel="noopener noreferrer" style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 6, background: '#059669', color: '#fff',
+                  borderRadius: 8, padding: '8px 16px', fontSize: 14, fontWeight: 600, textDecoration: 'none',
+                }}>
+                  <Video size={14} /> Join Meeting
+                </a>
+              </div>
+            )}
+            <button onClick={onClose} style={{ background: '#6366F1', color: '#fff', border: 'none', borderRadius: 8, padding: '10px 24px', fontWeight: 600, cursor: 'pointer' }}>
+              Close
+            </button>
+          </div>
+        ) : (
+          <>
+            <h3 style={{ fontSize: 20, fontWeight: 700, marginBottom: 6, color: '#1F2937' }}>
+              Join {group.name}
+            </h3>
+            <p style={{ fontSize: 14, color: '#6B7280', marginBottom: 24 }}>
+              {group.meeting_schedule} · {group.age_range}
+            </p>
+            <form onSubmit={handleSubmit}>
+              <div style={{ marginBottom: 16 }}>
+                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Your Name</label>
+                <input
+                  required value={form.display_name}
+                  onChange={e => setForm(f => ({ ...f, display_name: e.target.value }))}
+                  placeholder="First name or nickname"
+                  style={{ width: '100%', border: '1px solid #D1D5DB', borderRadius: 8, padding: '10px 12px', fontSize: 14, boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ marginBottom: 24 }}>
+                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Email Address</label>
+                <input
+                  required type="email" value={form.email}
+                  onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
+                  placeholder="we'll send the Zoom link here"
+                  style={{ width: '100%', border: '1px solid #D1D5DB', borderRadius: 8, padding: '10px 12px', fontSize: 14, boxSizing: 'border-box' }}
+                />
+              </div>
+              {status === 'error' && (
+                <div style={{ background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 8, padding: 12, fontSize: 14, color: '#DC2626', marginBottom: 16 }}>
+                  {result?.message}
+                </div>
+              )}
+              <button
+                type="submit" disabled={status === 'loading'}
+                style={{ width: '100%', background: '#6366F1', color: '#fff', border: 'none', borderRadius: 8, padding: '12px', fontWeight: 700, fontSize: 15, cursor: 'pointer' }}
+              >
+                {status === 'loading' ? 'Signing you up...' : 'Sign Me Up →'}
+              </button>
+            </form>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function GroupCard({ group }) {
+  const [expanded, setExpanded] = useState(false);
+  const [showSignup, setShowSignup] = useState(false);
+  const isFull = group.max_members && group.member_count >= group.max_members;
+  const fillPct = group.max_members ? Math.round((group.member_count / group.max_members) * 100) : null;
+
+  return (
+    <>
+      {showSignup && <SignupModal group={group} onClose={() => setShowSignup(false)} />}
+      <div style={{
+        background: '#fff', border: '1px solid #E5E7EB', borderRadius: 16,
+        overflow: 'hidden', boxShadow: '0 1px 4px rgba(0,0,0,0.05)',
+        transition: 'box-shadow 0.2s',
+      }}>
+        {/* Top accent bar per category */}
+        <div style={{
+          height: 4,
+          background: CATEGORY_LABELS[group.category]?.color || '#6366F1',
+        }} />
+
+        <div style={{ padding: 24 }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                {group.is_featured && (
+                  <span style={{ background: '#FEF3C7', color: '#D97706', border: '1px solid #FDE68A', borderRadius: 20, padding: '2px 8px', fontSize: 10, fontWeight: 700 }}>
+                    FEATURED
+                  </span>
+                )}
+                <CategoryBadge category={group.category} />
+              </div>
+              <h3 style={{ fontSize: 18, fontWeight: 700, color: '#1F2937', margin: 0 }}>{group.name}</h3>
+            </div>
+            <div style={{ textAlign: 'right', flexShrink: 0 }}>
+              <div style={{ fontSize: 22, fontWeight: 800, color: '#6366F1' }}>{group.member_count}</div>
+              <div style={{ fontSize: 11, color: '#9CA3AF' }}>members</div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 16, marginBottom: 16, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, color: '#6B7280' }}>
+              <Users size={13} /> {group.age_range}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, color: '#6B7280' }}>
+              <Calendar size={13} /> {group.meeting_schedule}
+            </div>
+          </div>
+
+          {/* Capacity bar */}
+          {fillPct !== null && (
+            <div style={{ marginBottom: 16 }}>
+              <div style={{ height: 4, background: '#F3F4F6', borderRadius: 2, overflow: 'hidden' }}>
+                <div style={{ height: '100%', width: `${fillPct}%`, background: fillPct >= 90 ? '#EF4444' : '#10B981', borderRadius: 2 }} />
+              </div>
+              <div style={{ fontSize: 11, color: '#9CA3AF', marginTop: 4 }}>
+                {group.max_members - group.member_count > 0 ? `${group.max_members - group.member_count} spots remaining` : 'Full — join waitlist'}
+              </div>
+            </div>
+          )}
+
+          {expanded && (
+            <p style={{ fontSize: 14, color: '#4B5563', lineHeight: 1.65, marginBottom: 20 }}>
+              {group.description}
+            </p>
+          )}
+
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <button
+              onClick={() => setExpanded(e => !e)}
+              style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'none', border: '1px solid #E5E7EB', borderRadius: 8, padding: '7px 14px', fontSize: 13, fontWeight: 600, color: '#6B7280', cursor: 'pointer' }}
+            >
+              {expanded ? <><ChevronUp size={13} /> Less</> : <><ChevronDown size={13} /> About this room</>}
+            </button>
+
+            {group.zoom_url && (
+              <a href={group.zoom_url} target="_blank" rel="noopener noreferrer" style={{
+                display: 'flex', alignItems: 'center', gap: 4, background: '#EFF6FF', color: '#2563EB',
+                border: '1px solid #BFDBFE', borderRadius: 8, padding: '7px 14px', fontSize: 13, fontWeight: 600, textDecoration: 'none',
+              }}>
+                <Video size={13} /> Join Meeting
+              </a>
+            )}
+
+            <button
+              onClick={() => !isFull && setShowSignup(true)}
+              disabled={isFull}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 4,
+                background: isFull ? '#F3F4F6' : '#6366F1',
+                color: isFull ? '#9CA3AF' : '#fff',
+                border: 'none', borderRadius: 8, padding: '7px 14px', fontSize: 13, fontWeight: 700, cursor: isFull ? 'not-allowed' : 'pointer',
+                marginLeft: 'auto',
+              }}
+            >
+              {isFull ? 'Full' : 'Sign Up →'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export default function Groups() {
+  const [groups, setGroups] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [activeCategory, setActiveCategory] = useState('all');
+
+  useEffect(() => {
+    groupsAPI.list().then(res => {
+      setGroups(res.data.groups || []);
+    }).catch(() => setGroups([])).finally(() => setLoading(false));
+  }, []);
+
+  const categories = ['all', ...Object.keys(CATEGORY_LABELS)];
+  const filtered = activeCategory === 'all' ? groups : groups.filter(g => g.category === activeCategory);
+  const featured = groups.filter(g => g.is_featured);
+
+  return (
+    <div>
+      {/* Header */}
+      <div style={{ marginBottom: 32 }}>
+        <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 2, color: '#6366F1', textTransform: 'uppercase', marginBottom: 8 }}>
+          BrantVale Community
+        </div>
+        <h1 style={{ fontSize: 28, fontWeight: 800, color: '#1F2937', marginBottom: 10 }}>The BrantVale House</h1>
+        <p style={{ fontSize: 16, color: '#6B7280', maxWidth: 580 }}>
+          Eight rooms. One community. Find your group, sign up, and get the Zoom link for your first meeting. Everyone is welcome.
+        </p>
+      </div>
+
+      {/* Stats strip */}
+      <div style={{ display: 'flex', gap: 24, marginBottom: 32, flexWrap: 'wrap' }}>
+        {[
+          { label: 'Active Rooms', value: groups.length },
+          { label: 'Total Members', value: groups.reduce((s, g) => s + g.member_count, 0) },
+          { label: 'Live This Week', value: groups.filter(g => g.zoom_url).length },
+        ].map(({ label, value }) => (
+          <div key={label} style={{ background: '#fff', border: '1px solid #E5E7EB', borderRadius: 12, padding: '16px 24px', textAlign: 'center' }}>
+            <div style={{ fontSize: 24, fontWeight: 800, color: '#6366F1' }}>{value}</div>
+            <div style={{ fontSize: 12, color: '#9CA3AF', fontWeight: 600 }}>{label}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Featured */}
+      {featured.length > 0 && activeCategory === 'all' && (
+        <div style={{ marginBottom: 36 }}>
+          <h2 style={{ fontSize: 16, fontWeight: 700, color: '#1F2937', marginBottom: 16 }}>Featured Rooms</h2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(300px,1fr))', gap: 16 }}>
+            {featured.map(g => <GroupCard key={g.id} group={g} />)}
+          </div>
+        </div>
+      )}
+
+      {/* Filter tabs */}
+      <div style={{ display: 'flex', gap: 8, marginBottom: 20, flexWrap: 'wrap' }}>
+        {categories.map(cat => (
+          <button
+            key={cat}
+            onClick={() => setActiveCategory(cat)}
+            style={{
+              background: activeCategory === cat ? '#6366F1' : '#fff',
+              color: activeCategory === cat ? '#fff' : '#6B7280',
+              border: `1px solid ${activeCategory === cat ? '#6366F1' : '#E5E7EB'}`,
+              borderRadius: 20, padding: '6px 16px', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+            }}
+          >
+            {cat === 'all' ? 'All Rooms' : CATEGORY_LABELS[cat]?.label || cat}
+          </button>
+        ))}
+      </div>
+
+      {/* Grid */}
+      {loading ? (
+        <div style={{ textAlign: 'center', padding: 60, color: '#9CA3AF' }}>Loading rooms...</div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(300px,1fr))', gap: 16 }}>
+          {filtered.map(g => <GroupCard key={g.id} group={g} />)}
+        </div>
+      )}
+    </div>
+  );
+}

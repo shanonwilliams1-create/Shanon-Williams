@@ -121,3 +121,5 @@ from app.models.subscription import SubscriptionPlan
 from app.models.scraping import ScrapingSource, ScrapingLog
 from app.models.intake import IntakeLead
 from app.models.video_order import VideoOrder
+from app.models.group import Group, GroupMember
+from app.models.news_article import NewsArticle

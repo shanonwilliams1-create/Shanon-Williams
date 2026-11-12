@@ -214,6 +214,61 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* BrantVale World News */}
+      <section style={{ ...s.section, background: '#050D1F', borderTop: '1px solid #1E3A5F' }}>
+        <div style={s.sectionInner}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))', gap: 48, alignItems: 'center' }}>
+            <div>
+              <div style={{ ...s.sectionTag, marginBottom: 12 }}>BrantVale</div>
+              <h2 style={{ ...s.h2, marginBottom: 14 }}>The Reading Community That Grows With Your Kids</h2>
+              <p style={{ color: '#94A3B8', fontSize: 16, lineHeight: 1.7, marginBottom: 28 }}>
+                BrantVale is an online reading community built around children's books — starting with third graders. Eight reading rooms. Weekly Zoom meetings. A newsroom. A place where 8-year-olds become readers for life.
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 32 }}>
+                {[
+                  { icon: '📰', label: 'BrantVale World News', desc: 'Stories, announcements, and author features from the community' },
+                  { icon: '🏠', label: 'The BrantVale House', desc: '8 reading rooms — from Young Readers to the Red Letter VIP Club' },
+                  { icon: '🎬', label: 'Book Trailers', desc: 'AI-generated video trailers for every book in the series' },
+                ].map(({ icon, label, desc }) => (
+                  <div key={label} style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
+                    <span style={{ fontSize: 22, flexShrink: 0 }}>{icon}</span>
+                    <div>
+                      <div style={{ fontSize: 15, fontWeight: 700, color: '#F1F5F9', marginBottom: 2 }}>{label}</div>
+                      <div style={{ fontSize: 13, color: '#64748B' }}>{desc}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <button style={s.btnPrimary} onClick={() => navigate('/auth/signup')}>
+                Join BrantVale →
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {[
+                { tag: 'Announcement', title: 'BrantVale Launches Young Readers Initiative for Third Grade Classrooms', date: 'Jan 15, 2026' },
+                { tag: 'Author', title: 'Meet the Author: The Story Behind the BrantVale Series', date: 'Feb 3, 2026' },
+                { tag: 'News', title: 'Reading Challenge: 847 Books Logged in February', date: 'Mar 1, 2026' },
+              ].map(({ tag, title, date }) => (
+                <div key={title} style={{ background: '#0B1629', border: '1px solid #1E3A5F', borderRadius: 14, padding: '20px 22px', cursor: 'pointer' }} onClick={() => navigate('/auth/signup')}>
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
+                    <span style={{ background: 'rgba(0,194,255,0.1)', color: '#00C2FF', border: '1px solid rgba(0,194,255,0.2)', borderRadius: 20, padding: '2px 10px', fontSize: 11, fontWeight: 700 }}>
+                      {tag}
+                    </span>
+                    <span style={{ fontSize: 11, color: '#475569' }}>{date}</span>
+                  </div>
+                  <div style={{ fontSize: 15, fontWeight: 600, color: '#F1F5F9', lineHeight: 1.4 }}>{title}</div>
+                </div>
+              ))}
+              <div style={{ textAlign: 'center', marginTop: 4 }}>
+                <button style={{ background: 'none', border: 'none', color: '#00C2FF', fontSize: 13, fontWeight: 700, cursor: 'pointer' }} onClick={() => navigate('/auth/signup')}>
+                  Read all stories in BrantVale World News →
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* CTA */}
       <section style={{ ...s.section, ...s.ctaSection }}>
         <div style={{ ...s.sectionInner, textAlign: 'center' }}>

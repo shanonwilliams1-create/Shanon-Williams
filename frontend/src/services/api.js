@@ -112,6 +112,21 @@ export const videoAPI = {
   balance: () => api.get('/video-trailers/balance'),
 };
 
+// ── Groups ────────────────────────────────────────────────────────────
+export const groupsAPI = {
+  list: (params) => api.get('/groups', { params }),
+  get: (id) => api.get(`/groups/${id}`),
+  signup: (groupId, data) => api.post(`/groups/${groupId}/signup`, data),
+};
+
+// ── World News ────────────────────────────────────────────────────────
+export const newsAPI = {
+  list: (params) => api.get('/news', { params }),
+  get: (slug) => api.get(`/news/${slug}`),
+  featured: () => api.get('/news/featured'),
+  create: (data) => api.post('/news', data),
+};
+
 // ── Intake (chat widget + phone calls) ────────────────────────────────
 export const intakeAPI = {
   startSession:  (source = 'chat') => api.post('/intake/chat/start', { source }),

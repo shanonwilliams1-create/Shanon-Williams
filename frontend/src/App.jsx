@@ -19,6 +19,8 @@ import SettingsPanel from './pages/dashboard/SettingsPanel';
 import SubscriptionManager from './pages/SubscriptionManager';
 import IntakeLeads from './pages/dashboard/IntakeLeads';
 import VideoTrailers from './pages/dashboard/VideoTrailers';
+import Groups from './pages/dashboard/Groups';
+import WorldNews from './pages/dashboard/WorldNews';
 
 function App() {
   return (
@@ -43,6 +45,8 @@ function App() {
           <Route path="settings" element={<SettingsPanel />} />
           <Route path="intake" element={<IntakeLeads />} />
           <Route path="video-trailers" element={<VideoTrailers />} />
+          <Route path="groups" element={<Groups />} />
+          <Route path="world-news" element={<WorldNews />} />
         </Route>
 
         <Route path="/subscription" element={<SubscriptionManager />} />
