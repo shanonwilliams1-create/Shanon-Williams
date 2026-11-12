@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     attorney_email: str = ""
     firm_name: str = "Our Law Firm"
 
+    # ── Higgsfield / Artlist (video generation) ──────────────────────
+    higgsfield_api_key: str = ""
+
     # ── IntakeAI sales lead notifications ─────────────────────────────
     sales_email: str = ""
 

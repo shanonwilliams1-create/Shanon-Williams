@@ -101,6 +101,17 @@ export const trialAPI = {
   status: () => api.get('/leads/trial-status'),
 };
 
+// ── Video Trailers ────────────────────────────────────────────────────
+export const videoAPI = {
+  pricing: () => api.get('/video-trailers/pricing'),
+  createOrder: (formData) => api.post('/video-trailers/orders', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  }),
+  listOrders: () => api.get('/video-trailers/orders'),
+  getOrder: (id) => api.get(`/video-trailers/orders/${id}`),
+  balance: () => api.get('/video-trailers/balance'),
+};
+
 // ── Intake (chat widget + phone calls) ────────────────────────────────
 export const intakeAPI = {
   startSession:  (source = 'chat') => api.post('/intake/chat/start', { source }),

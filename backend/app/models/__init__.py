@@ -120,3 +120,4 @@ from app.models.referral import Referral
 from app.models.subscription import SubscriptionPlan
 from app.models.scraping import ScrapingSource, ScrapingLog
 from app.models.intake import IntakeLead
+from app.models.video_order import VideoOrder

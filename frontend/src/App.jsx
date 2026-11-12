@@ -18,6 +18,7 @@ import ReferralProgram from './pages/dashboard/ReferralProgram';
 import SettingsPanel from './pages/dashboard/SettingsPanel';
 import SubscriptionManager from './pages/SubscriptionManager';
 import IntakeLeads from './pages/dashboard/IntakeLeads';
+import VideoTrailers from './pages/dashboard/VideoTrailers';
 
 function App() {
   return (
@@ -41,6 +42,7 @@ function App() {
           <Route path="referrals" element={<ReferralProgram />} />
           <Route path="settings" element={<SettingsPanel />} />
           <Route path="intake" element={<IntakeLeads />} />
+          <Route path="video-trailers" element={<VideoTrailers />} />
         </Route>
 
         <Route path="/subscription" element={<SubscriptionManager />} />

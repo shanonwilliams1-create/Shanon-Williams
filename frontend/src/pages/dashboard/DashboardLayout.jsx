@@ -6,13 +6,14 @@ import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users, MessageSquare, Calendar,
   Clock, Star, Share2, Settings, LogOut, Bell, Menu, X, BookOpen,
-  ClipboardList,
+  ClipboardList, Film,
 } from 'lucide-react';
 
 const navItems = [
   { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard', end: true },
   { to: '/dashboard/leads', icon: Users, label: 'Leads' },
   { to: '/dashboard/intake', icon: ClipboardList, label: 'Intake' },
+  { to: '/dashboard/video-trailers', icon: Film, label: 'Book Trailers' },
   { to: '/dashboard/operations', icon: BookOpen, label: 'How It Works' },
   { to: '/dashboard/outreach', icon: MessageSquare, label: 'Outreach' },
   { to: '/dashboard/appointments', icon: Calendar, label: 'Appointments' },
