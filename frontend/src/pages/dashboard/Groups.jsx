@@ -13,6 +13,7 @@ const CATEGORY_LABELS = {
   world: { label: 'World News', color: '#06B6D4', bg: 'rgba(6,182,212,0.1)' },
   partner: { label: 'Partner & Sponsor', color: '#EC4899', bg: 'rgba(236,72,153,0.1)' },
   tutor: { label: 'Tutor Room', color: '#F97316', bg: 'rgba(249,115,22,0.1)' },
+  music: { label: 'Music Room', color: '#A855F7', bg: 'rgba(168,85,247,0.1)' },
 };
 
 function CategoryBadge({ category }) {
@@ -42,7 +43,7 @@ function SignupModal({ group, onClose }) {
   });
   const [status, setStatus] = useState('idle');
   const [result, setResult] = useState(null);
-  const isYouth = ['youth', 'tutor'].includes(group.category);
+  const isYouth = ['youth', 'tutor', 'music'].includes(group.category);
 
   const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
 
