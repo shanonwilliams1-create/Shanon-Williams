@@ -118,7 +118,7 @@ GROUPS = [
         "id": "grp-008",
         "name": "Tutor Room",
         "slug": "tutor-room",
-        "description": "Where young readers get support. BrantVale Tutor Room connects 3rd graders and struggling readers with volunteer tutors, reading coaches, and educators who can help. Parents can request a tutor. Teachers and tutors can offer their time. Reading shouldn't stop because a kid needs a little extra help.",
+        "description": "Where young readers get real support — and tutors get paid for their time. BrantVale connects 3rd graders and struggling readers with certified tutors and reading coaches through scheduled one-on-one sessions. Parents book and pay through the platform. Tutors set their rate and availability. No free work, no guessing — just a fair exchange that gets kids reading.",
         "category": "tutor",
         "age_range": "7–12 years",
         "meeting_schedule": "By appointment — Mon–Fri",
@@ -127,7 +127,7 @@ GROUPS = [
         "member_count": 9,
         "is_active": True,
         "is_featured": True,
-        "tags": ["tutoring", "reading-support", "elementary", "volunteer", "1-on-1"],
+        "tags": ["tutoring", "reading-support", "elementary", "paid", "1-on-1"],
     },
     {
         "id": "grp-010",
