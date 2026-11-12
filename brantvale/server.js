@@ -32430,6 +32430,29 @@ async function lazyCoverOrderUpload(req, res, next) {
   _coverOrderMiddleware(req, res, next);
 }
 
+// Rush button — fires the moment a customer taps "I need it right now",
+// before they finish the order form. Texts and emails Shanon right away.
+const rushAlertTimes = new Map(); // ip -> last alert time, to stop button-mashing
+app.post('/api/rush-alert', express.json(), async (req, res) => {
+  try {
+    const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || 'unknown';
+    const last = rushAlertTimes.get(ip) || 0;
+    if (Date.now() - last < 2 * 60 * 1000) return res.json({ ok: true, throttled: true });
+    rushAlertTimes.set(ip, Date.now());
+    const b = req.body || {};
+    const clip = v => String(v || '').slice(0, 200);
+    const name = clip(b.name) || 'A customer';
+    const msg = `🚨 RUSH — a Brantvale customer needs service right now\nName: ${name}\nPhone: ${clip(b.phone) || '—'}\nEmail: ${clip(b.email) || '—'}\nBook: ${clip(b.bookTitle) || '—'}`;
+    sendSMS(OWNER_PHONE, msg).catch(() => {});
+    const notifyTo = process.env.COVERS_EMAIL || NOTIFY_EMAIL;
+    sendNotification(notifyTo, `🚨 RUSH — ${name} needs a cover right now`, msg).catch(() => {});
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('rush-alert error:', err.message);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 app.post('/api/cover-order', lazyCoverOrderUpload, async (req, res) => {
   try {
     const f = req.body;
@@ -32437,6 +32460,7 @@ app.post('/api/cover-order', lazyCoverOrderUpload, async (req, res) => {
     const referenceFiles = req.files?.referenceFile || [];
 
     const rows = [
+      ['Rush',               f.rush === 'Yes' ? '🚨 YES — RUSH' : 'No'],
       ['Name',               f.name         || '—'],
       ['Email',              f.email        || '—'],
       ['Phone',              f.phone        || '—'],
@@ -32482,7 +32506,11 @@ app.post('/api/cover-order', lazyCoverOrderUpload, async (req, res) => {
     ];
 
     const notifyTo = process.env.COVERS_EMAIL || NOTIFY_EMAIL;
-    await sendHtmlEmail(notifyTo, `📚 New Cover Order — ${f.bookTitle || 'Untitled'} (${f.name || 'Unknown'})`, html, text, attachments);
+    const isRush = f.rush === 'Yes';
+    await sendHtmlEmail(notifyTo, `${isRush ? '🚨 RUSH — ' : '📚 '}New Cover Order — ${f.bookTitle || 'Untitled'} (${f.name || 'Unknown'})`, html, text, attachments);
+    if (isRush) {
+      sendSMS(OWNER_PHONE, `🚨 RUSH cover order\n${f.name || 'Unknown'} — ${f.bookTitle || 'Untitled'}\nPhone: ${f.phone || '—'}\nEmail: ${f.email || '—'}`).catch(() => {});
+    }
 
     if (f.email) {
       const confirmHtml = `

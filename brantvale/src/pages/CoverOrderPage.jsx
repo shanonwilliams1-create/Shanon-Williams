@@ -169,6 +169,60 @@ const COMPLEXITY_ADDONS = [
   { id: 'beast',        label: 'Beast, Creature, or Difficult Subject', price: 26, desc: 'Dragons, demons, non-human anatomy, magical effects.' },
 ];
 
+// ── Rush service ─────────────────────────────────────────────────────────────
+const RUSH_PHONE = '+15126768893';
+const RUSH_PHONE_DISPLAY = '(512) 676-8893';
+const RUSH_EMAIL = 'hello@brantvale.com';
+
+function RushPanel({ rush, setRush, form }) {
+  const [alerted, setAlerted] = useState(false);
+
+  function pushRush() {
+    setRush(true);
+    if (alerted) return;
+    setAlerted(true);
+    fetch('/api/rush-alert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: form.name, phone: form.phone, email: form.email, bookTitle: form.bookTitle }),
+    }).catch(() => {});
+  }
+
+  const smsBody = encodeURIComponent(`RUSH: I'm a Brantvale customer and I need a cover right now. ${form.name ? 'Name: ' + form.name : ''}`);
+  const mailSubject = encodeURIComponent('RUSH — I need a cover right now');
+
+  if (!rush) {
+    return (
+      <button type="button" onClick={pushRush}
+        className="w-full flex items-center justify-center gap-2 py-4 rounded-2xl font-black text-white bg-red-600 hover:bg-red-500 transition-colors shadow-lg shadow-red-900/40">
+        🚨 Rush: I Need Service Right Now
+      </button>
+    );
+  }
+
+  return (
+    <div className="bg-red-950/40 border-2 border-red-600 rounded-2xl p-6 space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-black text-white">🚨 Rush service is on</h2>
+        <button type="button" onClick={() => setRush(false)} className="text-xs text-red-300 hover:text-white underline">Turn off</button>
+      </div>
+      <div className="text-sm text-red-100 leading-relaxed space-y-3">
+        <p><strong>Day or night, any time, I'll answer.</strong> I'm Shanon. I own Brantvale, and taking care of you is my job.</p>
+        <p>If I'm free, there may be no rush charge at all. You're our customer, and I want you to come back.</p>
+        <p>If I have to stop what I'm doing to get to you, there will be a rush charge. I'll tell you the price first, and you can say no.</p>
+        <p><strong>Now reach me all three ways below: call, text, and email.</strong> If I don't pick up, do it again.</p>
+        <p className="bg-red-900/40 rounded-lg p-3">If my iPhone asks why you're calling before it rings, say: <em>"I'm a Brantvale customer and I need a cover right now."</em> That gets you through.</p>
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        <a href={`tel:${RUSH_PHONE}`} className="flex flex-col items-center justify-center py-3 rounded-xl bg-white text-red-700 font-black text-sm">📞 Call</a>
+        <a href={`sms:${RUSH_PHONE}?&body=${smsBody}`} className="flex flex-col items-center justify-center py-3 rounded-xl bg-white text-red-700 font-black text-sm">💬 Text</a>
+        <a href={`mailto:${RUSH_EMAIL}?subject=${mailSubject}`} className="flex flex-col items-center justify-center py-3 rounded-xl bg-white text-red-700 font-black text-sm">✉️ Email</a>
+      </div>
+      <p className="text-xs text-red-300 text-center">{RUSH_PHONE_DISPLAY} · {RUSH_EMAIL} · Your order below will be marked RUSH.</p>
+    </div>
+  );
+}
+
 export default function CoverOrderPage() {
   const [searchParams] = useSearchParams();
   const [orderType, setOrderType] = useState(''); // 'premade' | 'custom'
@@ -200,6 +254,7 @@ export default function CoverOrderPage() {
   const [browseDiscount, setBrowseDiscount] = useState(false);
   const [browseExpiry, setBrowseExpiry] = useState('');
   const [refCode, setRefCode] = useState('');
+  const [rush, setRush] = useState(false);
 
   // Check for checker reward and game reward saved in localStorage
   useEffect(() => {
@@ -295,6 +350,7 @@ export default function CoverOrderPage() {
         data.append(k, Array.isArray(v) ? v.join(', ') : v);
       });
       data.append('orderType', orderType);
+      data.append('rush', rush ? 'Yes' : 'No');
       data.append('checkerReward', checkerDiscount ? 'Yes (10% off)' : 'No');
       data.append('gameReward', gameDiscount ? 'Yes (10% off)' : 'No');
       data.append('browseReward', browseDiscount ? 'Yes (10% off)' : 'No');
@@ -401,6 +457,9 @@ export default function CoverOrderPage() {
 
       {/* Form */}
       <form onSubmit={handleSubmit} className="max-w-2xl mx-auto px-5 pb-24 space-y-6">
+
+        {/* Rush */}
+        <RushPanel rush={rush} setRush={setRush} form={form} />
 
         {/* Order Type */}
         <FormSection title="What Are You Ordering?">
