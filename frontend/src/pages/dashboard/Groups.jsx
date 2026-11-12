@@ -27,10 +27,24 @@ function CategoryBadge({ category }) {
   );
 }
 
+const inp = { width: '100%', border: '1px solid #D1D5DB', borderRadius: 8, padding: '9px 12px', fontSize: 14, boxSizing: 'border-box' };
+const lbl = { display: 'block', fontSize: 12, fontWeight: 700, color: '#374151', marginBottom: 5, textTransform: 'uppercase', letterSpacing: 0.5 };
+const row = { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 };
+
+function Field({ label, children }) {
+  return <div style={{ marginBottom: 14 }}><label style={lbl}>{label}</label>{children}</div>;
+}
+
 function SignupModal({ group, onClose }) {
-  const [form, setForm] = useState({ display_name: '', email: '' });
-  const [status, setStatus] = useState('idle'); // idle | loading | success | error
+  const [form, setForm] = useState({
+    first_name: '', last_name: '', email: '', phone: '',
+    relationship: 'parent', child_name: '', child_grade: '', school_name: '',
+  });
+  const [status, setStatus] = useState('idle');
   const [result, setResult] = useState(null);
+  const isYouth = ['youth', 'tutor'].includes(group.category);
+
+  const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -46,77 +60,95 @@ function SignupModal({ group, onClose }) {
   };
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 999,
-      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
-    }}>
-      <div style={{
-        background: '#fff', borderRadius: 16, padding: 32, maxWidth: 440, width: '100%',
-        boxShadow: '0 20px 60px rgba(0,0,0,0.3)', position: 'relative',
-      }}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflowY: 'auto' }}>
+      <div style={{ background: '#fff', borderRadius: 20, padding: 32, maxWidth: 500, width: '100%', boxShadow: '0 24px 64px rgba(0,0,0,0.35)', position: 'relative', margin: 'auto' }}>
         <button onClick={onClose} style={{ position: 'absolute', top: 16, right: 16, background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF' }}>
           <X size={20} />
         </button>
 
         {status === 'success' ? (
           <div style={{ textAlign: 'center' }}>
-            <CheckCircle size={48} style={{ color: '#10B981', margin: '0 auto 16px' }} />
-            <h3 style={{ fontSize: 20, fontWeight: 700, marginBottom: 10, color: '#1F2937' }}>You're in!</h3>
-            <p style={{ color: '#6B7280', fontSize: 15, marginBottom: 20 }}>{result?.message}</p>
+            <CheckCircle size={52} style={{ color: '#10B981', margin: '0 auto 16px' }} />
+            <h3 style={{ fontSize: 22, fontWeight: 800, marginBottom: 10, color: '#1F2937' }}>You're in!</h3>
+            <p style={{ color: '#6B7280', fontSize: 15, marginBottom: 20, lineHeight: 1.6 }}>{result?.message}</p>
             {result?.zoom_url && (
-              <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 10, padding: 16, marginBottom: 20 }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: '#059669', marginBottom: 6 }}>NEXT MEETING</div>
-                <div style={{ fontSize: 14, color: '#1F2937', marginBottom: 8 }}>{result.meeting_schedule}</div>
-                <a href={result.zoom_url} target="_blank" rel="noopener noreferrer" style={{
-                  display: 'inline-flex', alignItems: 'center', gap: 6, background: '#059669', color: '#fff',
-                  borderRadius: 8, padding: '8px 16px', fontSize: 14, fontWeight: 600, textDecoration: 'none',
-                }}>
+              <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 12, padding: 18, marginBottom: 20 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: '#059669', marginBottom: 6, letterSpacing: 1 }}>NEXT MEETING</div>
+                <div style={{ fontSize: 14, color: '#1F2937', marginBottom: 10 }}>{result.meeting_schedule}</div>
+                <a href={result.zoom_url} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#059669', color: '#fff', borderRadius: 8, padding: '9px 18px', fontSize: 14, fontWeight: 700, textDecoration: 'none' }}>
                   <Video size={14} /> Join Meeting
                 </a>
               </div>
             )}
-            <button onClick={onClose} style={{ background: '#6366F1', color: '#fff', border: 'none', borderRadius: 8, padding: '10px 24px', fontWeight: 600, cursor: 'pointer' }}>
-              Close
+            <button onClick={onClose} style={{ background: '#6366F1', color: '#fff', border: 'none', borderRadius: 10, padding: '11px 28px', fontWeight: 700, cursor: 'pointer', fontSize: 15 }}>
+              Done
             </button>
           </div>
         ) : (
           <>
-            <h3 style={{ fontSize: 20, fontWeight: 700, marginBottom: 6, color: '#1F2937' }}>
-              Join {group.name}
-            </h3>
-            <p style={{ fontSize: 14, color: '#6B7280', marginBottom: 24 }}>
-              {group.meeting_schedule} · {group.age_range}
-            </p>
+            <h3 style={{ fontSize: 20, fontWeight: 800, marginBottom: 4, color: '#1F2937' }}>Join {group.name}</h3>
+            <p style={{ fontSize: 13, color: '#9CA3AF', marginBottom: 24 }}>{group.meeting_schedule} · {group.age_range}</p>
+
             <form onSubmit={handleSubmit}>
-              <div style={{ marginBottom: 16 }}>
-                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Your Name</label>
-                <input
-                  required value={form.display_name}
-                  onChange={e => setForm(f => ({ ...f, display_name: e.target.value }))}
-                  placeholder="First name or nickname"
-                  style={{ width: '100%', border: '1px solid #D1D5DB', borderRadius: 8, padding: '10px 12px', fontSize: 14, boxSizing: 'border-box' }}
-                />
+              {/* Who is signing up */}
+              <Field label="I am a">
+                <select value={form.relationship} onChange={set('relationship')} style={inp}>
+                  <option value="parent">Parent / Guardian</option>
+                  <option value="teacher">Teacher / Educator</option>
+                  <option value="student">Student</option>
+                  <option value="community">Community Member</option>
+                </select>
+              </Field>
+
+              <div style={row}>
+                <div><label style={lbl}>First Name</label><input required value={form.first_name} onChange={set('first_name')} placeholder="First" style={inp} /></div>
+                <div><label style={lbl}>Last Name</label><input required value={form.last_name} onChange={set('last_name')} placeholder="Last" style={inp} /></div>
               </div>
-              <div style={{ marginBottom: 24 }}>
-                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Email Address</label>
-                <input
-                  required type="email" value={form.email}
-                  onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
-                  placeholder="we'll send the Zoom link here"
-                  style={{ width: '100%', border: '1px solid #D1D5DB', borderRadius: 8, padding: '10px 12px', fontSize: 14, boxSizing: 'border-box' }}
-                />
+
+              <div style={row}>
+                <div><label style={lbl}>Email Address</label><input required type="email" value={form.email} onChange={set('email')} placeholder="your@email.com" style={inp} /></div>
+                <div><label style={lbl}>Phone Number</label><input type="tel" value={form.phone} onChange={set('phone')} placeholder="(555) 000-0000" style={inp} /></div>
               </div>
+
+              {/* Child info — show for parent/teacher and youth rooms */}
+              {(form.relationship === 'parent' || form.relationship === 'teacher' || isYouth) && (
+                <>
+                  <div style={{ borderTop: '1px solid #F3F4F6', margin: '8px 0 16px', paddingTop: 16 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: '#9CA3AF', letterSpacing: 1, marginBottom: 14 }}>CHILD / STUDENT INFO (optional)</div>
+                    <div style={row}>
+                      <div><label style={lbl}>Child's Name</label><input value={form.child_name} onChange={set('child_name')} placeholder="First name" style={inp} /></div>
+                      <div><label style={lbl}>Grade</label>
+                        <select value={form.child_grade} onChange={set('child_grade')} style={inp}>
+                          <option value="">Select grade</option>
+                          <option value="K">Kindergarten</option>
+                          <option value="1">1st Grade</option>
+                          <option value="2">2nd Grade</option>
+                          <option value="3">3rd Grade</option>
+                          <option value="4">4th Grade</option>
+                          <option value="5">5th Grade</option>
+                          <option value="6+">6th Grade +</option>
+                        </select>
+                      </div>
+                    </div>
+                    <Field label="School Name">
+                      <input value={form.school_name} onChange={set('school_name')} placeholder="Name of their school" style={inp} />
+                    </Field>
+                  </div>
+                </>
+              )}
+
               {status === 'error' && (
-                <div style={{ background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 8, padding: 12, fontSize: 14, color: '#DC2626', marginBottom: 16 }}>
+                <div style={{ background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 8, padding: 12, fontSize: 14, color: '#DC2626', marginBottom: 14 }}>
                   {result?.message}
                 </div>
               )}
-              <button
-                type="submit" disabled={status === 'loading'}
-                style={{ width: '100%', background: '#6366F1', color: '#fff', border: 'none', borderRadius: 8, padding: '12px', fontWeight: 700, fontSize: 15, cursor: 'pointer' }}
-              >
+
+              <button type="submit" disabled={status === 'loading'} style={{ width: '100%', background: '#6366F1', color: '#fff', border: 'none', borderRadius: 10, padding: '13px', fontWeight: 800, fontSize: 15, cursor: 'pointer', marginTop: 4 }}>
                 {status === 'loading' ? 'Signing you up...' : 'Sign Me Up →'}
               </button>
+              <p style={{ fontSize: 11, color: '#9CA3AF', textAlign: 'center', marginTop: 10 }}>
+                We'll send your Zoom link and meeting details to the email above.
+              </p>
             </form>
           </>
         )}

@@ -151,8 +151,14 @@ MEMBERSHIPS: list[dict] = []
 
 class SignupRequest(BaseModel):
     group_id: str
-    display_name: str
+    first_name: str
+    last_name: str
     email: str
+    phone: Optional[str] = None
+    relationship: str = "parent"  # parent | teacher | student | community
+    child_name: Optional[str] = None
+    child_grade: Optional[str] = None
+    school_name: Optional[str] = None
 
 
 @router.get("")
@@ -185,8 +191,14 @@ async def signup_for_group(group_id: str, body: SignupRequest):
     MEMBERSHIPS.append({
         "id": f"mem-{len(MEMBERSHIPS)+1:04d}",
         "group_id": group_id,
-        "display_name": body.display_name,
+        "first_name": body.first_name,
+        "last_name": body.last_name,
         "email": body.email,
+        "phone": body.phone,
+        "relationship": body.relationship,
+        "child_name": body.child_name,
+        "child_grade": body.child_grade,
+        "school_name": body.school_name,
     })
     # Bump member count on the in-memory object
     for g in GROUPS:
@@ -194,7 +206,7 @@ async def signup_for_group(group_id: str, body: SignupRequest):
             g["member_count"] += 1
     return {
         "success": True,
-        "message": f"You're in! Welcome to {group['name']}. We'll send the Zoom link to {body.email} before the next session.",
+        "message": f"You're in! Welcome to {group['name']}, {body.first_name}. We'll send everything you need to {body.email} before the next session.",
         "zoom_url": group.get("zoom_url"),
         "meeting_schedule": group.get("meeting_schedule"),
     }
