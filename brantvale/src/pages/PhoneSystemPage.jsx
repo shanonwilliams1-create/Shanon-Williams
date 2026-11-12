@@ -82,7 +82,7 @@ export default function PhoneSystemPage() {
       {/* Nav */}
       <header className="sticky top-0 z-40 bg-gray-950/95 backdrop-blur border-b border-white/5">
         <div className="max-w-7xl mx-auto px-5 py-3.5 flex items-center gap-3">
-          <a href="/" className="text-xs text-gray-500 hover:text-white transition-colors">← BrantVale</a>
+          <a href="/" className="text-xs text-gray-500 hover:text-white transition-colors">← Brantvale</a>
           <span className="text-gray-700 text-xs">/</span>
           <a href="/software" className="text-xs text-gray-500 hover:text-white transition-colors">Software</a>
           <span className="text-gray-700 text-xs">/</span>
@@ -105,7 +105,7 @@ export default function PhoneSystemPage() {
         <div className="absolute inset-0 pointer-events-none"
              style={{ background: 'radial-gradient(ellipse at center top, rgba(6,182,212,0.08) 0%, transparent 60%)' }} />
         <div className="relative max-w-3xl mx-auto">
-          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">BrantVale Phone System</p>
+          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">Brantvale Phone System</p>
           <h1 className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">
             Your Business Running<br />
             <span className="text-cyan-400">Without You Doing It</span>
@@ -204,13 +204,13 @@ export default function PhoneSystemPage() {
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-3 text-xs text-gray-500">
-            <a href="/" className="hover:text-white transition-colors">BrantVale</a>
+            <a href="/" className="hover:text-white transition-colors">Brantvale</a>
             <span>/</span>
             <a href="/software" className="hover:text-white transition-colors">Software</a>
             <span>/</span>
             <span className="text-gray-400">Phone System</span>
           </div>
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>

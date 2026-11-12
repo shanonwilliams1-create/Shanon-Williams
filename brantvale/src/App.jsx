@@ -41,7 +41,7 @@ export default function App() {
         <Route path="/card/:attorney_token"      element={<BusinessCardPage />} />
         <Route path="/portal/:accessToken"       element={<ClientPortalPage />} />
         <Route path="/intake/:clientToken/:slug" element={<IntakeFormPage />} />
-        {/* BrantVale divisions */}
+        {/* Brantvale divisions */}
         <Route path="/software"       element={<BrantValeSoftwarePage />} />
         <Route path="/phone-system"   element={<PhoneSystemPage />} />
         <Route path="/government"     element={<GovernmentContractingPage />} />
@@ -51,7 +51,7 @@ export default function App() {
         <Route path="/browse-save"    element={<BrowseSavePage />} />
         <Route path="/refer"          element={<ReferralPage />} />
         <Route path="/order-cover"    element={<CoverOrderPage />} />
-        {/* Legacy BrantVale pages */}
+        {/* Legacy Brantvale pages */}
         <Route path="/pricing"        element={<PricingPage />} />
         <Route path="/why-we-win"     element={<WhyWeWinPage />} />
         <Route path="/how-it-works"   element={<HowItWorksPage />} />

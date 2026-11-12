@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, ShoppingBag, Tag } from 'lucide-react';
 import { COVERS, CATALOG_GENRES, HANDWORK_GENRES } from '../data/covers-catalog.js';
+import { Bookshelf } from '../components/Bookshelf.jsx';
 
 function endOfMonth() {
   const now = new Date();
@@ -149,7 +150,7 @@ export default function BrowseSavePage() {
 
       {/* Hero */}
       <section className="px-5 pt-14 pb-10 text-center max-w-2xl mx-auto">
-        <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3">BrantVale House Covers & More</p>
+        <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3">Brantvale House Covers & More</p>
         <h1 className="text-4xl sm:text-5xl font-black text-white leading-tight mb-4">
           Browse & Save
         </h1>
@@ -189,35 +190,7 @@ export default function BrowseSavePage() {
               {group.covers.length} cover{group.covers.length !== 1 ? 's' : ''}
             </span>
           </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-            {group.covers.map(cover => {
-              const tc = TYPE_STYLES[cover.type] || TYPE_STYLES.premade;
-              return (
-                <a key={cover.id} href="/order-cover"
-                   className="bg-gray-900 rounded-xl overflow-hidden border border-white/5 hover:border-violet-500/30 transition-colors group">
-                  <div className="relative bg-gray-800" style={{ aspectRatio: '2/3' }}>
-                    <img
-                      src={cover.image}
-                      alt={cover.title}
-                      loading="lazy"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="p-2.5">
-                    <p className="text-xs font-bold text-white leading-tight mb-1.5 line-clamp-2">{cover.title}</p>
-                    <div className="flex items-center justify-between">
-                      <span className={`inline-block px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${tc.bg} ${tc.text} ${tc.border}`}>
-                        {TYPE_LABELS[cover.type] || 'Cover'}
-                      </span>
-                      <span className={`text-xs font-black ${HANDWORK_GENRES.has(cover.genre) ? 'text-amber-400' : 'text-violet-300'}`}>
-                        {HANDWORK_GENRES.has(cover.genre) ? 'Quote' : '$39'}
-                      </span>
-                    </div>
-                  </div>
-                </a>
-              );
-            })}
-          </div>
+          <Bookshelf covers={group.covers} />
         </section>
       ))}
 
@@ -256,8 +229,8 @@ export default function BrowseSavePage() {
       {/* Footer */}
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <span className="font-bold text-white text-sm">BrantVale House Covers & More</span>
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
+          <span className="font-bold text-white text-sm">Brantvale House Covers & More</span>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>

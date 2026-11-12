@@ -62,7 +62,7 @@ export default function AttorneyLogin() {
           <div className="w-9 h-9 rounded-xl bg-violet-600 flex items-center justify-center">
             <Scale size={18} className="text-white" />
           </div>
-          <span className="text-xl font-bold text-gray-900">BrantVale</span>
+          <span className="text-xl font-bold text-gray-900">Brantvale</span>
           <span className="text-sm text-gray-400 ml-1">Attorney Portal</span>
         </div>
 

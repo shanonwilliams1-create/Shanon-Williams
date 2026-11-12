@@ -78,7 +78,7 @@ export default function StatsPage() {
 
       <footer className="border-t border-white/5 py-4 mb-16 md:mb-0 flex-shrink-0">
         <div className="max-w-7xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white">(512) 676-8893</a>
             <a href="mailto:hello@brantvale.com" className="hover:text-white">hello@brantvale.com</a>

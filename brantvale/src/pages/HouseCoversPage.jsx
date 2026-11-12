@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { CATALOG_GENRES, COVERS, HANDWORK_GENRES } from '../data/covers-catalog.js';
+import { Bookshelf, BeforeAfter } from '../components/Bookshelf.jsx';
 
 const COVER_TYPES = [
   {
@@ -546,24 +547,56 @@ const TYPE_COLORS = {
   other:     { bg: 'bg-gray-800',      text: 'text-gray-300',   border: 'border-gray-700' },
 };
 
+// Shanon's Picks — swap these IDs any time to change what's featured.
+const PICK_IDS = [
+  'cowboy-romance-02', 'dragon-fantasy-04', 'cozy-mystery-01', 'scifi-01', 'horror-01',
+  'dark-academia-01', 'historical-01', 'ya-01', 'billionaire-romance-01', 'post-apocalyptic-01',
+];
+const PICKS = PICK_IDS.map(id => COVERS.find(c => c.id === id)).filter(Boolean);
+// New Arrivals — the paperback wraps are the newest covers added.
+const NEW_ARRIVALS = COVERS.filter(c => c.id.endsWith('-pb')).slice(-10).reverse();
+const BEFORE_AFTER_COVER = COVERS.find(c => c.id === 'dragon-fantasy-04') || COVERS[0];
+
 function CoverCatalog() {
   const [activeGenre, setActiveGenre] = useState(CATALOG_GENRES[0].id);
   const filtered = COVERS.filter(c => c.genre === activeGenre);
+  const activeLabel = CATALOG_GENRES.find(g => g.id === activeGenre)?.label;
 
   return (
     <section id="catalog" className="px-5 py-16 bg-gray-900 border-t border-b border-white/5">
       <div className="max-w-6xl mx-auto">
-        <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3">Cover Catalog</p>
-        <h2 className="text-3xl font-black mb-3">Browse Covers by Genre</h2>
-        <div className="flex flex-wrap items-center gap-3 mb-8">
-          <p className="text-gray-400 text-sm">Click a genre to see available covers. New designs are added regularly.</p>
+        <p className="text-xs font-bold tracking-widest text-amber-300 uppercase mb-3">Walk the Store</p>
+        <h2 className="text-3xl font-black mb-3">The Cover Shop</h2>
+        <div className="flex flex-wrap items-center gap-3 mb-10">
+          <p className="text-gray-400 text-sm">Pick a cover off the shelf. Tap any book to take a closer look.</p>
           <div className="flex items-center gap-2 flex-shrink-0">
-            <span className="px-3 py-1 rounded-full text-sm font-bold bg-violet-900/50 text-violet-200 border border-violet-700/50">$39 per cover</span>
+            <span className="px-3 py-1 rounded-full text-sm font-bold bg-amber-900/40 text-amber-200 border border-amber-700/50">$39 per cover</span>
             <span className="px-3 py-1 rounded-full text-sm font-semibold bg-gray-800 text-gray-300 border border-white/10">+ $5.99 text &amp; title lettering</span>
           </div>
         </div>
 
-        {/* Genre tabs — scrollable on mobile */}
+        {/* Featured shelves */}
+        <Bookshelf covers={PICKS} sign="Shanon's Picks" sub="Hand-chosen favorites" />
+        <Bookshelf covers={NEW_ARRIVALS} sign="New Arrivals" sub="Fresh off the press" />
+
+        {/* Before & after */}
+        <div className="grid md:grid-cols-2 gap-10 items-center my-16">
+          <div>
+            <p className="text-xs font-bold tracking-widest text-amber-300 uppercase mb-3">See the Difference</p>
+            <h3 className="text-2xl font-black text-white mb-3">Homemade vs. Brantvale</h3>
+            <p className="text-gray-400 text-sm leading-relaxed mb-5">
+              Drag the handle. Readers judge a book by its cover in about a second. A plain cover gets scrolled past. A genre-ready cover gets the click.
+            </p>
+            <a href="/order-cover"
+               className="inline-flex items-center gap-2 px-6 py-3 font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors">
+              Get a cover like this →
+            </a>
+          </div>
+          <BeforeAfter after={BEFORE_AFTER_COVER} />
+        </div>
+
+        {/* Aisle signs — genre tabs, scrollable on mobile */}
+        <p className="text-xs font-bold tracking-widest text-amber-300 uppercase mb-3">Browse the Aisles</p>
         <div className="flex gap-2 overflow-x-auto pb-2 mb-8 scrollbar-none">
           {CATALOG_GENRES.map(g => {
             const count = COVERS.filter(c => c.genre === g.id).length;
@@ -571,13 +604,13 @@ function CoverCatalog() {
               <button key={g.id} onClick={() => setActiveGenre(g.id)}
                 className={`flex-shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold transition-colors border ${
                   activeGenre === g.id
-                    ? 'bg-violet-600 border-violet-500 text-white'
+                    ? 'bg-amber-200 border-amber-400 text-amber-950'
                     : 'bg-gray-950 border-white/5 text-gray-400 hover:text-white hover:border-white/15'
                 }`}>
                 <span>{g.icon}</span>
                 <span>{g.label}</span>
                 {count > 0 && (
-                  <span className={`text-xs px-1.5 py-0.5 rounded-full font-bold ${activeGenre === g.id ? 'bg-white/20 text-white' : 'bg-gray-800 text-gray-500'}`}>
+                  <span className={`text-xs px-1.5 py-0.5 rounded-full font-bold ${activeGenre === g.id ? 'bg-amber-950/20 text-amber-950' : 'bg-gray-800 text-gray-500'}`}>
                     {count}
                   </span>
                 )}
@@ -586,46 +619,15 @@ function CoverCatalog() {
           })}
         </div>
 
-        {/* Cover grid */}
         {filtered.length > 0 ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-            {filtered.map(cover => {
-              const tc = TYPE_COLORS[cover.type] || TYPE_COLORS.other;
-              return (
-                <div key={cover.id} className="bg-gray-950 border border-white/5 rounded-xl overflow-hidden group">
-                  <div className="aspect-[2/3] relative overflow-hidden bg-gray-800">
-                    <img
-                      src={cover.image}
-                      alt={cover.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      loading="lazy"
-                    />
-                  </div>
-                  <div className="p-3">
-                    <p className="text-xs font-bold text-white leading-tight mb-1 line-clamp-2">{cover.title}</p>
-                    {cover.author && <p className="text-xs text-gray-500 mb-1">{cover.author}</p>}
-                    <div className="flex items-center justify-between mt-2">
-                      <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${tc.bg} ${tc.text} ${tc.border}`}>
-                        {TYPE_LABELS[cover.type] || 'Cover'}
-                      </span>
-                      <span className={`text-sm font-black ${HANDWORK_GENRES.has(cover.genre) ? 'text-amber-400' : 'text-violet-300'}`}>
-                        {HANDWORK_GENRES.has(cover.genre) ? 'Quote' : '$39'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <Bookshelf covers={filtered} sign={activeLabel} sub={`${filtered.length} on the shelf`} />
         ) : (
           /* Empty state */
           <div className="text-center py-20 border border-dashed border-white/10 rounded-2xl">
             <div className="text-5xl mb-4 opacity-20">
               {CATALOG_GENRES.find(g => g.id === activeGenre)?.icon}
             </div>
-            <p className="text-gray-500 font-semibold mb-1">
-              {CATALOG_GENRES.find(g => g.id === activeGenre)?.label} covers coming soon
-            </p>
+            <p className="text-gray-500 font-semibold mb-1">{activeLabel} covers coming soon</p>
             <p className="text-xs text-gray-600">We're actively building this catalog. Check back soon or contact us about a custom cover.</p>
           </div>
         )}
@@ -641,7 +643,7 @@ export default function HouseCoversPage() {
       {/* Nav */}
       <header className="sticky top-0 z-40 bg-gray-950/95 backdrop-blur border-b border-white/5">
         <div className="max-w-7xl mx-auto px-5 py-3.5 flex items-center gap-3">
-          <a href="/" className="text-xs text-gray-500 hover:text-white transition-colors">← BrantVale</a>
+          <a href="/" className="text-xs text-gray-500 hover:text-white transition-colors">← Brantvale</a>
           <span className="text-gray-700 text-xs">/</span>
           <div className="flex items-center gap-2 flex-1">
             <div className="w-7 h-7 rounded-lg bg-violet-600 flex items-center justify-center text-white font-black text-xs">📚</div>
@@ -668,7 +670,7 @@ export default function HouseCoversPage() {
         <div className="absolute inset-0 pointer-events-none"
              style={{ background: 'radial-gradient(ellipse at center top, rgba(139,92,246,0.10) 0%, transparent 60%)' }} />
         <div className="relative max-w-3xl mx-auto">
-          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">BrantVale House Covers & More</p>
+          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">Brantvale House Covers & More</p>
           <h1 className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">
             Book Covers for<br />
             <span className="text-violet-400">Independent Authors</span>
@@ -851,8 +853,8 @@ export default function HouseCoversPage() {
       {/* Footer */}
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <a href="/" className="font-bold text-white text-sm hover:text-violet-400 transition-colors">← BrantVale Home</a>
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
+          <a href="/" className="font-bold text-white text-sm hover:text-violet-400 transition-colors">← Brantvale Home</a>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>

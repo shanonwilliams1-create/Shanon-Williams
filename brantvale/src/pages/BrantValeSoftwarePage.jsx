@@ -2,7 +2,7 @@ import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 
 const PRODUCTS = [
   {
-    name: 'BrantVale Phone System',
+    name: 'Brantvale Phone System',
     tagline: 'AI Phone Answering & Business Automation',
     description: 'Your phone answered 24/7 by AI. Calls handled, leads captured, appointments booked, and customers followed up with — automatically, every time.',
     icon: '📞',
@@ -20,12 +20,12 @@ export default function BrantValeSoftwarePage() {
       <header className="sticky top-0 z-40 bg-gray-950/95 backdrop-blur border-b border-white/5">
         <div className="max-w-7xl mx-auto px-5 py-3.5 flex items-center gap-3">
           <a href="/" className="text-xs text-gray-500 hover:text-white transition-colors flex items-center gap-1">
-            ← BrantVale
+            ← Brantvale
           </a>
           <span className="text-gray-700 text-xs">/</span>
           <div className="flex items-center gap-2 flex-1">
             <div className="w-7 h-7 rounded-lg bg-cyan-600 flex items-center justify-center text-white font-black text-xs">SW</div>
-            <span className="font-extrabold text-white text-base tracking-tight">BrantVale Software</span>
+            <span className="font-extrabold text-white text-base tracking-tight">Brantvale Software</span>
           </div>
           <div className="flex items-center gap-3">
             <a href="tel:+15126768893" className="hidden sm:block text-sm text-gray-400 hover:text-white transition-colors">(512) 676-8893</a>
@@ -42,7 +42,7 @@ export default function BrantValeSoftwarePage() {
         <div className="absolute inset-0 pointer-events-none"
              style={{ background: 'radial-gradient(ellipse at center top, rgba(6,182,212,0.08) 0%, transparent 60%)' }} />
         <div className="relative max-w-3xl mx-auto">
-          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">BrantVale Software</p>
+          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">Brantvale Software</p>
           <h1 className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">
             Software Built to<br />
             <span className="text-cyan-400">Run Your Business</span>
@@ -114,8 +114,8 @@ export default function BrantValeSoftwarePage() {
       {/* Footer */}
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <a href="/" className="font-bold text-white text-sm hover:text-cyan-400 transition-colors">← BrantVale Home</a>
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
+          <a href="/" className="font-bold text-white text-sm hover:text-cyan-400 transition-colors">← Brantvale Home</a>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>

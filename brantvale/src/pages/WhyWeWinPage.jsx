@@ -31,7 +31,7 @@ const COMPARISONS = [
     badgeColor: '#d97706',
   },
   {
-    option: 'BrantVale',
+    option: 'Brantvale',
     cost: 'Custom — scoped to your business',
     problem: 'Built specifically for your workflows. Monitored and maintained by us. Connects to your existing tools. Works 24/7. Gets better over time. You get results — we do the work.',
     badge: 'Built for Your Business',
@@ -59,13 +59,13 @@ export default function WhyWeWinPage() {
         <div className="absolute inset-0 pointer-events-none"
              style={{ background: 'radial-gradient(ellipse at center top, rgba(6,182,212,0.08) 0%, transparent 60%)' }} />
         <div className="relative max-w-3xl mx-auto">
-          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">Why BrantVale</p>
+          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">Why Brantvale</p>
           <h1 className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">
             Why Businesses Choose Us<br />
             <span className="text-cyan-400">Over Every Other Option</span>
           </h1>
           <p className="text-gray-400 text-lg leading-relaxed">
-            You have choices. Here's an honest look at why most of them leave money on the table — and why BrantVale is different.
+            You have choices. Here's an honest look at why most of them leave money on the table — and why Brantvale is different.
           </p>
         </div>
       </section>
@@ -134,8 +134,8 @@ export default function WhyWeWinPage() {
 
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <span className="font-bold text-white text-sm">BrantVale</span>
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
+          <span className="font-bold text-white text-sm">Brantvale</span>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>

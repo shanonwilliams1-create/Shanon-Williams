@@ -94,7 +94,7 @@ export default function ReferralPage() {
              style={{ background: 'radial-gradient(ellipse at center top, rgba(139,92,246,0.08) 0%, transparent 60%)' }} />
         <div className="relative max-w-2xl mx-auto">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-violet-950/80 border border-violet-800/50 text-violet-400 text-xs font-semibold tracking-wide mb-6">
-            🎁 BrantVale Referral Program
+            🎁 Brantvale Referral Program
           </div>
           <h1 className="text-4xl sm:text-5xl font-black leading-tight mb-4">
             Send a Friend.<br />
@@ -277,8 +277,8 @@ export default function ReferralPage() {
       {/* Footer */}
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-3xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <span className="font-bold text-white text-sm">BrantVale House Covers & More</span>
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
+          <span className="font-bold text-white text-sm">Brantvale House Covers & More</span>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>

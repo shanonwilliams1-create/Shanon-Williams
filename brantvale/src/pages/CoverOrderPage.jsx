@@ -372,7 +372,7 @@ export default function CoverOrderPage() {
       <header className="sticky top-0 z-40 bg-gray-950/95 backdrop-blur border-b border-white/5">
         <div className="max-w-4xl mx-auto px-5 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm text-gray-400 font-medium">
-            <a href="/" className="hover:text-white transition-colors">BrantVale</a>
+            <a href="/" className="hover:text-white transition-colors">Brantvale</a>
             <span className="text-gray-700">/</span>
             <a href="/house-covers" className="hover:text-white transition-colors">House Covers</a>
             <span className="text-gray-700">/</span>
@@ -513,7 +513,7 @@ export default function CoverOrderPage() {
               Fill out the rest of this form with as much detail as you can — especially your mood board and reference images — and we'll review it and reach out with a quote.
             </p>
             <div className="bg-amber-950/30 border border-amber-800/30 rounded-xl p-4 text-xs text-amber-200/80 leading-relaxed mb-3">
-              <strong>Discounts do not apply to any handwork covers.</strong> This includes hand-painted, hand-drawn, pencil, colored pencil, and pen & ink. The Cover Checker reward, Cover Vote reward, Browse &amp; Save reward, and BrantVale ad page discount are not valid on handwork orders.
+              <strong>Discounts do not apply to any handwork covers.</strong> This includes hand-painted, hand-drawn, pencil, colored pencil, and pen & ink. The Cover Checker reward, Cover Vote reward, Browse &amp; Save reward, and Brantvale ad page discount are not valid on handwork orders.
             </div>
             <p className="text-xs text-gray-500">
               Want to reach out directly?{' '}
@@ -593,7 +593,7 @@ export default function CoverOrderPage() {
               <div className="border-t border-white/10 pt-4 mt-2 flex items-center gap-3 bg-emerald-950/30 border border-emerald-800/40 rounded-xl px-4 py-3">
                 <Tag className="w-4 h-4 text-emerald-400 shrink-0" />
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-emerald-200">BrantVale Ad Page — 20% off</p>
+                  <p className="text-sm font-bold text-emerald-200">Brantvale Ad Page — 20% off</p>
                   <p className="text-xs text-gray-500">You're letting us include a promotional page in your book.</p>
                 </div>
                 <span className="text-green-400 font-black text-sm shrink-0">−${adPageDiscountAmount.toFixed(2)}</span>
@@ -897,7 +897,7 @@ export default function CoverOrderPage() {
             </div>
             <div className="flex-1">
               <div className="flex items-center justify-between gap-3 flex-wrap">
-                <p className="text-base font-black text-white">Let BrantVale include a promotional page in your book</p>
+                <p className="text-base font-black text-white">Let Brantvale include a promotional page in your book</p>
                 <span className="text-emerald-400 font-black text-lg shrink-0">−20%</span>
               </div>
               <p className="text-sm text-gray-400 mt-1 leading-relaxed">
@@ -950,8 +950,8 @@ export default function CoverOrderPage() {
       {/* Footer */}
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-4xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <span className="font-bold text-white text-sm">BrantVale House Covers & More</span>
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
+          <span className="font-bold text-white text-sm">Brantvale House Covers & More</span>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>

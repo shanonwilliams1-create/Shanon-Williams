@@ -32464,7 +32464,7 @@ app.post('/api/cover-order', lazyCoverOrderUpload, async (req, res) => {
       <div style="font-family:sans-serif;background:#111827;color:#f3f4f6;padding:32px;max-width:640px;margin:0 auto;border-radius:12px">
         <div style="border-left:4px solid #8b5cf6;padding-left:16px;margin-bottom:24px">
           <h1 style="margin:0;font-size:22px;color:#fff">New Cover Order</h1>
-          <p style="margin:4px 0 0;color:#9ca3af;font-size:14px">BrantVale House Covers &amp; More</p>
+          <p style="margin:4px 0 0;color:#9ca3af;font-size:14px">Brantvale House Covers &amp; More</p>
         </div>
         <table style="width:100%;border-collapse:collapse;background:#1f2937;border-radius:8px;overflow:hidden">
           ${tableRows}
@@ -32491,7 +32491,7 @@ app.post('/api/cover-order', lazyCoverOrderUpload, async (req, res) => {
           <p style="color:#d1d5db">Hi ${f.name || 'there'},</p>
           <p style="color:#d1d5db">Your cover order for <strong style="color:#fff">${f.bookTitle || 'your book'}</strong> has been received. We'll review the details and follow up within 1–2 business days.</p>
           <p style="color:#d1d5db">In the meantime, reply to this email or reach us at <a href="tel:+15126768893" style="color:#a78bfa">(512) 676-8893</a> with any questions.</p>
-          <p style="color:#6b7280;font-size:13px;margin-top:24px">— BrantVale House Covers &amp; More</p>
+          <p style="color:#6b7280;font-size:13px;margin-top:24px">— Brantvale House Covers &amp; More</p>
         </div>`;
       await sendHtmlEmail(f.email, `Your cover order — ${f.bookTitle || 'Book Cover Request'}`, confirmHtml,
         `Hi ${f.name || 'there'}, your cover order has been received. We'll be in touch within 1-2 business days.`).catch(() => {});

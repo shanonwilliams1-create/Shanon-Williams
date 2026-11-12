@@ -85,7 +85,7 @@ function StepFirmInfo({ data, update, togglePractice, plan }) {
     <div className="space-y-6">
       <div>
         <h2 className="text-xl font-bold text-gray-900">Tell us about your firm</h2>
-        <p className="text-sm text-gray-500 mt-1">This personalizes your BrantVale account.</p>
+        <p className="text-sm text-gray-500 mt-1">This personalizes your Brantvale account.</p>
       </div>
 
       {starter && (
@@ -275,7 +275,7 @@ function AttorneyCard({ atty, index, onChange, onRemove, canRemove, showRole = t
         {showCal && (
           <div className="mt-2 space-y-2">
             <p className="text-xs text-gray-400">
-              Paste an iCal URL — BrantVale reads your calendar live to check availability and set status automatically.
+              Paste an iCal URL — Brantvale reads your calendar live to check availability and set status automatically.
             </p>
             <Input value={atty.calendarUrl} onChange={v => onChange('calendarUrl', v)}
               placeholder="https://calendar.google.com/calendar/ical/.../basic.ics" />
@@ -438,7 +438,7 @@ function StepPhone({ data, update }) {
       <div>
         <h2 className="text-xl font-bold text-gray-900">Phone intake setup</h2>
         <p className="text-sm text-gray-500 mt-1">
-          Give BrantVale a phone number to answer. Rachel handles every call 24/7 — in English or Spanish.
+          Give Brantvale a phone number to answer. Rachel handles every call 24/7 — in English or Spanish.
         </p>
       </div>
 
@@ -532,7 +532,7 @@ function DoneScreenStarter({ data, token, formUrl, webhookUrl }) {
           <div className="w-8 h-8 rounded-lg bg-violet-600 flex items-center justify-center">
             <Scale size={16} className="text-white" />
           </div>
-          <span className="font-bold text-gray-900">BrantVale</span>
+          <span className="font-bold text-gray-900">Brantvale</span>
         </div>
       </div>
 
@@ -542,7 +542,7 @@ function DoneScreenStarter({ data, token, formUrl, webhookUrl }) {
             <Check size={32} className="text-green-600" />
           </div>
           <h1 className="text-2xl font-bold text-gray-900">You're all set, {data.firmName || 'there'}!</h1>
-          <p className="text-gray-500 mt-2">Your BrantVale Starter account is active. Here's everything you need.</p>
+          <p className="text-gray-500 mt-2">Your Brantvale Starter account is active. Here's everything you need.</p>
         </div>
 
         <div className="space-y-5">
@@ -603,7 +603,7 @@ function DoneScreenStarter({ data, token, formUrl, webhookUrl }) {
           <div className="bg-violet-50 border border-violet-200 rounded-xl p-5 text-center">
             <p className="text-sm font-semibold text-violet-800 mb-1">Ready for more?</p>
             <p className="text-sm text-violet-700 mb-3">
-              Upgrade to <strong>Pro</strong> to get Rachel — our AI receptionist — managing your intake 24/7 by phone and chat, fully handled by BrantVale — no extra setup on your end.
+              Upgrade to <strong>Pro</strong> to get Rachel — our AI receptionist — managing your intake 24/7 by phone and chat, fully handled by Brantvale — no extra setup on your end.
             </p>
             <a href="/onboarding?plan=pro"
               className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-violet-600 hover:bg-violet-700
@@ -614,7 +614,7 @@ function DoneScreenStarter({ data, token, formUrl, webhookUrl }) {
 
           <div className="text-center">
             <a href="/" className="text-sm text-violet-600 hover:text-violet-700 font-medium">
-              ← Back to BrantVale
+              ← Back to Brantvale
             </a>
           </div>
         </div>
@@ -635,7 +635,7 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
           <div className="w-8 h-8 rounded-lg bg-violet-600 flex items-center justify-center">
             <Scale size={16} className="text-white" />
           </div>
-          <span className="font-bold text-gray-900">BrantVale</span>
+          <span className="font-bold text-gray-900">Brantvale</span>
         </div>
       </div>
 
@@ -645,7 +645,7 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
             <Check size={32} className="text-green-600" />
           </div>
           <h1 className="text-2xl font-bold text-gray-900">You're all set, {data.firmName || 'there'}!</h1>
-          <p className="text-gray-500 mt-2">Your BrantVale {planLabel} account is active.</p>
+          <p className="text-gray-500 mt-2">Your Brantvale {planLabel} account is active.</p>
         </div>
 
         <div className="space-y-5">
@@ -677,7 +677,7 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
                 <div className="w-6 h-6 rounded-full bg-green-500 flex items-center justify-center flex-shrink-0">
                   <Check size={13} className="text-white" />
                 </div>
-                <h3 className="font-semibold text-green-900">Your dedicated BrantVale phone number is ready</h3>
+                <h3 className="font-semibold text-green-900">Your dedicated Brantvale phone number is ready</h3>
               </div>
               <p className="text-sm text-green-800 mb-3">
                 This number is already configured. Rachel will answer every call according to your hours and settings.
@@ -703,7 +703,7 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
             <div className="bg-white border border-gray-200 rounded-xl p-6">
               <h3 className="font-semibold text-gray-900 mb-2">Your dedicated phone number</h3>
               <div className="space-y-1.5 text-sm text-gray-600">
-                <p>✓ Our team will provision your dedicated BrantVale phone number and email it to you within <strong>one business day</strong>.</p>
+                <p>✓ Our team will provision your dedicated Brantvale phone number and email it to you within <strong>one business day</strong>.</p>
                 <p>✓ You'll then forward your office line to that number — Rachel handles every call from there.</p>
                 <p>✓ No technical configuration required on your end.</p>
               </div>
@@ -726,7 +726,7 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
             <div className="bg-white border border-gray-200 rounded-xl p-6">
               <h3 className="font-semibold text-gray-900 mb-1">Attorney Status Page</h3>
               <p className="text-sm text-gray-500 mb-3">
-                Bookmark this on your phone. Tap it any time to set yourself as Available, With a Client, In Court, or Out of Office. BrantVale reads this live on every inbound call.
+                Bookmark this on your phone. Tap it any time to set yourself as Available, With a Client, In Court, or Out of Office. Brantvale reads this live on every inbound call.
               </p>
               <CopyBox value={statusPageUrl} />
               <p className="text-xs text-gray-400 mt-2">
@@ -785,7 +785,7 @@ function StepPayment({ plan }) {
       <div className="bg-violet-50 border border-violet-200 rounded-xl p-4">
         <div className="flex items-center justify-between">
           <div>
-            <p className="font-semibold text-violet-900">BrantVale {planInfo.name}</p>
+            <p className="font-semibold text-violet-900">Brantvale {planInfo.name}</p>
             {planInfo.trial && (
               <p className="text-sm text-green-700 font-medium mt-0.5">{planInfo.trial}</p>
             )}
@@ -1014,9 +1014,9 @@ export default function OnboardingPage() {
 
   const planBadge = {
     starter:    { label: 'Lead Capture Widget — $99 setup + $19.99/mo', color: 'text-gray-500' },
-    pro:        { label: 'Pro — Managed by BrantVale', color: 'text-yellow-600' },
-    elite:      { label: 'Elite — Managed by BrantVale', color: 'text-indigo-600' },
-    enterprise: { label: 'Enterprise — Managed by BrantVale', color: 'text-violet-700' },
+    pro:        { label: 'Pro — Managed by Brantvale', color: 'text-yellow-600' },
+    elite:      { label: 'Elite — Managed by Brantvale', color: 'text-indigo-600' },
+    enterprise: { label: 'Enterprise — Managed by Brantvale', color: 'text-violet-700' },
   }[plan] || { label: plan, color: 'text-gray-500' };
 
   return (
@@ -1026,7 +1026,7 @@ export default function OnboardingPage() {
           <div className="w-8 h-8 rounded-lg bg-violet-600 flex items-center justify-center">
             <Scale size={16} className="text-white" />
           </div>
-          <span className="font-bold text-gray-900">BrantVale</span>
+          <span className="font-bold text-gray-900">Brantvale</span>
           <span className={`ml-auto text-sm font-medium ${planBadge.color}`}>{planBadge.label}</span>
         </div>
       </div>

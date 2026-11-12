@@ -87,7 +87,7 @@ export default function GovernmentContractingPage() {
       {/* Nav */}
       <header className="sticky top-0 z-40 bg-gray-950/95 backdrop-blur border-b border-white/5">
         <div className="max-w-7xl mx-auto px-5 py-3.5 flex items-center gap-3">
-          <a href="/" className="text-xs text-gray-500 hover:text-white transition-colors">← BrantVale</a>
+          <a href="/" className="text-xs text-gray-500 hover:text-white transition-colors">← Brantvale</a>
           <span className="text-gray-700 text-xs">/</span>
           <div className="flex items-center gap-2 flex-1">
             <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center text-white font-black text-xs">🏛️</div>
@@ -108,7 +108,7 @@ export default function GovernmentContractingPage() {
         <div className="absolute inset-0 pointer-events-none"
              style={{ background: 'radial-gradient(ellipse at center top, rgba(59,130,246,0.08) 0%, transparent 60%)' }} />
         <div className="relative max-w-3xl mx-auto">
-          <p className="text-xs font-bold tracking-widest text-blue-400 uppercase mb-4">BrantVale Government Contracting</p>
+          <p className="text-xs font-bold tracking-widest text-blue-400 uppercase mb-4">Brantvale Government Contracting</p>
           <h1 className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">
             Win Government Contracts<br />
             <span className="text-blue-400">Built for Your Business</span>
@@ -227,8 +227,8 @@ export default function GovernmentContractingPage() {
       {/* Footer */}
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <a href="/" className="font-bold text-white text-sm hover:text-blue-400 transition-colors">← BrantVale Home</a>
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
+          <a href="/" className="font-bold text-white text-sm hover:text-blue-400 transition-colors">← Brantvale Home</a>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>

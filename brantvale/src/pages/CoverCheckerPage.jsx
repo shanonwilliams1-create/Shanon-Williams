@@ -591,7 +591,7 @@ export default function CoverCheckerPage() {
   <!-- Header -->
   <div style="display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:28px; padding-bottom:20px; border-bottom:3px solid #8b5cf6;">
     <div>
-      <div style="font-size:11px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:#8b5cf6; margin-bottom:4px;">BrantVale House Covers &amp; More</div>
+      <div style="font-size:11px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:#8b5cf6; margin-bottom:4px;">Brantvale House Covers &amp; More</div>
       <div style="font-size:24px; font-weight:900; color:#111827; line-height:1.1;">Cover Spec Report</div>
       <div style="font-size:13px; color:#6b7280; margin-top:4px;">${dateStr} at ${timeStr}</div>
     </div>
@@ -675,7 +675,7 @@ export default function CoverCheckerPage() {
 
   <!-- Footer -->
   <div style="margin-top:36px; padding-top:16px; border-top:1px solid #e5e7eb; font-size:11px; color:#9ca3af; display:flex; justify-content:space-between;">
-    <span>BrantVale House Covers &amp; More &nbsp;&middot;&nbsp; (512) 676-8893 &nbsp;&middot;&nbsp; brantvale.com</span>
+    <span>Brantvale House Covers &amp; More &nbsp;&middot;&nbsp; (512) 676-8893 &nbsp;&middot;&nbsp; brantvale.com</span>
     <span>Generated ${dateStr} ${timeStr}</span>
   </div>
 

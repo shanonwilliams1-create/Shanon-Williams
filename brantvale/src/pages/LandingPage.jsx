@@ -5,7 +5,7 @@ import SalesChatWidget from '../components/SalesChatWidget.jsx';
 const DIVISIONS = [
   {
     id: 'software',
-    name: 'BrantVale Software',
+    name: 'Brantvale Software',
     tagline: 'AI-Powered Business Automation',
     description: 'Custom AI phone systems that answer calls, capture leads, book appointments, and follow up with customers automatically — 24 hours a day.',
     icon: '💻',
@@ -15,7 +15,7 @@ const DIVISIONS = [
   },
   {
     id: 'government',
-    name: 'BrantVale Government Contracting',
+    name: 'Brantvale Government Contracting',
     tagline: 'Federal & State Procurement Solutions',
     description: 'Helping small businesses navigate and win government contracts. From registration to proposal development, we guide you through the procurement process.',
     icon: '🏛️',
@@ -25,7 +25,7 @@ const DIVISIONS = [
   },
   {
     id: 'house-covers',
-    name: 'BrantVale House Covers & More',
+    name: 'Brantvale House Covers & More',
     tagline: 'Professional Book Covers for Independent Authors',
     description: 'High-quality, genre-ready book covers for self-publishing artists. Ebook covers, print-on-demand, audiobook thumbnails, and full series designs.',
     icon: '📚',
@@ -47,7 +47,7 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-5 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500 to-violet-600 flex items-center justify-center font-black text-white text-sm">BV</div>
-            <span className="font-extrabold text-white text-lg tracking-tight">BrantVale</span>
+            <span className="font-extrabold text-white text-lg tracking-tight">Brantvale</span>
           </div>
           <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-gray-400">
             {DIVISIONS.map(d => (
@@ -89,7 +89,7 @@ export default function LandingPage() {
             🏢 THREE COMPANIES. ONE TEAM.
           </div>
           <h1 className="text-5xl sm:text-6xl font-black leading-tight tracking-tight mb-6">
-            Welcome to <span className="text-cyan-400">BrantVale</span>
+            Welcome to <span className="text-cyan-400">Brantvale</span>
           </h1>
           <p className="text-lg text-gray-400 leading-relaxed max-w-2xl mx-auto mb-4">
             We are a multi-division company with expertise in AI software automation, government contracting, and professional creative services for independent artists.
@@ -131,9 +131,9 @@ export default function LandingPage() {
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="w-6 h-6 rounded bg-gradient-to-br from-cyan-500 to-violet-600 flex items-center justify-center font-black text-white text-xs">BV</div>
-            <span className="font-bold text-white">BrantVale</span>
+            <span className="font-bold text-white">Brantvale</span>
           </div>
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>
