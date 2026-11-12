@@ -12,6 +12,7 @@ const CATEGORY_LABELS = {
   vip: { label: 'Red Letter VIP', color: '#F59E0B', bg: 'rgba(245,158,11,0.1)' },
   world: { label: 'World News', color: '#06B6D4', bg: 'rgba(6,182,212,0.1)' },
   partner: { label: 'Partner & Sponsor', color: '#EC4899', bg: 'rgba(236,72,153,0.1)' },
+  tutor: { label: 'Tutor Room', color: '#F97316', bg: 'rgba(249,115,22,0.1)' },
 };
 
 function CategoryBadge({ category }) {
