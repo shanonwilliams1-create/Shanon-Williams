@@ -1,28 +1,57 @@
-/**
- * DashboardLayout — Main contractor dashboard shell with sidebar navigation
- */
 import React, { useState } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users, MessageSquare, Calendar,
-  Clock, Star, Share2, Settings, LogOut, Bell, Menu, X, BookOpen,
-  ClipboardList, Film, Newspaper, Home,
+  Clock, Star, Share2, Settings, LogOut, Bell, Menu, X,
+  BookOpen, ClipboardList, Film, Newspaper, Home, Award,
+  Building2, Code2, GraduationCap, Feather, Hand, Globe,
+  Music, ShoppingBag, Palette,
 } from 'lucide-react';
 
-const navItems = [
-  { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard', end: true },
-  { to: '/dashboard/world-news', icon: Newspaper, label: 'World News' },
-  { to: '/dashboard/groups', icon: Home, label: 'The House' },
-  { to: '/dashboard/video-trailers', icon: Film, label: 'Book Trailers' },
-  { to: '/dashboard/leads', icon: Users, label: 'Leads' },
-  { to: '/dashboard/intake', icon: ClipboardList, label: 'Intake' },
-  { to: '/dashboard/operations', icon: BookOpen, label: 'How It Works' },
-  { to: '/dashboard/outreach', icon: MessageSquare, label: 'Outreach' },
-  { to: '/dashboard/appointments', icon: Calendar, label: 'Appointments' },
-  { to: '/dashboard/followups', icon: Clock, label: 'Follow-ups' },
-  { to: '/dashboard/reviews', icon: Star, label: 'Reviews' },
-  { to: '/dashboard/referrals', icon: Share2, label: 'Referrals' },
-  { to: '/dashboard/settings', icon: Settings, label: 'Settings' },
+const navSections = [
+  {
+    label: 'BrantVale',
+    items: [
+      { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard', end: true },
+      { to: '/dashboard/world-news', icon: Newspaper, label: 'World News' },
+      { to: '/dashboard/groups', icon: Home, label: 'The House' },
+      { to: '/dashboard/video-trailers', icon: Film, label: 'Book Trailers' },
+      { to: '/dashboard/books', icon: ShoppingBag, label: 'Books & Store' },
+      { to: '/dashboard/reading-rewards', icon: Award, label: 'Reading Rewards' },
+    ],
+  },
+  {
+    label: 'The Rooms',
+    items: [
+      { to: '/dashboard/music-room', icon: Music, label: 'Music Room' },
+      { to: '/dashboard/latin-room', icon: Globe, label: 'Latin Room' },
+      { to: '/dashboard/poetry-room', icon: Feather, label: 'Poetry Room' },
+      { to: '/dashboard/sign-language', icon: Hand, label: 'Sign Language' },
+    ],
+  },
+  {
+    label: 'Departments',
+    items: [
+      { to: '/dashboard/book-covers', icon: Palette, label: 'Book Covers & More' },
+      { to: '/dashboard/gov-contracting', icon: Building2, label: 'Gov Contracting' },
+      { to: '/dashboard/software', icon: Code2, label: 'Software' },
+      { to: '/dashboard/tutoring', icon: GraduationCap, label: 'Tutoring' },
+    ],
+  },
+  {
+    label: 'Tools',
+    items: [
+      { to: '/dashboard/leads', icon: Users, label: 'Leads' },
+      { to: '/dashboard/intake', icon: ClipboardList, label: 'Intake' },
+      { to: '/dashboard/outreach', icon: MessageSquare, label: 'Outreach' },
+      { to: '/dashboard/appointments', icon: Calendar, label: 'Appointments' },
+      { to: '/dashboard/followups', icon: Clock, label: 'Follow-ups' },
+      { to: '/dashboard/reviews', icon: Star, label: 'Reviews' },
+      { to: '/dashboard/referrals', icon: Share2, label: 'Referrals' },
+      { to: '/dashboard/operations', icon: BookOpen, label: 'How It Works' },
+      { to: '/dashboard/settings', icon: Settings, label: 'Settings' },
+    ],
+  },
 ];
 
 export default function DashboardLayout() {
@@ -53,9 +82,9 @@ export default function DashboardLayout() {
         <div className="flex items-center justify-between px-6 py-5 border-b border-gray-700">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-indigo-500 flex items-center justify-center font-bold text-sm">
-              LF
+              BV
             </div>
-            <span className="font-semibold text-lg">LeadForge</span>
+            <span className="font-semibold text-lg">BrantVale</span>
           </div>
           <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-gray-400 hover:text-white">
             <X size={20} />
@@ -63,24 +92,33 @@ export default function DashboardLayout() {
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {navItems.map(({ to, icon: Icon, label, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              onClick={() => setSidebarOpen(false)}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                  isActive
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-gray-300 hover:bg-gray-800 hover:text-white'
-                }`
-              }
-            >
-              <Icon size={18} />
-              {label}
-            </NavLink>
+        <nav className="flex-1 px-3 py-4 overflow-y-auto">
+          {navSections.map((section) => (
+            <div key={section.label} className="mb-4">
+              <div className="px-3 pb-1 pt-2 text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                {section.label}
+              </div>
+              <div className="space-y-0.5">
+                {section.items.map(({ to, icon: Icon, label, end }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end={end}
+                    onClick={() => setSidebarOpen(false)}
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                        isActive
+                          ? 'bg-indigo-600 text-white'
+                          : 'text-gray-300 hover:bg-gray-800 hover:text-white'
+                      }`
+                    }
+                  >
+                    <Icon size={16} />
+                    {label}
+                  </NavLink>
+                ))}
+              </div>
+            </div>
           ))}
         </nav>
 
@@ -88,9 +126,9 @@ export default function DashboardLayout() {
         <div className="px-3 py-4 border-t border-gray-700">
           <button
             onClick={handleLogout}
-            className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-300 hover:bg-gray-800 hover:text-white w-full transition-colors"
+            className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-300 hover:bg-gray-800 hover:text-white w-full transition-colors"
           >
-            <LogOut size={18} />
+            <LogOut size={16} />
             Sign Out
           </button>
         </div>
@@ -103,8 +141,8 @@ export default function DashboardLayout() {
           <button onClick={() => setSidebarOpen(true)} className="lg:hidden text-gray-500 hover:text-gray-700">
             <Menu size={24} />
           </button>
-          <div className="text-sm text-gray-500">
-            LeadForge Dashboard
+          <div className="text-sm font-medium text-gray-700">
+            BrantVale
           </div>
           <button className="relative p-2 text-gray-400 hover:text-gray-600">
             <Bell size={20} />

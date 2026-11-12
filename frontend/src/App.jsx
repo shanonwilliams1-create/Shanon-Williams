@@ -22,6 +22,18 @@ import VideoTrailers from './pages/dashboard/VideoTrailers';
 import Groups from './pages/dashboard/Groups';
 import WorldNews from './pages/dashboard/WorldNews';
 
+// BrantVale departments
+import BookCovers from './pages/dashboard/BookCovers';
+import ReadingRewards from './pages/dashboard/ReadingRewards';
+import GovContracting from './pages/dashboard/GovContracting';
+import SoftwareHub from './pages/dashboard/SoftwareHub';
+import TutoringRoom from './pages/dashboard/TutoringRoom';
+import MusicRoom from './pages/dashboard/MusicRoom';
+import LatinRoom from './pages/dashboard/LatinRoom';
+import PoetryRoom from './pages/dashboard/PoetryRoom';
+import SignLanguageRoom from './pages/dashboard/SignLanguageRoom';
+import BooksStore from './pages/dashboard/BooksStore';
+
 function App() {
   return (
     <Router>
@@ -31,9 +43,30 @@ function App() {
         <Route path="/auth/signup" element={<SignUpForm />} />
         <Route path="/auth/forgot-password" element={<ForgotPassword />} />
         <Route path="/auth/reset-password" element={<ResetPassword />} />
-        
+
         <Route path="/dashboard" element={<DashboardLayout />}>
           <Route index element={<LeadList />} />
+
+          {/* BrantVale core */}
+          <Route path="world-news" element={<WorldNews />} />
+          <Route path="groups" element={<Groups />} />
+          <Route path="video-trailers" element={<VideoTrailers />} />
+          <Route path="books" element={<BooksStore />} />
+          <Route path="reading-rewards" element={<ReadingRewards />} />
+
+          {/* The Rooms */}
+          <Route path="music-room" element={<MusicRoom />} />
+          <Route path="latin-room" element={<LatinRoom />} />
+          <Route path="poetry-room" element={<PoetryRoom />} />
+          <Route path="sign-language" element={<SignLanguageRoom />} />
+
+          {/* Departments */}
+          <Route path="book-covers" element={<BookCovers />} />
+          <Route path="gov-contracting" element={<GovContracting />} />
+          <Route path="software" element={<SoftwareHub />} />
+          <Route path="tutoring" element={<TutoringRoom />} />
+
+          {/* Tools */}
           <Route path="leads" element={<LeadList />} />
           <Route path="leads/:id" element={<LeadDetail />} />
           <Route path="operations" element={<OperationsGuide />} />
@@ -42,11 +75,8 @@ function App() {
           <Route path="followups" element={<FollowUpTimeline />} />
           <Route path="reviews" element={<ReviewManagement />} />
           <Route path="referrals" element={<ReferralProgram />} />
-          <Route path="settings" element={<SettingsPanel />} />
           <Route path="intake" element={<IntakeLeads />} />
-          <Route path="video-trailers" element={<VideoTrailers />} />
-          <Route path="groups" element={<Groups />} />
-          <Route path="world-news" element={<WorldNews />} />
+          <Route path="settings" element={<SettingsPanel />} />
         </Route>
 
         <Route path="/subscription" element={<SubscriptionManager />} />
