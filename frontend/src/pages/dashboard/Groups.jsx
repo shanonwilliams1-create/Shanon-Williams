@@ -14,6 +14,7 @@ const CATEGORY_LABELS = {
   partner: { label: 'Partner & Sponsor', color: '#EC4899', bg: 'rgba(236,72,153,0.1)' },
   tutor: { label: 'Tutor Room', color: '#F97316', bg: 'rgba(249,115,22,0.1)' },
   music: { label: 'Music Room', color: '#A855F7', bg: 'rgba(168,85,247,0.1)' },
+  genre: { label: 'Music Genre', color: '#E11D48', bg: 'rgba(225,29,72,0.1)' },
 };
 
 function CategoryBadge({ category }) {
