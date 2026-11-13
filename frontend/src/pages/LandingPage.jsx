@@ -118,8 +118,8 @@ export default function LandingPage() {
               {group.items.map((dept) => (
                 <div
                   key={dept.name}
-                  style={s.card}
-                  onClick={() => navigate('/auth/login')}
+                  style={{ ...s.card, opacity: dept.status === 'coming' ? 0.7 : 1 }}
+                  onClick={() => dept.status === 'live' ? navigate(dept.path) : navigate('/auth/signup')}
                   onMouseEnter={e => { e.currentTarget.style.borderColor = '#00C2FF'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
                   onMouseLeave={e => { e.currentTarget.style.borderColor = '#1E3A5F'; e.currentTarget.style.transform = 'translateY(0)'; }}
                 >
@@ -136,6 +136,17 @@ export default function LandingPage() {
             </div>
           </div>
         ))}
+      </div>
+
+      {/* Values */}
+      <div style={{ background: '#080F22', borderTop: '1px solid #1E3A5F', borderBottom: '1px solid #1E3A5F', padding: '48px 24px', textAlign: 'center' }}>
+        <div style={{ maxWidth: 680, margin: '0 auto' }}>
+          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.15em', color: '#00C2FF', textTransform: 'uppercase', marginBottom: 16 }}>What We're Built On</div>
+          <div style={{ fontSize: 'clamp(18px,2.5vw,26px)', fontWeight: 700, color: '#F1F5F9', lineHeight: 1.5, fontStyle: 'italic' }}>
+            "BrantVale is built on the belief that money should never be the reason a family can't be part of this."
+          </div>
+          <div style={{ marginTop: 16, fontSize: 14, color: '#475569' }}>— Shanon Williams, Founder</div>
+        </div>
       </div>
 
       {/* Footer */}
