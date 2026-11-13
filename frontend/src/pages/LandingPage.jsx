@@ -1,5 +1,13 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { newsAPI } from '../services/api';
+
+const STATIC_ARTICLES = [
+  { id: 'art-007', slug: 'brantvale-dairy-queen-reading-rewards', title: 'BrantVale and Dairy Queen: Read 5 Books, Earn a Blizzard', summary: 'Every 8-year-old in America. Five books. One quiz. One Blizzard from Dairy Queen. Nobody gets left out.', category: 'announcement', published_at: '2026-05-10' },
+  { id: 'art-001', slug: 'brantvale-launches-young-readers-initiative', title: 'BrantVale Launches Young Readers Initiative Targeting Third Grade Classrooms Nationwide', summary: 'BrantVale is kicking off Year 1 of its national Young Readers Initiative, bringing the BrantVale Series directly into third-grade classrooms.', category: 'announcement', published_at: '2026-01-15' },
+  { id: 'art-008', slug: 'economic-case-for-reading-third-grade', title: 'The Economic Case for Reading: What Happens to a Child Who Can\'t', summary: 'Third grade is the pivot. Children who can\'t read by the end of third grade are four times more likely to drop out of high school.', category: 'reading', published_at: '2026-06-01' },
+  { id: 'art-009', slug: 'how-brantvale-groups-work-draw-nomination', title: 'How BrantVale Groups Work: The Draw, the Nomination, and Why Both Matter', summary: 'BrantVale fills its reading groups through two pools: the Draw and the Nomination. Here\'s how they work.', category: 'news', published_at: '2026-07-14' },
+];
 
 const DEPARTMENTS = [
   {
@@ -65,6 +73,76 @@ const s = {
   footer: { background: '#050D1F', borderTop: '1px solid #1E3A5F', padding: '28px 24px', textAlign: 'center', fontSize: 13, color: '#475569' },
   footerBrand: { color: '#00C2FF', fontWeight: 700, fontSize: 15, marginBottom: 8 },
 };
+
+const CATEGORY_COLORS = {
+  announcement: { color: '#00C2FF', bg: 'rgba(0,194,255,0.1)' },
+  reading:      { color: '#A78BFA', bg: 'rgba(167,139,250,0.1)' },
+  news:         { color: '#34D399', bg: 'rgba(52,211,153,0.1)' },
+  author:       { color: '#F59E0B', bg: 'rgba(245,158,11,0.1)' },
+};
+
+function WorldNewsSection({ navigate }) {
+  const [articles, setArticles] = useState(STATIC_ARTICLES);
+
+  useEffect(() => {
+    newsAPI.list().then(r => {
+      const sorted = [...r.data.articles].sort((a, b) => b.published_at.localeCompare(a.published_at));
+      setArticles(sorted.slice(0, 4));
+    }).catch(() => {});
+  }, []);
+
+  return (
+    <div style={{ background: '#060D1E', borderTop: '1px solid #1E3A5F', padding: '64px 24px' }}>
+      <div style={{ maxWidth: 1100, margin: '0 auto' }}>
+        {/* Header */}
+        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 32, flexWrap: 'wrap', gap: 12 }}>
+          <div>
+            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.15em', color: '#00C2FF', textTransform: 'uppercase', marginBottom: 8 }}>BrantVale</div>
+            <div style={{ fontSize: 'clamp(22px,3vw,32px)', fontWeight: 800, color: '#F1F5F9', letterSpacing: '-0.5px' }}>World News</div>
+          </div>
+          <button
+            onClick={() => navigate('/dashboard/world-news')}
+            style={{ background: 'transparent', border: '1px solid #1E3A5F', color: '#94A3B8', borderRadius: 8, padding: '8px 18px', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+          >
+            All Stories →
+          </button>
+        </div>
+
+        {/* Grid */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(260px,1fr))', gap: 16 }}>
+          {articles.map((a) => {
+            const cat = CATEGORY_COLORS[a.category] || CATEGORY_COLORS.news;
+            return (
+              <div
+                key={a.id}
+                onClick={() => navigate(`/news/${a.slug}`)}
+                style={{
+                  background: '#0B1629', border: '1px solid #1E3A5F', borderRadius: 14,
+                  padding: '20px', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 10,
+                  transition: 'border-color 0.15s, transform 0.15s',
+                }}
+                onMouseEnter={e => { e.currentTarget.style.borderColor = '#00C2FF'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
+                onMouseLeave={e => { e.currentTarget.style.borderColor = '#1E3A5F'; e.currentTarget.style.transform = 'translateY(0)'; }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: cat.color, background: cat.bg, border: `1px solid ${cat.color}40`, borderRadius: 20, padding: '3px 9px' }}>
+                    {a.category}
+                  </span>
+                  <span style={{ fontSize: 11, color: '#475569' }}>
+                    {new Date(a.published_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                  </span>
+                </div>
+                <div style={{ fontSize: 15, fontWeight: 700, color: '#F1F5F9', lineHeight: 1.3 }}>{a.title}</div>
+                <div style={{ fontSize: 13, color: '#64748B', lineHeight: 1.6, flex: 1 }}>{a.summary}</div>
+                <div style={{ fontSize: 12, color: '#00C2FF', fontWeight: 600, marginTop: 4 }}>Read →</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function LandingPage() {
   const navigate = useNavigate();
@@ -137,6 +215,9 @@ export default function LandingPage() {
           </div>
         ))}
       </div>
+
+      {/* World News */}
+      <WorldNewsSection navigate={navigate} />
 
       {/* Values */}
       <div style={{ background: '#080F22', borderTop: '1px solid #1E3A5F', borderBottom: '1px solid #1E3A5F', padding: '48px 24px', textAlign: 'center' }}>
