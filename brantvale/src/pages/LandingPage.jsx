@@ -1,6 +1,4 @@
 import { useState } from 'react';
-import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
-import SalesChatWidget from '../components/SalesChatWidget.jsx';
 
 const DIVISIONS = [
   {
@@ -154,8 +152,6 @@ export default function LandingPage() {
         ))}
       </nav>
 
-      <IntakeChatWidget />
-      <SalesChatWidget open={salesOpen} plan={null} onClose={() => {}} />
     </div>
   );
 }
