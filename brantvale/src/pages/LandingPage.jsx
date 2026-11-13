@@ -1,157 +1,218 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
-const DIVISIONS = [
+const STATIC_ARTICLES = [
+  { id: 'art-007', slug: 'brantvale-dairy-queen-reading-rewards', title: 'BrantVale and Dairy Queen: Read 5 Books, Earn a Blizzard', summary: 'Every 8-year-old in America. Five books. One quiz. One Blizzard from Dairy Queen. Nobody gets left out.', category: 'announcement', published_at: '2026-05-10' },
+  { id: 'art-001', slug: 'brantvale-launches-young-readers-initiative', title: 'BrantVale Launches Young Readers Initiative Targeting Third Grade Classrooms Nationwide', summary: 'BrantVale is kicking off Year 1 of its national Young Readers Initiative, bringing the BrantVale Series directly into third-grade classrooms.', category: 'announcement', published_at: '2026-01-15' },
+  { id: 'art-008', slug: 'economic-case-for-reading-third-grade', title: 'The Economic Case for Reading: What Happens to a Child Who Can\'t', summary: 'Third grade is the pivot. Children who can\'t read by the end of third grade are four times more likely to drop out of high school.', category: 'reading', published_at: '2026-06-01' },
+  { id: 'art-009', slug: 'how-brantvale-groups-work-draw-nomination', title: 'How BrantVale Groups Work: The Draw, the Nomination, and Why Both Matter', summary: 'BrantVale fills its reading groups through two pools: the Draw and the Nomination. Here\'s how they work.', category: 'news', published_at: '2026-07-14' },
+];
+
+const DEPARTMENTS = [
   {
-    id: 'software',
-    name: 'Brantvale Software',
-    tagline: 'AI-Powered Business Automation',
-    description: 'Custom AI phone systems that answer calls, capture leads, book appointments, and follow up with customers automatically — 24 hours a day.',
-    icon: '💻',
-    color: '#06b6d4',
-    href: '/software',
-    features: ['AI Phone Answering', 'Lead Capture', 'Appointment Scheduling', 'Business Automation'],
+    group: 'Community',
+    items: [
+      { icon: '🏠', name: 'The BrantVale House', desc: 'Reading rooms where kids gather, name their group, and belong to something real. Five books. One group. Weekly sessions.', path: '/dashboard/groups', status: 'live' },
+      { icon: '📰', name: 'BrantVale World News', desc: 'A newsroom built for the community — stories, announcements, author features, and what\'s happening in the House.', path: '/dashboard/world-news', status: 'live' },
+      { icon: '🎬', name: 'Book Trailers', desc: 'Video trailers for every book in the BrantVale series. Kids see the story before they open the page.', path: '/dashboard/video-trailers', status: 'live' },
+      { icon: '🏆', name: 'Reading Rewards', desc: 'Read 5 books, pass the quiz, earn a Blizzard from Dairy Queen. Every 8-year-old in America. Nobody left out.', path: '/dashboard/reading-rewards', status: 'coming' },
+      { icon: '📖', name: 'Books & Store', desc: '19 books on Amazon KDP and growing. Stories built for young readers who have never been spoken to honestly.', path: '/dashboard/books', status: 'coming' },
+    ],
   },
   {
-    id: 'government',
-    name: 'Brantvale Government Contracting',
-    tagline: 'Federal & State Procurement Solutions',
-    description: 'Helping small businesses navigate and win government contracts. From registration to proposal development, we guide you through the procurement process.',
-    icon: '🏛️',
-    color: '#3b82f6',
-    href: '/government',
-    features: ['SAM Registration', 'Contract Bidding', 'Proposal Support', 'Procurement Consulting'],
+    group: 'The Rooms',
+    items: [
+      { icon: '🎵', name: 'Music Room', desc: 'Weekly group sessions, real instruments, real instruction.', path: '/dashboard/music-room', status: 'coming' },
+      { icon: '🏺', name: 'Latin Room', desc: 'Latin language instruction. BrantVale absorbs the cost on this one.', path: '/dashboard/latin-room', status: 'coming' },
+      { icon: '✍️', name: 'Poetry Room', desc: 'Write it. Read it. Own it. Poetry for every voice, every background.', path: '/dashboard/poetry-room', status: 'coming' },
+      { icon: '🤟', name: 'Sign Language Room', desc: 'ASL with Tanya Williams. Professional instruction, paid service.', path: '/dashboard/sign-language', status: 'coming' },
+    ],
   },
   {
-    id: 'house-covers',
-    name: 'Brantvale House Covers & More',
-    tagline: 'Professional Book Covers for Independent Authors',
-    description: 'High-quality, genre-ready book covers for self-publishing artists. Ebook covers, print-on-demand, audiobook thumbnails, and full series designs.',
-    icon: '📚',
-    color: '#8b5cf6',
-    href: '/house-covers',
-    features: ['Ebook Covers', 'Print-On-Demand', 'Audiobook Covers', 'Series & Box Sets'],
+    group: 'Services',
+    items: [
+      { icon: '🎨', name: 'Book Covers & More', desc: 'Professional book cover design and formatting for independent authors. This is how BrantVale started.', path: '/dashboard/book-covers', status: 'live' },
+      { icon: '📚', name: 'Tutoring', desc: 'One-on-one academic support. Professional tutors, paid service — tutors are never asked to volunteer.', path: '/dashboard/tutoring', status: 'coming' },
+    ],
+  },
+  {
+    group: 'Business',
+    items: [
+      { icon: '💻', name: 'Software', desc: 'AI-powered automation tools for contractors and service businesses. Built and owned by BrantVale.', path: '/software', status: 'live' },
+      { icon: '🏛️', name: 'Government Contracting', desc: 'SAM.gov registered. Federal, state, and local government bids. Active and in process.', path: '/government', status: 'live' },
+    ],
   },
 ];
 
+const s = {
+  page: { minHeight: '100vh', background: '#050D1F', color: '#F1F5F9', fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" },
+  nav: { position: 'sticky', top: 0, zIndex: 100, background: 'rgba(5,13,31,0.95)', backdropFilter: 'blur(12px)', borderBottom: '1px solid #1E3A5F', padding: '14px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
+  logo: { fontSize: 20, fontWeight: 800, color: '#00C2FF', letterSpacing: '-0.5px' },
+  navRight: { display: 'flex', gap: 10, alignItems: 'center' },
+  navBtn: { background: 'transparent', border: '1px solid #1E3A5F', color: '#94A3B8', borderRadius: 8, padding: '8px 16px', fontWeight: 600, fontSize: 14, cursor: 'pointer' },
+  navBtnPrimary: { background: '#00C2FF', border: 'none', color: '#050D1F', borderRadius: 8, padding: '8px 16px', fontWeight: 700, fontSize: 14, cursor: 'pointer' },
+  hero: { padding: '72px 24px 60px', maxWidth: 820, margin: '0 auto', textAlign: 'center' },
+  badge: { display: 'inline-block', background: 'rgba(0,194,255,0.1)', border: '1px solid rgba(0,194,255,0.3)', color: '#00C2FF', borderRadius: 20, padding: '6px 16px', fontSize: 13, fontWeight: 600, marginBottom: 24, letterSpacing: '0.5px' },
+  h1: { fontSize: 'clamp(28px,5vw,52px)', fontWeight: 800, lineHeight: 1.1, letterSpacing: '-1px', marginBottom: 20 },
+  heroSub: { fontSize: 'clamp(15px,2vw,18px)', color: '#94A3B8', maxWidth: 620, margin: '0 auto 36px', lineHeight: 1.65 },
+  heroBtns: { display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' },
+  btnPrimary: { background: '#00C2FF', color: '#050D1F', border: 'none', borderRadius: 10, padding: '14px 28px', fontWeight: 800, fontSize: 15, cursor: 'pointer' },
+  btnOutline: { background: 'transparent', color: '#F1F5F9', border: '1px solid #1E3A5F', borderRadius: 10, padding: '14px 28px', fontWeight: 600, fontSize: 15, cursor: 'pointer' },
+  departments: { padding: '60px 24px 80px', maxWidth: 1100, margin: '0 auto' },
+  groupLabel: { fontSize: 11, fontWeight: 700, letterSpacing: '0.15em', color: '#00C2FF', textTransform: 'uppercase', marginBottom: 14, marginTop: 48 },
+  grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(260px,1fr))', gap: 16 },
+  card: { background: '#0B1629', border: '1px solid #1E3A5F', borderRadius: 14, padding: '22px 20px', cursor: 'pointer', transition: 'border-color 0.15s, transform 0.15s', position: 'relative', display: 'flex', flexDirection: 'column', gap: 10 },
+  cardTop: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
+  cardIcon: { fontSize: 28 },
+  liveBadge: { fontSize: 10, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', background: 'rgba(0,194,255,0.12)', color: '#00C2FF', border: '1px solid rgba(0,194,255,0.25)', borderRadius: 20, padding: '3px 9px' },
+  comingBadge: { fontSize: 10, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', background: 'rgba(100,116,139,0.1)', color: '#64748B', border: '1px solid #1E3A5F', borderRadius: 20, padding: '3px 9px' },
+  cardName: { fontSize: 16, fontWeight: 700, color: '#F1F5F9', lineHeight: 1.2 },
+  cardDesc: { fontSize: 13, color: '#64748B', lineHeight: 1.6 },
+  divider: { borderTop: '1px solid #1E3A5F', margin: '0 24px' },
+  footer: { background: '#050D1F', borderTop: '1px solid #1E3A5F', padding: '28px 24px', textAlign: 'center', fontSize: 13, color: '#475569' },
+  footerBrand: { color: '#00C2FF', fontWeight: 700, fontSize: 15, marginBottom: 8 },
+};
+
+const CATEGORY_COLORS = {
+  announcement: { color: '#00C2FF', bg: 'rgba(0,194,255,0.1)' },
+  reading:      { color: '#A78BFA', bg: 'rgba(167,139,250,0.1)' },
+  news:         { color: '#34D399', bg: 'rgba(52,211,153,0.1)' },
+  author:       { color: '#F59E0B', bg: 'rgba(245,158,11,0.1)' },
+};
+
 export default function LandingPage() {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [salesOpen] = useState(false);
+  const navigate = useNavigate();
 
   return (
-    <div className="min-h-screen bg-gray-950 text-gray-100 font-sans">
-
+    <div style={s.page}>
       {/* Nav */}
-      <header className="sticky top-0 z-40 bg-gray-950/95 backdrop-blur border-b border-white/5">
-        <div className="max-w-7xl mx-auto px-5 py-3.5 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500 to-violet-600 flex items-center justify-center font-black text-white text-sm">BV</div>
-            <span className="font-extrabold text-white text-lg tracking-tight">Brantvale</span>
-          </div>
-          <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-gray-400">
-            {DIVISIONS.map(d => (
-              <a key={d.id} href={d.href} className="hover:text-white transition-colors text-xs">{d.name}</a>
-            ))}
-          </nav>
-          <div className="flex items-center gap-3">
-            <a href="tel:+15126768893" className="hidden sm:block text-sm text-gray-400 hover:text-white transition-colors">(512) 676-8893</a>
-            <a href="mailto:hello@brantvale.com"
-               className="hidden md:flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors">
-              Contact Us
-            </a>
-            <button onClick={() => setMobileMenuOpen(o => !o)}
-              className="md:hidden p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors">
-              <span className="text-lg leading-none">{mobileMenuOpen ? '✕' : '☰'}</span>
-            </button>
-          </div>
+      <nav style={s.nav}>
+        <div style={s.logo}>BrantVale</div>
+        <div style={s.navRight}>
+          <button style={s.navBtn} onClick={() => navigate('/auth/login')}>Sign In</button>
+          <button style={s.navBtnPrimary} onClick={() => navigate('/auth/signup')}>Get Started</button>
         </div>
-        {mobileMenuOpen && (
-          <div className="md:hidden bg-gray-950 border-t border-white/5 px-5 py-4 space-y-1">
-            {DIVISIONS.map(d => (
-              <a key={d.id} href={d.href} onClick={() => setMobileMenuOpen(false)}
-                 className="block px-4 py-3 rounded-xl text-sm font-semibold text-gray-300 hover:text-white hover:bg-white/5 transition-colors">{d.name}</a>
-            ))}
-            <a href="mailto:hello@brantvale.com" onClick={() => setMobileMenuOpen(false)}
-               className="block w-full text-center px-4 py-3 rounded-xl text-sm font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 transition-colors mt-2">
-              Contact Us
-            </a>
-          </div>
-        )}
-      </header>
-
-      {/* Hero */}
-      <section className="relative overflow-hidden px-5 py-20 text-center">
-        <div className="absolute inset-0 pointer-events-none"
-             style={{ background: 'radial-gradient(ellipse at center top, rgba(6,182,212,0.08) 0%, transparent 60%)' }} />
-        <div className="relative max-w-3xl mx-auto">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-cyan-950/80 border border-cyan-800/50 text-cyan-400 text-xs font-semibold tracking-wide mb-6">
-            🏢 THREE COMPANIES. ONE TEAM.
-          </div>
-          <h1 className="text-5xl sm:text-6xl font-black leading-tight tracking-tight mb-6">
-            Welcome to <span className="text-cyan-400">Brantvale</span>
-          </h1>
-          <p className="text-lg text-gray-400 leading-relaxed max-w-2xl mx-auto mb-4">
-            We are a multi-division company with expertise in AI software automation, government contracting, and professional creative services for independent artists.
-          </p>
-          <p className="text-sm text-gray-500">Select a division below to get started.</p>
-        </div>
-      </section>
-
-      {/* Division Cards */}
-      <section className="px-5 pb-24">
-        <div className="max-w-6xl mx-auto grid md:grid-cols-3 gap-6">
-          {DIVISIONS.map(({ id, name, tagline, description, icon, color, href, features }) => (
-            <div key={id}
-                 className="bg-gray-900 border border-white/5 rounded-2xl overflow-hidden flex flex-col hover:border-white/15 transition-colors">
-              <div className="h-1 w-full" style={{ background: color }} />
-              <div className="p-8 flex-1 flex flex-col">
-                <div className="text-5xl mb-5">{icon}</div>
-                <h2 className="text-xl font-black text-white mb-2">{name}</h2>
-                <p className="text-sm font-semibold mb-4" style={{ color }}>{tagline}</p>
-                <p className="text-sm text-gray-400 leading-relaxed mb-6 flex-1">{description}</p>
-                <div className="flex flex-wrap gap-2 mb-8">
-                  {features.map(f => (
-                    <span key={f} className="px-2.5 py-1 rounded-full text-xs font-medium text-gray-400 bg-gray-800 border border-white/5">{f}</span>
-                  ))}
-                </div>
-                <a href={href}
-                   className="w-full py-3.5 rounded-xl text-sm font-bold text-center transition-colors text-gray-950"
-                   style={{ background: color }}>
-                  Enter {name} →
-                </a>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="border-t border-white/5 py-6">
-        <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded bg-gradient-to-br from-cyan-500 to-violet-600 flex items-center justify-center font-black text-white text-xs">BV</div>
-            <span className="font-bold text-white">Brantvale</span>
-          </div>
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
-          <div className="flex gap-4 text-xs text-gray-600">
-            <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
-            <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>
-          </div>
-        </div>
-      </footer>
-
-      <div className="md:hidden h-16" />
-
-      {/* Mobile bottom nav */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-gray-950/95 backdrop-blur border-t border-white/10 flex items-center justify-around px-2 py-2">
-        {[['/', '🏠', 'Home'], ['/software', '💻', 'Software'], ['/government', '🏛️', 'Gov'], ['/house-covers', '📚', 'Covers']].map(([href, icon, label]) => (
-          <a key={href} href={href}
-             className="flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl text-gray-400 hover:text-cyan-400 transition-colors min-w-0">
-            <span className="text-base leading-none">{icon}</span>
-            <span className="text-[10px] font-semibold leading-none mt-0.5">{label}</span>
-          </a>
-        ))}
       </nav>
 
+      {/* Hero */}
+      <div style={s.hero}>
+        <div style={s.badge}>BRANTVALE.COM</div>
+        <h1 style={s.h1}>
+          One brand.{' '}
+          <span style={{ color: '#00C2FF' }}>Multiple departments.</span>
+          <br />All built to last.
+        </h1>
+        <p style={s.heroSub}>
+          BrantVale is a collection of businesses built, owned, and operated by one person.
+          A reading community for kids. A newsroom. A book store. Government contracting. Software.
+          All under one roof — all running on their own terms.
+        </p>
+        <div style={s.heroBtns}>
+          <button style={s.btnPrimary} onClick={() => navigate('/auth/signup')}>Enter BrantVale</button>
+          <button style={s.btnOutline} onClick={() => document.getElementById('departments')?.scrollIntoView({ behavior: 'smooth' })}>See All Departments</button>
+        </div>
+      </div>
+
+      <div style={s.divider} />
+
+      {/* Departments */}
+      <div id="departments" style={s.departments}>
+        <div style={{ textAlign: 'center', marginBottom: 8 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.15em', color: '#00C2FF', textTransform: 'uppercase', marginBottom: 10 }}>The Structure</div>
+          <div style={{ fontSize: 'clamp(22px,3vw,34px)', fontWeight: 800, letterSpacing: '-0.5px', marginBottom: 10 }}>Every Department</div>
+          <div style={{ fontSize: 15, color: '#64748B', maxWidth: 480, margin: '0 auto' }}>
+            Finished or in progress — it's all here. Nothing is hidden, nothing is guesswork.
+          </div>
+        </div>
+
+        {DEPARTMENTS.map((group) => (
+          <div key={group.group}>
+            <div style={s.groupLabel}>{group.group}</div>
+            <div style={s.grid}>
+              {group.items.map((dept) => (
+                <div
+                  key={dept.name}
+                  style={{ ...s.card, opacity: dept.status === 'coming' ? 0.7 : 1 }}
+                  onClick={() => navigate(dept.path)}
+                  onMouseEnter={e => { e.currentTarget.style.borderColor = '#00C2FF'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
+                  onMouseLeave={e => { e.currentTarget.style.borderColor = '#1E3A5F'; e.currentTarget.style.transform = 'translateY(0)'; }}
+                >
+                  <div style={s.cardTop}>
+                    <span style={s.cardIcon}>{dept.icon}</span>
+                    <span style={dept.status === 'live' ? s.liveBadge : s.comingBadge}>
+                      {dept.status === 'live' ? 'Live' : 'Coming Soon'}
+                    </span>
+                  </div>
+                  <div style={s.cardName}>{dept.name}</div>
+                  <div style={s.cardDesc}>{dept.desc}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* World News */}
+      <div style={{ background: '#060D1E', borderTop: '1px solid #1E3A5F', padding: '64px 24px' }}>
+        <div style={{ maxWidth: 1100, margin: '0 auto' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 32, flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.15em', color: '#00C2FF', textTransform: 'uppercase', marginBottom: 8 }}>BrantVale</div>
+              <div style={{ fontSize: 'clamp(22px,3vw,32px)', fontWeight: 800, color: '#F1F5F9', letterSpacing: '-0.5px' }}>World News</div>
+            </div>
+            <button
+              onClick={() => navigate('/auth/signup')}
+              style={{ background: 'transparent', border: '1px solid #1E3A5F', color: '#94A3B8', borderRadius: 8, padding: '8px 18px', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+            >
+              All Stories →
+            </button>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(260px,1fr))', gap: 16 }}>
+            {STATIC_ARTICLES.map((a) => {
+              const cat = CATEGORY_COLORS[a.category] || CATEGORY_COLORS.news;
+              return (
+                <div
+                  key={a.id}
+                  onClick={() => navigate('/auth/signup')}
+                  style={{ background: '#0B1629', border: '1px solid #1E3A5F', borderRadius: 14, padding: '20px', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 10, transition: 'border-color 0.15s, transform 0.15s' }}
+                  onMouseEnter={e => { e.currentTarget.style.borderColor = '#00C2FF'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
+                  onMouseLeave={e => { e.currentTarget.style.borderColor = '#1E3A5F'; e.currentTarget.style.transform = 'translateY(0)'; }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: cat.color, background: cat.bg, border: `1px solid ${cat.color}40`, borderRadius: 20, padding: '3px 9px' }}>
+                      {a.category}
+                    </span>
+                    <span style={{ fontSize: 11, color: '#475569' }}>
+                      {new Date(a.published_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: '#F1F5F9', lineHeight: 1.3 }}>{a.title}</div>
+                  <div style={{ fontSize: 13, color: '#64748B', lineHeight: 1.6, flex: 1 }}>{a.summary}</div>
+                  <div style={{ fontSize: 12, color: '#00C2FF', fontWeight: 600, marginTop: 4 }}>Read →</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Values */}
+      <div style={{ background: '#080F22', borderTop: '1px solid #1E3A5F', borderBottom: '1px solid #1E3A5F', padding: '48px 24px', textAlign: 'center' }}>
+        <div style={{ maxWidth: 680, margin: '0 auto' }}>
+          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.15em', color: '#00C2FF', textTransform: 'uppercase', marginBottom: 16 }}>What We're Built On</div>
+          <div style={{ fontSize: 'clamp(18px,2.5vw,26px)', fontWeight: 700, color: '#F1F5F9', lineHeight: 1.5, fontStyle: 'italic' }}>
+            "BrantVale is built on the belief that money should never be the reason a family can't be part of this."
+          </div>
+          <div style={{ marginTop: 16, fontSize: 14, color: '#475569' }}>— Shanon Williams, Founder</div>
+        </div>
+      </div>
+
+      {/* Footer */}
+      <footer style={s.footer}>
+        <div style={s.footerBrand}>BrantVale</div>
+        <div>brantvale.com &nbsp;·&nbsp; (512) 676-8893 &nbsp;·&nbsp; Granite Shoals, Texas</div>
+        <div style={{ marginTop: 8 }}>© 2026 BrantVale. All departments built, owned, and operated independently.</div>
+      </footer>
     </div>
   );
 }
