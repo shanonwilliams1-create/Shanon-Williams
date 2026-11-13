@@ -8384,6 +8384,55 @@ app.post('/api/attorney/login', async (req, res) => {
   }
 });
 
+// ── BrantVale Community Auth ──────────────────────────────────────────────────
+app.post('/api/community/signup', async (req, res) => {
+  const { name, email, password } = req.body || {};
+  if (!name || !email || !password) return res.status(400).json({ error: 'Name, email, and password are required.' });
+  if (password.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  if (!dbPool) return res.status(503).json({ error: 'Service unavailable' });
+  try {
+    const { rows: existing } = await dbPool.query(`SELECT id FROM brantvale_community_users WHERE LOWER(email)=LOWER($1)`, [email]);
+    if (existing.length) return res.status(409).json({ error: 'An account with that email already exists.' });
+    const userId = generateToken(16);
+    const hash = await hashPassword(password);
+    await dbPool.query(
+      `INSERT INTO brantvale_community_users (user_id, name, email, password_hash) VALUES ($1,$2,$3,$4)`,
+      [userId, name.trim(), email.toLowerCase().trim(), hash]
+    );
+    const sessionToken = generateToken();
+    const expires = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+    await dbPool.query(
+      `INSERT INTO brantvale_community_sessions (session_token, user_id, expires_at) VALUES ($1,$2,$3)`,
+      [sessionToken, userId, expires]
+    );
+    res.json({ ok: true, token: sessionToken, user: { name: name.trim(), email: email.toLowerCase().trim(), tier: 'free' } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/community/login', async (req, res) => {
+  const { email, password } = req.body || {};
+  if (!email || !password) return res.status(400).json({ error: 'Email and password required.' });
+  if (!dbPool) return res.status(503).json({ error: 'Service unavailable' });
+  try {
+    const { rows } = await dbPool.query(`SELECT * FROM brantvale_community_users WHERE LOWER(email)=LOWER($1)`, [email]);
+    if (!rows.length) return res.status(401).json({ error: 'Invalid email or password.' });
+    const user = rows[0];
+    const ok = await verifyPassword(password, user.password_hash);
+    if (!ok) return res.status(401).json({ error: 'Invalid email or password.' });
+    const sessionToken = generateToken();
+    const expires = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+    await dbPool.query(
+      `INSERT INTO brantvale_community_sessions (session_token, user_id, expires_at) VALUES ($1,$2,$3)`,
+      [sessionToken, user.user_id, expires]
+    );
+    res.json({ ok: true, token: sessionToken, user: { name: user.name, email: user.email, tier: user.tier } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // 2FA attempt tracker — max 5 wrong guesses per tempToken then it's burned
 const twoFaAttempts = new Map();
 
@@ -11196,6 +11245,27 @@ async function initDb() {
         updated_at TIMESTAMPTZ DEFAULT NOW()
       )
     `);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS brantvale_community_users (
+        id            SERIAL PRIMARY KEY,
+        user_id       TEXT UNIQUE NOT NULL,
+        name          TEXT NOT NULL,
+        email         TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        tier          TEXT DEFAULT 'free',
+        created_at    TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS brantvale_community_sessions (
+        id            SERIAL PRIMARY KEY,
+        session_token TEXT UNIQUE NOT NULL,
+        user_id       TEXT NOT NULL,
+        expires_at    TIMESTAMPTZ NOT NULL,
+        created_at    TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    console.log('DB: community tables ready');
   } catch (e) {
     console.error('DB init error:', e.message);
   }

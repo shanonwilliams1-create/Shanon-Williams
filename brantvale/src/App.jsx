@@ -1,6 +1,9 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import LandingPage from './pages/LandingPage.jsx';
+import SignUpPage from './pages/SignUpPage.jsx';
+import LoginPage from './pages/LoginPage.jsx';
+import DashboardPage from './pages/DashboardPage.jsx';
 import BrantValeSoftwarePage from './pages/BrantValeSoftwarePage.jsx';
 import PhoneSystemPage from './pages/PhoneSystemPage.jsx';
 import GovernmentContractingPage from './pages/GovernmentContractingPage.jsx';
@@ -36,6 +39,10 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/auth/signup"    element={<SignUpPage />} />
+        <Route path="/auth/login"     element={<LoginPage />} />
+        <Route path="/dashboard"      element={<DashboardPage />} />
+        <Route path="/dashboard/*"    element={<DashboardPage />} />
         <Route path="/max"                        element={<MaxPage />} />
         <Route path="/stickers"                  element={<StickerStorePage />} />
         <Route path="/card/:attorney_token"      element={<BusinessCardPage />} />
