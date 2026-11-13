@@ -34,12 +34,14 @@ import PoetryRoom from './pages/dashboard/PoetryRoom';
 import SignLanguageRoom from './pages/dashboard/SignLanguageRoom';
 import BooksStore from './pages/dashboard/BooksStore';
 import FoundersVault from './pages/dashboard/FoundersVault';
+import NewsArticle from './pages/NewsArticle';
 
 function App() {
   return (
     <Router>
       <Routes>
         <Route path="/" element={<LandingPage />} />
+        <Route path="/news/:slug" element={<NewsArticle />} />
         <Route path="/auth/login" element={<LoginForm />} />
         <Route path="/auth/signup" element={<SignUpForm />} />
         <Route path="/auth/forgot-password" element={<ForgotPassword />} />
