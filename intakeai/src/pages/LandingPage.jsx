@@ -31,7 +31,7 @@ const DEPARTMENTS = [
   {
     group: 'Services',
     items: [
-      { icon: '🎨', name: 'Book Covers & More', desc: 'Professional book cover design and formatting for independent authors. This is how BrantVale started.', path: '/dashboard/book-covers', status: 'live' },
+      { icon: '🎨', name: 'Book Covers & More', desc: 'Professional book cover design and formatting for independent authors. This is how BrantVale started.', path: '/house-covers', status: 'live' },
       { icon: '📚', name: 'Tutoring', desc: 'One-on-one academic support. Professional tutors, paid service — tutors are never asked to volunteer.', path: '/dashboard/tutoring', status: 'coming' },
     ],
   },
@@ -87,7 +87,7 @@ export default function LandingPage() {
     <div style={s.page}>
       {/* Nav */}
       <nav style={s.nav}>
-        <div style={s.logo}>BrantVale</div>
+        <div style={s.logo}>BrantVale House Covers & More</div>
         <div style={s.navRight}>
           <button style={s.navBtn} onClick={() => navigate('/auth/login')}>Sign In</button>
           <button style={s.navBtnPrimary} onClick={() => navigate('/auth/signup')}>Get Started</button>
