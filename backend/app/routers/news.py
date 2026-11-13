@@ -120,6 +120,89 @@ The BrantVale Young Readers Room is open to parents and teachers who want recomm
         "cover_image_url": None,
     },
     {
+        "id": "art-007",
+        "title": "BrantVale and Dairy Queen: Read 5 Books, Earn a Blizzard",
+        "slug": "brantvale-dairy-queen-reading-rewards",
+        "summary": "Every 8-year-old in America. Five books. One quiz. One Blizzard from Dairy Queen. BrantVale's Reading Rewards program is coming — and it's built so nobody gets left out.",
+        "body": """The deal is simple.
+
+Read five BrantVale books. Pass the quiz on each one. Walk into any Dairy Queen in America and earn a free Blizzard.
+
+No purchase necessary. No income check. No application. Every 8-year-old in the country who reads five books and passes the quiz gets the same reward — no exceptions.
+
+BrantVale is building the Reading Rewards program as a national partnership with Dairy Queen. The structure: a verifiable reading log on the BrantVale platform tracks each book and quiz completion. When a student hits five, they receive a unique redemption code.
+
+"We wanted a reward that felt real," said the BrantVale team. "A Blizzard isn't a sticker. It's a thing you go get. With your family. And you tell them why you earned it."
+
+The program is designed from the ground up to be accessible. No subscription required for Reading Rewards participation. No fees. If a school or family can't afford the books, BrantVale will find a way to get them there.
+
+Reading Rewards launches with Year 1 of the Young Readers Initiative. Schools and community partners interested in early access can reach out through the Partner & Sponsor Lounge.""",
+        "author_name": "BrantVale Staff",
+        "category": "announcement",
+        "is_published": True,
+        "is_featured": True,
+        "published_at": "2026-05-10",
+        "cover_image_url": None,
+    },
+    {
+        "id": "art-008",
+        "title": "The Economic Case for Reading: What Happens to a Child Who Can't",
+        "slug": "economic-case-for-reading-third-grade",
+        "summary": "Third grade is the pivot. Children who can't read by the end of third grade are four times more likely to drop out of high school. The downstream cost to families, communities, and government is enormous. BrantVale is building the program that changes the number.",
+        "body": """The research is not new. It has been replicated in dozens of studies across thirty years.
+
+Children who cannot read proficiently by the end of third grade are four times more likely to drop out of high school before graduation. High school dropouts earn significantly less over a lifetime, are more likely to need public assistance, and are more likely to become involved in the criminal justice system.
+
+The cost of one child not learning to read is not just personal. It is a liability that gets paid by the entire system — schools, social services, corrections, healthcare — over decades.
+
+BrantVale's answer to this is not a government program and not a charity campaign. It is a reading community that makes reading the most interesting thing available to an 8-year-old.
+
+The Young Readers Initiative is built on a simple theory: kids don't avoid books because reading is hard. They avoid books because reading has never been made worth their time. When you give them stories they actually want to read, groups they actually want to belong to, and rewards they actually want to earn — they read.
+
+The program is designed to be replicable at scale. One school, fifty schools, five thousand schools. The structure is the same. The cost per student goes down as the network grows.
+
+For every policy maker, foundation director, school superintendent, or business leader asking what can be done: this is what can be done. Contact BrantVale through the Partner & Sponsor Lounge to discuss bringing the program to your community.""",
+        "author_name": "BrantVale Staff",
+        "category": "reading",
+        "is_published": True,
+        "is_featured": False,
+        "published_at": "2026-06-01",
+        "cover_image_url": None,
+    },
+    {
+        "id": "art-009",
+        "title": "How BrantVale Groups Work: The Draw, the Nomination, and Why Both Matter",
+        "slug": "how-brantvale-groups-work-draw-nomination",
+        "summary": "BrantVale fills its reading groups through two pools: the Draw and the Nomination. Here's how they work and why the system is designed this way.",
+        "body": """BrantVale reading groups are not open enrollment. There are a limited number of seats in each group, and they fill in a specific way.
+
+**The Draw Pool**
+
+Anyone can enter the Draw. When a group has open seats, BrantVale randomly selects members from the Draw pool who have expressed interest. The lottery is public and verifiable — every Draw is announced in World News.
+
+The Draw ensures that someone who just found BrantVale yesterday has the same chance at a seat as someone who has been here since launch. No advantage for being first. No advantage for knowing the right people.
+
+**The Nomination Pool**
+
+Existing BrantVale members in good standing can nominate someone — a friend, a family member, a student, a neighbor — for a group seat. Nominations bypass the lottery but are reviewed before acceptance.
+
+Nominations are not automatic. The person being nominated has to want to be there. And the person doing the nominating has to vouch for them.
+
+**Why Both**
+
+The Draw alone would fill groups with people who are interested but not committed. The Nomination alone would fill groups with the same social networks over and over — people nominating people exactly like themselves.
+
+Together, the two pools keep the groups diverse and the commitment real.
+
+Group signups open on the platform. The next Draw for the Reading Circle and Young Readers Room is announced on the first of each month.""",
+        "author_name": "BrantVale Staff",
+        "category": "news",
+        "is_published": True,
+        "is_featured": False,
+        "published_at": "2026-07-14",
+        "cover_image_url": None,
+    },
+    {
         "id": "art-006",
         "title": "Video Book Trailers Are Here: See BrantVale Books Come to Life",
         "slug": "video-book-trailers-launch",

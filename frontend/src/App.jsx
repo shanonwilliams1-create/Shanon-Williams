@@ -33,6 +33,7 @@ import LatinRoom from './pages/dashboard/LatinRoom';
 import PoetryRoom from './pages/dashboard/PoetryRoom';
 import SignLanguageRoom from './pages/dashboard/SignLanguageRoom';
 import BooksStore from './pages/dashboard/BooksStore';
+import FoundersVault from './pages/dashboard/FoundersVault';
 
 function App() {
   return (
@@ -77,6 +78,7 @@ function App() {
           <Route path="referrals" element={<ReferralProgram />} />
           <Route path="intake" element={<IntakeLeads />} />
           <Route path="settings" element={<SettingsPanel />} />
+          <Route path="founders-vault" element={<FoundersVault />} />
         </Route>
 
         <Route path="/subscription" element={<SubscriptionManager />} />

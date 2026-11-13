@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users, MessageSquare, Calendar,
   Clock, Star, Share2, Settings, LogOut, Bell, Menu, X,
   BookOpen, ClipboardList, Film, Newspaper, Home, Award,
   Building2, Code2, GraduationCap, Feather, Hand, Globe,
-  Music, ShoppingBag, Palette,
+  Music, ShoppingBag, Palette, Lock,
 } from 'lucide-react';
+import { usersAPI } from '../../services/api';
 
 const navSections = [
   {
@@ -56,7 +57,12 @@ const navSections = [
 
 export default function DashboardLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    usersAPI.getMe().then(r => setCurrentUser(r.data)).catch(() => {});
+  }, []);
 
   const handleLogout = () => {
     localStorage.removeItem('access_token');
@@ -121,6 +127,31 @@ export default function DashboardLayout() {
             </div>
           ))}
         </nav>
+
+        {/* Founder's Vault — only visible to admin */}
+        {currentUser?.is_admin && (
+          <div className="mb-4 mx-3 rounded-lg overflow-hidden" style={{ border: '1px solid rgba(245,158,11,0.25)', background: 'rgba(245,158,11,0.05)' }}>
+            <div className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider" style={{ color: '#F59E0B' }}>
+              Founder
+            </div>
+            <div className="pb-2 px-1">
+              <NavLink
+                to="/dashboard/founders-vault"
+                onClick={() => setSidebarOpen(false)}
+                className={({ isActive }) =>
+                  `flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    isActive
+                      ? 'text-amber-400'
+                      : 'text-amber-600 hover:text-amber-400'
+                  }`
+                }
+              >
+                <Lock size={16} />
+                Founder's Vault
+              </NavLink>
+            </div>
+          </div>
+        )}
 
         {/* Logout */}
         <div className="px-3 py-4 border-t border-gray-700">

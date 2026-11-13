@@ -23,6 +23,7 @@ class User(BaseModel):
     stripe_customer_id: Mapped[str | None]
     stripe_subscription_id: Mapped[str | None]
     is_active: Mapped[bool] = mapped_column(default=True)
+    is_admin: Mapped[bool] = mapped_column(default=False, server_default='0')
     trial_leads_used: Mapped[int] = mapped_column(default=0)
     service_zip_codes: Mapped[list | None] = mapped_column(JSON, default=list)
     target_trades: Mapped[list | None] = mapped_column(JSON, default=list)
