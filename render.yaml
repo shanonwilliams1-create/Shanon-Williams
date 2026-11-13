@@ -10,7 +10,7 @@ services:
     name: brantvale
     runtime: node
     rootDir: brantvale
-    buildCommand: npm install && npm run build
+    buildCommand: NODE_OPTIONS=--max-old-space-size=1024 npm install && npm run build
     startCommand: node server.js
     plan: starter
     healthCheckPath: /
