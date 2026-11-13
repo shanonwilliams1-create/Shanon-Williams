@@ -22473,7 +22473,7 @@ async function ensureClientPortalTables() {
   await dbPool.query(`
     CREATE TABLE IF NOT EXISTS intakeai_portal_links (
       id              SERIAL PRIMARY KEY,
-      access_token    TEXT NOT NULL UNIQUE DEFAULT encode(gen_random_bytes(24), 'hex'),
+      access_token    TEXT NOT NULL UNIQUE DEFAULT gen_random_uuid()::text,
       lead_token      TEXT NOT NULL,
       client_token    TEXT NOT NULL,
       label           TEXT,
