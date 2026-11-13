@@ -262,6 +262,75 @@ function GroupCard({ group }) {
   );
 }
 
+function HowItWorks() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ background: 'linear-gradient(135deg,#EEF2FF,#F0FDF4)', border: '1px solid #C7D2FE', borderRadius: 16, marginBottom: 32, overflow: 'hidden' }}>
+      <button onClick={() => setOpen(o => !o)} style={{
+        width: '100%', background: 'none', border: 'none', cursor: 'pointer',
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        padding: '20px 24px', textAlign: 'left',
+      }}>
+        <div>
+          <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2, color: '#6366F1', textTransform: 'uppercase', marginBottom: 4 }}>The BrantVale Reading Program</div>
+          <div style={{ fontSize: 17, fontWeight: 800, color: '#1F2937' }}>How Groups Work + Reading Rewards</div>
+        </div>
+        <span style={{ fontSize: 20, color: '#6366F1', fontWeight: 700 }}>{open ? '−' : '+'}</span>
+      </button>
+      {open && (
+        <div style={{ padding: '0 24px 24px', borderTop: '1px solid #C7D2FE' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(260px,1fr))', gap: 16, marginTop: 20 }}>
+            {[
+              {
+                icon: '📚',
+                title: 'Get Five People Together',
+                body: 'Start or join a group of five or more. Any interest works — books, music, cooking, science. BrantVale gives it a home and a reason to show up. The incentive kicks in when the group is real.',
+              },
+              {
+                icon: '🍦',
+                title: 'Read 5 Books, Earn a Blizzard',
+                body: 'BrantVale and Dairy Queen: read five books and earn a free Blizzard. That\'s the deal. No tricks. Kids read, they prove it, they eat ice cream. The school pitch is the easiest sell there is.',
+              },
+              {
+                icon: '🏆',
+                title: 'Group Milestones = Group Rewards',
+                body: 'When your group hits size milestones — 10, 25, 50, 80 members — the whole group unlocks something. Products, experiences, access. Sourced from sponsors who want to reach the people in your room.',
+              },
+              {
+                icon: '👑',
+                title: 'Group Admin Role',
+                body: 'Every group has an admin — the person who shows up, runs the Zoom, and grows the room. Admins earn recognition. When you hit 80 members you will want to post about it. That\'s the point.',
+              },
+              {
+                icon: '🎟️',
+                title: 'The Draw — Pool One',
+                body: 'One dollar buys a ticket. Your name goes in. At world scale that pool is enormous and even a fraction of it changes whoever gets pulled. No story required. You entered, you got lucky — that\'s legitimate.',
+              },
+              {
+                icon: '🤝',
+                title: 'The Nomination — Pool Two',
+                body: 'You cannot enter yourself. Somebody who saw you has to put your name in and say what you did and why. The firefighter who went back in. The neighbor who fed people on nothing. Those people are invisible to every system that exists. This pool is for them.',
+              },
+            ].map(({ icon, title, body }) => (
+              <div key={title} style={{ background: '#fff', borderRadius: 12, padding: 18, border: '1px solid #E5E7EB' }}>
+                <div style={{ fontSize: 24, marginBottom: 10 }}>{icon}</div>
+                <div style={{ fontSize: 14, fontWeight: 700, color: '#1F2937', marginBottom: 6 }}>{title}</div>
+                <div style={{ fontSize: 13, color: '#6B7280', lineHeight: 1.6 }}>{body}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ marginTop: 20, padding: 16, background: 'rgba(99,102,241,0.06)', borderRadius: 12, border: '1px solid rgba(99,102,241,0.15)' }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#4F46E5', marginBottom: 4 }}>Every Lane Has a Prize</div>
+            <div style={{ fontSize: 13, color: '#4B5563', lineHeight: 1.65 }}>
+              Reward lanes: books read (volume) · consistency (showing up every week) · growth (reading level improvement) · above-grade achievement · group contribution. No single lane dominates. The kid who reads slowly but shows up every week without fail is not losing to the kid who reads fast.
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Groups() {
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -286,9 +355,10 @@ export default function Groups() {
         </div>
         <h1 style={{ fontSize: 28, fontWeight: 800, color: '#1F2937', marginBottom: 10 }}>The BrantVale House</h1>
         <p style={{ fontSize: 16, color: '#6B7280', maxWidth: 580 }}>
-          Eight rooms. One community. Find your group, sign up, and get the Zoom link for your first meeting. Everyone is welcome.
+          Every room is a community. Find yours, sign up, and get the Zoom link for your first meeting. Everyone is welcome.
         </p>
       </div>
+      <HowItWorks />
 
       {/* Stats strip */}
       <div style={{ display: 'flex', gap: 24, marginBottom: 32, flexWrap: 'wrap' }}>
