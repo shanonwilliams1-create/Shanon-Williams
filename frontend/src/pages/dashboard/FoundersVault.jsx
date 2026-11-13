@@ -132,8 +132,8 @@ const VAULT = [
     items: [
       {
         title: 'The Two Pools: Draw and Nomination',
-        status: 'active',
-        body: 'How BrantVale chooses its groups. The Draw pool: anyone applies, seats fill by lottery — equal chance for the new member and the veteran. The Nomination pool: existing members in good standing vouch for someone. Neither pool is better. Both matter. The Draw prevents insider networks. The Nomination prevents seat-fillers. Together they keep the groups both committed and diverse.',
+        status: 'idea',
+        body: 'NOT LIVE YET — introduce after sponsors and community scale are established.\n\nPool One — The Draw: one dollar buys a ticket. Your name goes in. At world scale that pool is enormous and even a fraction of it changes whoever gets pulled. No story required. You entered, you got lucky. That is legitimate.\n\nPool Two — The Nomination: you cannot enter yourself. Somebody who saw you has to put your name in and say what you did and why. The firefighter who went back in. The neighbor who fed people on nothing. Those people are invisible to every system that exists. This pool is for them.\n\nThis becomes the introduction moment: "Here is a big change for one person\'s life." Needs sponsors first. Needs the community already moving. Launch Year 2 or 3 at earliest.',
       },
       {
         title: 'Acquisition Strategy',

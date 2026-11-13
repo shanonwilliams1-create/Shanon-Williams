@@ -301,16 +301,6 @@ function HowItWorks() {
                 title: 'Group Admin Role',
                 body: 'Every group has an admin — the person who shows up, runs the Zoom, and grows the room. Admins earn recognition. When you hit 80 members you will want to post about it. That\'s the point.',
               },
-              {
-                icon: '🎟️',
-                title: 'The Draw — Pool One',
-                body: 'One dollar buys a ticket. Your name goes in. At world scale that pool is enormous and even a fraction of it changes whoever gets pulled. No story required. You entered, you got lucky — that\'s legitimate.',
-              },
-              {
-                icon: '🤝',
-                title: 'The Nomination — Pool Two',
-                body: 'You cannot enter yourself. Somebody who saw you has to put your name in and say what you did and why. The firefighter who went back in. The neighbor who fed people on nothing. Those people are invisible to every system that exists. This pool is for them.',
-              },
             ].map(({ icon, title, body }) => (
               <div key={title} style={{ background: '#fff', borderRadius: 12, padding: 18, border: '1px solid #E5E7EB' }}>
                 <div style={{ fontSize: 24, marginBottom: 10 }}>{icon}</div>
