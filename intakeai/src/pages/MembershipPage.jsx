@@ -74,7 +74,7 @@ export default function MembershipPage() {
           </p>
           <div className="inline-flex items-baseline gap-2 bg-gray-900 border border-violet-700/40 rounded-2xl px-8 py-5">
             <span className="text-5xl font-black text-white">$25</span>
-            <span className="text-gray-400 text-sm font-semibold">/ membership</span>
+            <span className="text-gray-400 text-sm font-semibold">/ year</span>
           </div>
         </div>
       </section>
@@ -183,7 +183,7 @@ export default function MembershipPage() {
                 Join BrantVale
               </h2>
               <p className="text-sm text-gray-300 mb-6">
-                Fill this out and we'll reach out to complete your membership. $25 to join.
+                Fill this out and we'll reach out to complete your membership. $25 per year.
               </p>
               <form onSubmit={handleJoin} className="space-y-4">
                 <div>
