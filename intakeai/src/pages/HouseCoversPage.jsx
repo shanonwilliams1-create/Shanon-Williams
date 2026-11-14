@@ -574,6 +574,7 @@ function CoverCatalog() {
         <h2 className="text-3xl font-black mb-3">The Cover Shop</h2>
         <div className="flex flex-wrap items-center gap-3 mb-10">
           <p className="text-gray-400 text-sm">Pick a cover off the shelf. Tap any book to take a closer look.</p>
+          <span className="text-xs font-semibold px-3 py-1 rounded-full bg-amber-900/30 text-amber-200 border border-amber-700/40">🔒 Sold once — pulled from shelf at purchase</span>
           <div className="flex items-center gap-2 flex-shrink-0">
             <span className="px-3 py-1 rounded-full text-sm font-bold bg-amber-900/40 text-amber-200 border border-amber-700/50">$39 per cover</span>
             <span className="px-3 py-1 rounded-full text-sm font-semibold bg-gray-800 text-gray-300 border border-white/10">+ $5.99 text &amp; title lettering</span>
@@ -723,6 +724,33 @@ export default function HouseCoversPage() {
                className="inline-flex items-center gap-2 px-8 py-4 font-semibold text-gray-300 border border-gray-700 hover:border-gray-500 hover:text-white rounded-xl transition-colors">
               Browse the Catalog
             </a>
+          </div>
+        </div>
+      </section>
+
+      {/* Exclusivity Promise */}
+      <section className="px-5 pb-10">
+        <div className="max-w-4xl mx-auto grid sm:grid-cols-3 gap-4">
+          <div className="bg-gray-900 border border-amber-700/30 rounded-2xl p-5">
+            <p className="text-amber-300 text-lg mb-2">🔒</p>
+            <p className="font-black text-white text-sm mb-1.5">Sold Once. Gone Forever.</p>
+            <p className="text-xs text-gray-400 leading-relaxed">
+              Every pre-made cover on this shelf comes down the moment it's purchased. It won't be listed again, sold to anyone else, or reused in any form. When it's yours, it's only yours.
+            </p>
+          </div>
+          <div className="bg-gray-900 border border-violet-800/30 rounded-2xl p-5">
+            <p className="text-violet-300 text-lg mb-2">✍️</p>
+            <p className="font-black text-white text-sm mb-1.5">Custom Work Is Exclusive Too.</p>
+            <p className="text-xs text-gray-400 leading-relaxed">
+              Bring us your specs and we'll build your cover from scratch. That design won't be remade for another author — not sold, not copied, not repurposed. It's built for your book and that's where it stays.
+            </p>
+          </div>
+          <div className="bg-gray-900 border border-emerald-800/30 rounded-2xl p-5">
+            <p className="text-emerald-300 text-lg mb-2">🤝</p>
+            <p className="font-black text-white text-sm mb-1.5">No Reselling. No Exceptions.</p>
+            <p className="text-xs text-gray-400 leading-relaxed">
+              We don't have a resell pile. We don't recycle designs. That's not how we work. What you buy from BrantVale is yours, full stop.
+            </p>
           </div>
         </div>
       </section>
