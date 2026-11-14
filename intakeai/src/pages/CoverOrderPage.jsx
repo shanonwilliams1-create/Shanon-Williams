@@ -269,6 +269,8 @@ export default function CoverOrderPage() {
   const [browseExpiry, setBrowseExpiry] = useState('');
   const [refCode, setRefCode] = useState('');
   const [referredBy, setReferredBy] = useState('');
+  const [storeCredit, setStoreCredit] = useState(0);
+  const [appliedCredit, setAppliedCredit] = useState(false);
   const [rush, setRush] = useState(false);
   const [sectionNotes, setSectionNotes] = useState({});
   function updateNote(key, val) { setSectionNotes(prev => ({ ...prev, [key]: val })); }
@@ -336,7 +338,8 @@ export default function CoverOrderPage() {
   const codeDiscountAmount = subtotal * (appliedCodes.length * DISCOUNT_PER_CODE);
   const discountAmount = checkerDiscountAmount + gameDiscountAmount + browseDiscountAmount + adPageDiscountAmount + codeDiscountAmount;
   const discountRate = discountAmount / (subtotal || 1);
-  const orderTotal = subtotal - discountAmount;
+  const creditApplied = appliedCredit ? Math.min(storeCredit, Math.max(0, subtotal - discountAmount)) : 0;
+  const orderTotal = Math.max(0, subtotal - discountAmount - creditApplied);
 
   const needsPrint = form.coverTypes.some(t => COVER_TYPES.find(c => c.id === t)?.isPrint);
 
@@ -375,6 +378,7 @@ export default function CoverOrderPage() {
       data.append('discountCodes', appliedCodes.join(', '));
       data.append('referralCode', refCode || '');
       data.append('referredBy', referredBy || '');
+      data.append('creditUsed', creditApplied.toFixed(2));
       data.append('discountPercent', (discountRate * 100).toFixed(0) + '%');
       data.append('discountAmount', discountAmount.toFixed(2));
       data.append('orderTotal', orderTotal.toFixed(2));
@@ -736,10 +740,29 @@ export default function CoverOrderPage() {
               </div>
             )}
 
+            {/* Store credit */}
+            {storeCredit > 0 && (
+              <div className="flex items-center justify-between text-sm pt-3 gap-3">
+                <div className="flex items-center gap-2 flex-1 min-w-0">
+                  <input
+                    type="checkbox"
+                    id="applyCredit"
+                    checked={appliedCredit}
+                    onChange={e => setAppliedCredit(e.target.checked)}
+                    className="accent-violet-500 w-4 h-4 shrink-0"
+                  />
+                  <label htmlFor="applyCredit" className="text-violet-300 font-semibold cursor-pointer">
+                    Apply ${storeCredit.toFixed(2)} store credit
+                  </label>
+                </div>
+                {appliedCredit && <span className="text-violet-300 font-bold shrink-0">−${creditApplied.toFixed(2)}</span>}
+              </div>
+            )}
+
             <div className="border-t border-white/10 pt-4 flex justify-between items-center">
               <span className="font-black text-white">Total</span>
               <div className="text-right">
-                {discountAmount > 0 && (
+                {(discountAmount > 0 || creditApplied > 0) && (
                   <p className="text-xs text-gray-300 line-through">${subtotal.toFixed(2)}</p>
                 )}
                 <span className="font-black text-2xl text-violet-300">${orderTotal.toFixed(2)}</span>
@@ -769,7 +792,16 @@ export default function CoverOrderPage() {
             </Field>
             <Field label="Email Address" required>
               <input className={inputClass} type="email" placeholder="you@example.com" value={form.email}
-                     onChange={e => set('email', e.target.value)} />
+                     onChange={e => set('email', e.target.value)}
+                     onBlur={async e => {
+                       const em = e.target.value.trim();
+                       if (!em || !/\S+@\S+\.\S+/.test(em)) return;
+                       try {
+                         const r = await fetch(`/api/referral/credit?email=${encodeURIComponent(em)}`);
+                         const j = await r.json();
+                         setStoreCredit(j.credit || 0);
+                       } catch {}
+                     }} />
             </Field>
           </div>
           <Field label="Phone Number" hint="Optional — for quick questions">

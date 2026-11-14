@@ -32500,6 +32500,93 @@ async function lazyCoverOrderUpload(req, res, next) {
   _coverOrderMiddleware(req, res, next);
 }
 
+// ============================================================
+// Referral tracking — file-based store
+// ============================================================
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
+
+const REFERRAL_DATA_DIR  = join(__dirname, 'data');
+const REFERRAL_DATA_FILE = join(REFERRAL_DATA_DIR, 'referrals.json');
+
+function readReferralStore() {
+  try {
+    if (existsSync(REFERRAL_DATA_FILE)) return JSON.parse(readFileSync(REFERRAL_DATA_FILE, 'utf8'));
+  } catch {}
+  return {};
+}
+function writeReferralStore(data) {
+  try {
+    if (!existsSync(REFERRAL_DATA_DIR)) mkdirSync(REFERRAL_DATA_DIR, { recursive: true });
+    writeFileSync(REFERRAL_DATA_FILE, JSON.stringify(data, null, 2));
+  } catch (e) { console.error('[referrals] write error:', e.message); }
+}
+
+// Called from /refer page when someone generates their code
+app.post('/api/referral/register', express.json(), (req, res) => {
+  const { name, email, code } = req.body || {};
+  if (!name || !email || !code) return res.status(400).json({ error: 'name, email, code required' });
+  const store = readReferralStore();
+  if (!store[code]) {
+    store[code] = { name: String(name).slice(0, 100), email: String(email).slice(0, 200).toLowerCase().trim(), count: 0, credits: 0, milestonesHit: [], createdAt: new Date().toISOString() };
+    writeReferralStore(store);
+  }
+  res.json({ ok: true, code });
+});
+
+// Called from checkout page — check store credit balance for an email
+app.get('/api/referral/credit', (req, res) => {
+  const email = (req.query.email || '').toLowerCase().trim();
+  if (!email) return res.status(400).json({ error: 'email required' });
+  const store = readReferralStore();
+  let credit = 0;
+  for (const entry of Object.values(store)) {
+    if (entry.email === email) credit += (entry.credits || 0);
+  }
+  res.json({ credit: Math.max(0, credit) });
+});
+
+async function handleReferralMilestones(code, creditUsed) {
+  try {
+    const store = readReferralStore();
+    const entry = store[code];
+    if (!entry) return;
+
+    entry.count = (entry.count || 0) + 1;
+    if (creditUsed > 0) entry.credits = Math.max(0, (entry.credits || 0) - creditUsed);
+
+    const count = entry.count;
+    const hit = m => !entry.milestonesHit.includes(m);
+    const notifyTo = process.env.COVERS_EMAIL || NOTIFY_EMAIL;
+
+    // 1 referral → $10 store credit → email referrer
+    if (count >= 1 && hit(1)) {
+      entry.milestonesHit.push(1);
+      entry.credits = (entry.credits || 0) + 10;
+      const html = `<div style="font-family:sans-serif;background:#111827;color:#f3f4f6;padding:32px;max-width:600px;margin:0 auto;border-radius:12px"><h1 style="color:#a78bfa;margin:0 0 8px">You earned $10 store credit!</h1><p style="color:#d1d5db">Hi ${entry.name},</p><p style="color:#d1d5db">Someone you referred just placed an order at Brantvale — that's your first referral. <strong style="color:#fff">$10 store credit</strong> has been added to your account.</p><p style="color:#d1d5db">It'll apply automatically at checkout next time you order. Keep sharing and you'll unlock more!</p><p style="color:#6b7280;font-size:13px;margin-top:24px">— Brantvale House Covers &amp; More</p></div>`;
+      await sendHtmlEmail(entry.email, 'You earned $10 Brantvale store credit!', html, `Hi ${entry.name}, your first referral just came in. $10 store credit has been added to your account — it applies automatically at checkout.`).catch(() => {});
+    }
+
+    // 5 referrals → $50 store credit → email referrer
+    if (count >= 5 && hit(5)) {
+      entry.milestonesHit.push(5);
+      entry.credits = (entry.credits || 0) + 50;
+      const html = `<div style="font-family:sans-serif;background:#111827;color:#f3f4f6;padding:32px;max-width:600px;margin:0 auto;border-radius:12px"><h1 style="color:#a78bfa;margin:0 0 8px">$50 store credit — you hit 5 referrals!</h1><p style="color:#d1d5db">Hi ${entry.name},</p><p style="color:#d1d5db">You've referred 5 customers to Brantvale. <strong style="color:#fff">$50 store credit</strong> is now in your account.</p><p style="color:#d1d5db">It applies automatically the next time you shop. No code needed — just enter the email you used to generate your referral link.</p><p style="color:#6b7280;font-size:13px;margin-top:24px">— Brantvale House Covers &amp; More</p></div>`;
+      await sendHtmlEmail(entry.email, 'You hit 5 referrals — $50 store credit added!', html, `Hi ${entry.name}, you hit 5 referrals! $50 store credit is now in your account and applies automatically at checkout.`).catch(() => {});
+    }
+
+    // 10, 20, 30, 40... → email Shanon
+    for (const milestone of [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]) {
+      if (count >= milestone && hit(milestone)) {
+        entry.milestonesHit.push(milestone);
+        const html = `<div style="font-family:sans-serif;background:#111827;color:#f3f4f6;padding:32px;max-width:600px;margin:0 auto;border-radius:12px"><h1 style="color:#fbbf24;margin:0 0 8px">🎯 ${entry.name} hit ${milestone} referrals</h1><table style="width:100%;border-collapse:collapse;background:#1f2937;border-radius:8px;overflow:hidden"><tr><td style="padding:7px 12px;color:#9ca3af">Name</td><td style="padding:7px 12px;color:#f3f4f6">${entry.name}</td></tr><tr><td style="padding:7px 12px;color:#9ca3af">Email</td><td style="padding:7px 12px;color:#f3f4f6">${entry.email}</td></tr><tr><td style="padding:7px 12px;color:#9ca3af">Total Referrals</td><td style="padding:7px 12px;color:#f3f4f6">${count}</td></tr><tr><td style="padding:7px 12px;color:#9ca3af">Code</td><td style="padding:7px 12px;color:#f3f4f6;font-family:monospace">${code}</td></tr></table><p style="color:#d1d5db;margin-top:16px">Time to reach out — you know what to do.</p></div>`;
+        await sendHtmlEmail(notifyTo, `🎯 ${entry.name} hit ${milestone} referrals — reach out`, html, `${entry.name} (${entry.email}) just hit ${milestone} referrals with code ${code}. Time to reach out.`).catch(() => {});
+      }
+    }
+
+    writeReferralStore(store);
+  } catch (e) { console.error('[referral milestones]', e.message); }
+}
+
 // Rush button — fires the moment a customer taps "I need it right now",
 // before they finish the order form. Texts and emails Shanon right away.
 const rushAlertTimes = new Map(); // ip -> last alert time, to stop button-mashing
@@ -32600,6 +32687,11 @@ app.post('/api/cover-order', lazyCoverOrderUpload, async (req, res) => {
     }
 
     res.json({ ok: true });
+
+    // Fire referral tracking after responding so it doesn't delay the customer
+    if (f.referralCode) {
+      handleReferralMilestones(f.referralCode, parseFloat(f.creditUsed) || 0).catch(() => {});
+    }
   } catch (err) {
     console.error('[cover-order]', err);
     res.status(500).json({ error: err.message || 'Server error' });

@@ -39,7 +39,7 @@ export default function ReferralPage() {
     } catch {}
   }, []);
 
-  function generate(e) {
+  async function generate(e) {
     e.preventDefault();
     if (!name.trim() || !email.trim()) {
       setError('Enter your name and email to generate your code.');
@@ -55,6 +55,14 @@ export default function ReferralPage() {
     try {
       localStorage.setItem('bv_ref_code', newCode);
       localStorage.setItem('bv_ref_name', name.trim());
+    } catch {}
+    // Register with backend so we can track referrals and credits
+    try {
+      await fetch('/api/referral/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim(), email: email.trim(), code: newCode }),
+      });
     } catch {}
   }
 
