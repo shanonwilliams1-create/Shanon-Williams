@@ -368,7 +368,7 @@ export default function AdvertisePage() {
             Email us. Tell us which placement, which issue, and what you're selling.
             We'll confirm availability and walk you through the rest.
           </p>
-          <div style={s.ctaEmail}>ads@brantvale.com</div>
+          <div style={s.ctaEmail}>hello@brantvale.com</div>
         </div>
       </div>
     </div>
