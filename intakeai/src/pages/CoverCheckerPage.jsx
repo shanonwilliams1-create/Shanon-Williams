@@ -614,7 +614,7 @@ function BookInteriorChecker() {
         <a href="/cover-order"
           className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-sm transition-colors">
           <ShoppingBag size={16} />
-          Order Interior File Check &amp; Fix
+          Order Interior File Prep — $4.99
         </a>
       </div>
 
@@ -625,8 +625,8 @@ function BookInteriorChecker() {
             Publication Pass Guarantee
           </span>
           <h3 className="text-xl font-black text-white mt-3 leading-snug">
-            BrantVale checks it and preps it.<br />
-            <span className="text-violet-300">Platform rejects it — refund + free redo.</span>
+            BrantVale preps it for $4.99.<br />
+            <span className="text-violet-300">Platform rejects it — full refund + free redo.</span>
           </h3>
         </div>
         <div className="bg-gray-900/80 px-6 py-5 text-sm text-gray-300 space-y-3">
@@ -908,11 +908,11 @@ function ColoringChecker() {
                   </p>
                   <p className="text-sm text-gray-300 mb-3">Your art needs to be extended or scaled up to fill the bleed zone. BrantVale can fix this for you.</p>
                   <a href="/cover-order" className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold transition-colors">
-                    <ShoppingBag size={14} /> Get it fixed by BrantVale
+                    <ShoppingBag size={14} /> Get it fixed — $20.00
                   </a>
                   <p className="text-xs text-gray-500 mt-2">
                     If we fix it and KDP still rejects it for bleed — bring back the rejection screenshot and we redo it free.
-                    The service fee is not refunded; the guarantee is on the result.
+                    The $20 service fee is not refunded; the guarantee is on the result.
                   </p>
                 </div>
               </div>
@@ -1066,9 +1066,9 @@ function MarriageService() {
           className="inline-flex items-center justify-center gap-2 px-8 py-4 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-base transition-colors w-full"
         >
           <ShoppingBag size={18} />
-          Order Text + Art Marriage Service
+          Order Text + Art Marriage — $15.99
         </a>
-        <p className="text-xs text-gray-400">KDP pass guarantee included with every marriage order.</p>
+        <p className="text-xs text-gray-400">KDP pass guarantee included. Redo free if rejected — service fee stays.</p>
       </div>
     </div>
   );
@@ -1776,6 +1776,26 @@ export default function CoverCheckerPage() {
               </a>
               <p className="text-xs text-gray-300 mt-3 text-center">
                 Discount is saved in this browser. Come back any time before {checkerExpiryStr} to use it.
+              </p>
+            </div>
+          )}
+
+          {/* Cover prep service */}
+          {imgDims && checks.length > 0 && (
+            <div className="bg-gray-900 rounded-xl border border-gray-800 p-5">
+              <h3 className="text-xs font-bold text-white mb-1 uppercase tracking-wider">Already Have Your Cover?</h3>
+              <p className="text-sm text-gray-300 mb-3">
+                Have BrantVale prep and size your cover file to spec — $4.99. If we prep it and the platform still rejects it for formatting reasons, bring the rejection back and we redo it free.
+              </p>
+              <a
+                href="/cover-order"
+                className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 border border-gray-700 hover:border-violet-600 text-white font-semibold text-sm transition-colors"
+              >
+                <ShoppingBag className="w-4 h-4" />
+                Cover Prep Service — $4.99
+              </a>
+              <p className="text-xs text-gray-500 mt-2 text-center">
+                Bring your own cover · BrantVale sizes it, checks it, hands it back ready to upload
               </p>
             </div>
           )}
