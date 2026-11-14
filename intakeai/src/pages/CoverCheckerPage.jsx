@@ -910,6 +910,10 @@ function ColoringChecker() {
                   <a href="/cover-order" className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold transition-colors">
                     <ShoppingBag size={14} /> Get it fixed by BrantVale
                   </a>
+                  <p className="text-xs text-gray-500 mt-2">
+                    If we fix it and KDP still rejects it for bleed — bring back the rejection screenshot and we redo it free.
+                    The service fee is not refunded; the guarantee is on the result.
+                  </p>
                 </div>
               </div>
             </div>
@@ -1033,7 +1037,8 @@ function MarriageService() {
             <li className="flex items-start gap-2"><span className="text-violet-400 mt-0.5 flex-shrink-0">→</span> We redo the layout and deliver a new file at no additional charge</li>
           </ul>
           <p className="text-gray-400 text-xs border-t border-white/10 pt-3">
-            Guarantee applies to KDP formatting and layout rejections. Does not cover content, copyright, or rejections unrelated to the layout work BrantVale performed.
+            The service fee is not refunded — the guarantee is on the work. We keep going until it passes.
+            Applies to KDP formatting and layout rejections. Does not cover content, copyright, or rejections unrelated to the layout work BrantVale performed.
           </p>
         </div>
       </div>
