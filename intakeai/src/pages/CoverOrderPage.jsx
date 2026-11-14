@@ -136,6 +136,20 @@ function FormSection({ title, children }) {
   );
 }
 
+function SectionNote({ noteKey, value, onChange }) {
+  return (
+    <div className="pt-4 border-t border-white/5">
+      <textarea
+        className="w-full bg-gray-800/50 border border-white/5 text-gray-300 rounded-xl px-3 py-2.5 text-sm placeholder-gray-600 focus:outline-none focus:border-violet-500/40 focus:ring-1 focus:ring-violet-500/20 resize-none transition-colors"
+        rows={2}
+        placeholder="Anything to add for this section?"
+        value={value}
+        onChange={e => onChange(noteKey, e.target.value)}
+      />
+    </div>
+  );
+}
+
 function Field({ label, required, children, hint }) {
   return (
     <div>
@@ -188,7 +202,7 @@ function RushPanel({ rush, setRush, form }) {
     }).catch(() => {});
   }
 
-  const smsBody = encodeURIComponent(`RUSH: I'm a Brantvale customer and I need a cover right now. ${form.name ? 'Name: ' + form.name : ''}`);
+  const smsBody = encodeURIComponent(`RUSH: I'm a BrantVale customer and I need a cover right now. ${form.name ? 'Name: ' + form.name : ''}`);
   const mailSubject = encodeURIComponent('RUSH — I need a cover right now');
 
   if (!rush) {
@@ -211,7 +225,7 @@ function RushPanel({ rush, setRush, form }) {
         <p>If I'm free, there may be no rush charge at all. You're our customer, and I want you to come back.</p>
         <p>If I have to stop what I'm doing to get to you, there will be a rush charge. I'll tell you the price first, and you can say no.</p>
         <p><strong>Now reach me all three ways below: call, text, and email.</strong> If I don't pick up, do it again.</p>
-        <p className="bg-red-900/40 rounded-lg p-3">If my iPhone asks why you're calling before it rings, say: <em>"I'm a Brantvale customer and I need a cover right now."</em> That gets you through.</p>
+        <p className="bg-red-900/40 rounded-lg p-3">If my iPhone asks why you're calling before it rings, say: <em>"I'm a BrantVale customer and I need a cover right now."</em> That gets you through.</p>
       </div>
       <div className="grid grid-cols-3 gap-2">
         <a href={`tel:${RUSH_PHONE}`} className="flex flex-col items-center justify-center py-3 rounded-xl bg-white text-red-700 font-black text-sm">📞 Call</a>
@@ -255,6 +269,8 @@ export default function CoverOrderPage() {
   const [browseExpiry, setBrowseExpiry] = useState('');
   const [refCode, setRefCode] = useState('');
   const [rush, setRush] = useState(false);
+  const [sectionNotes, setSectionNotes] = useState({});
+  function updateNote(key, val) { setSectionNotes(prev => ({ ...prev, [key]: val })); }
 
   // Check for checker reward and game reward saved in localStorage
   useEffect(() => {
@@ -372,6 +388,7 @@ export default function CoverOrderPage() {
       data.append('fileFormats', selectedFormats.join(', '));
       interiorFiles.forEach(f => data.append('interiorFile', f));
       referenceFiles.forEach(f => data.append('referenceFile', f));
+      Object.entries(sectionNotes).forEach(([k, v]) => { if (v) data.append(`note_${k}`, v); });
 
       const res = await fetch('/api/cover-order', { method: 'POST', body: data });
       if (!res.ok) throw new Error(await res.text());
@@ -428,7 +445,7 @@ export default function CoverOrderPage() {
       <header className="sticky top-0 z-40 bg-gray-950/95 backdrop-blur border-b border-white/5">
         <div className="max-w-4xl mx-auto px-5 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm text-gray-200 font-medium">
-            <a href="/" className="hover:text-white transition-colors">Brantvale</a>
+            <a href="/" className="hover:text-white transition-colors">BrantVale</a>
             <span className="text-gray-400">/</span>
             <a href="/house-covers" className="hover:text-white transition-colors">House Covers</a>
             <span className="text-gray-400">/</span>
@@ -444,7 +461,7 @@ export default function CoverOrderPage() {
              style={{ background: 'radial-gradient(ellipse at center top, rgba(139,92,246,0.08) 0%, transparent 60%)' }} />
         <div className="relative max-w-2xl mx-auto">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-violet-950/80 border border-violet-800/50 text-violet-300 text-xs font-semibold tracking-wide mb-6">
-            📚 BRANTvale HOUSE COVERS & MORE
+            📚 BrantVale HOUSE COVERS & MORE
           </div>
           <h1 className="text-4xl sm:text-5xl font-black leading-tight mb-4">
             Start Your <span style={{ color: VIOLET }}>Cover Order</span>
@@ -483,6 +500,7 @@ export default function CoverOrderPage() {
               </button>
             ))}
           </div>
+          <SectionNote noteKey="orderType" value={sectionNotes.orderType || ''} onChange={updateNote} />
         </FormSection>
 
         {/* Premade Add-Ons */}
@@ -509,6 +527,7 @@ export default function CoverOrderPage() {
                 </label>
               ))}
             </div>
+            <SectionNote noteKey="addons" value={sectionNotes.addons || ''} onChange={updateNote} />
           </FormSection>
         )}
 
@@ -537,6 +556,7 @@ export default function CoverOrderPage() {
                 </label>
               ))}
             </div>
+            <SectionNote noteKey="complexity" value={sectionNotes.complexity || ''} onChange={updateNote} />
           </FormSection>
         )}
 
@@ -560,6 +580,7 @@ export default function CoverOrderPage() {
                 </label>
               ))}
             </div>
+            <SectionNote noteKey="fileFormat" value={sectionNotes.fileFormat || ''} onChange={updateNote} />
           </FormSection>
         )}
 
@@ -572,7 +593,7 @@ export default function CoverOrderPage() {
               Fill out the rest of this form with as much detail as you can — especially your mood board and reference images — and we'll review it and reach out with a quote.
             </p>
             <div className="bg-amber-950/30 border border-amber-800/30 rounded-xl p-4 text-xs text-amber-200/80 leading-relaxed mb-3">
-              <strong>Discounts do not apply to any handwork covers.</strong> This includes hand-painted, hand-drawn, pencil, colored pencil, and pen & ink. The Cover Checker reward, Cover Vote reward, Browse &amp; Save reward, and Brantvale ad page discount are not valid on handwork orders.
+              <strong>Discounts do not apply to any handwork covers.</strong> This includes hand-painted, hand-drawn, pencil, colored pencil, and pen & ink. The Cover Checker reward, Cover Vote reward, Browse &amp; Save reward, and BrantVale ad page discount are not valid on handwork orders.
             </div>
             <p className="text-xs text-gray-300">
               Want to reach out directly?{' '}
@@ -788,6 +809,7 @@ export default function CoverOrderPage() {
               onChange={e => setRefCode(e.target.value.trim().toUpperCase())}
             />
           </Field>
+          <SectionNote noteKey="yourInfo" value={sectionNotes.yourInfo || ''} onChange={updateNote} />
         </FormSection>
 
         {/* Book Details */}
@@ -820,6 +842,7 @@ export default function CoverOrderPage() {
                       placeholder="What feeling should the cover give the reader?"
                       value={form.mood} onChange={e => set('mood', e.target.value)} />
           </Field>
+          <SectionNote noteKey="bookDetails" value={sectionNotes.bookDetails || ''} onChange={updateNote} />
         </FormSection>
 
         {/* Publishing Platforms */}
@@ -841,6 +864,7 @@ export default function CoverOrderPage() {
           {form.platforms.length === 0 && (
             <p className="text-xs text-violet-300">Select at least one platform</p>
           )}
+          <SectionNote noteKey="platforms" value={sectionNotes.platforms || ''} onChange={updateNote} />
         </FormSection>
 
         {/* Cover Types */}
@@ -862,6 +886,7 @@ export default function CoverOrderPage() {
           {form.coverTypes.length === 0 && (
             <p className="text-xs text-violet-300">Select at least one cover type</p>
           )}
+          <SectionNote noteKey="coverTypes" value={sectionNotes.coverTypes || ''} onChange={updateNote} />
         </FormSection>
 
         {/* Print Specs — only shown when print types selected */}
@@ -918,6 +943,7 @@ export default function CoverOrderPage() {
                        onChange={e => set('customTrimSize', e.target.value)} />
               </Field>
             )}
+            <SectionNote noteKey="printSpecs" value={sectionNotes.printSpecs || ''} onChange={updateNote} />
           </FormSection>
         )}
 
@@ -941,6 +967,7 @@ export default function CoverOrderPage() {
             maxFiles={5}
             icon={Image}
           />
+          <SectionNote noteKey="files" value={sectionNotes.files || ''} onChange={updateNote} />
         </FormSection>
 
         {/* Ad page opt-in — not available for hand-painted */}
@@ -956,7 +983,7 @@ export default function CoverOrderPage() {
             </div>
             <div className="flex-1">
               <div className="flex items-center justify-between gap-3 flex-wrap">
-                <p className="text-base font-black text-white">Let Brantvale include a promotional page in your book</p>
+                <p className="text-base font-black text-white">Let BrantVale include a promotional page in your book</p>
                 <span className="text-emerald-400 font-black text-lg shrink-0">−20%</span>
               </div>
               <p className="text-sm text-gray-200 mt-1 leading-relaxed">
@@ -1009,8 +1036,8 @@ export default function CoverOrderPage() {
       {/* Footer */}
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-4xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <span className="font-bold text-white text-sm">Brantvale House Covers & More</span>
-          <p className="text-xs text-gray-300">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
+          <span className="font-bold text-white text-sm">BrantVale House Covers & More</span>
+          <p className="text-xs text-gray-300">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-300">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>

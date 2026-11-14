@@ -583,7 +583,7 @@ function CoverCatalog() {
         <div className="grid md:grid-cols-2 gap-10 items-center my-16">
           <div>
             <p className="text-xs font-bold tracking-widest text-amber-300 uppercase mb-3">See the Difference</p>
-            <h3 className="text-2xl font-black text-white mb-3">Homemade vs. Brantvale</h3>
+            <h3 className="text-2xl font-black text-white mb-3">Homemade vs. BrantVale</h3>
             <p className="text-gray-400 text-sm leading-relaxed mb-5">
               Drag the handle. Readers judge a book by its cover in about a second. A plain cover gets scrolled past. A genre-ready cover gets the click.
             </p>
@@ -643,7 +643,7 @@ export default function HouseCoversPage() {
       {/* Nav */}
       <header className="sticky top-0 z-40 bg-gray-950/95 backdrop-blur border-b border-white/5">
         <div className="max-w-7xl mx-auto px-5 py-3.5 flex items-center gap-3">
-          <a href="/" className="text-xs text-gray-500 hover:text-white transition-colors">← Brantvale</a>
+          <a href="/" className="text-xs text-gray-500 hover:text-white transition-colors">← BrantVale</a>
           <span className="text-gray-700 text-xs">/</span>
           <div className="flex items-center gap-2 flex-1">
             <div className="w-7 h-7 rounded-lg bg-violet-600 flex items-center justify-center text-white font-black text-xs">📚</div>
@@ -670,7 +670,7 @@ export default function HouseCoversPage() {
         <div className="absolute inset-0 pointer-events-none"
              style={{ background: 'radial-gradient(ellipse at center top, rgba(139,92,246,0.10) 0%, transparent 60%)' }} />
         <div className="relative max-w-3xl mx-auto">
-          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">Brantvale House Covers & More</p>
+          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">BrantVale House Covers & More</p>
           <h1 className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">
             Book Covers for<br />
             <span className="text-violet-400">Independent Authors</span>
@@ -853,8 +853,8 @@ export default function HouseCoversPage() {
       {/* Footer */}
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <a href="/" className="font-bold text-white text-sm hover:text-violet-400 transition-colors">← Brantvale Home</a>
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
+          <a href="/" className="font-bold text-white text-sm hover:text-violet-400 transition-colors">← BrantVale Home</a>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>
