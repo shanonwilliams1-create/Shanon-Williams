@@ -32545,6 +32545,10 @@ app.post('/api/cover-order', lazyCoverOrderUpload, async (req, res) => {
       ['Paper Type',         f.paperType    || '—'],
       ['Trim Size',          f.trimSize === 'custom' ? (f.customTrimSize || 'Custom') : (f.trimSize || '—')],
       ['Notes',              f.notes        || '—'],
+      ['Referral Code',      f.referralCode || '—'],
+      ['Referred By (name)', f.referredBy   || '—'],
+      ['Discount Applied',   f.discountPercent ? `${f.discountPercent} off (${f.discountAmount ? '$'+f.discountAmount+' off' : ''})` : '—'],
+      ['Order Total',        f.orderTotal ? '$'+f.orderTotal : '—'],
       ['Interior File(s)',   interiorFiles.map(x => `${x.originalname} (${(x.size/1024/1024).toFixed(1)} MB)`).join(', ') || 'None'],
       ['Reference File(s)',  referenceFiles.map(x => `${x.originalname} (${(x.size/1024/1024).toFixed(1)} MB)`).join(', ') || 'None'],
     ];

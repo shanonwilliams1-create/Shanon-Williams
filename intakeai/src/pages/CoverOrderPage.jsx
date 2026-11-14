@@ -268,6 +268,7 @@ export default function CoverOrderPage() {
   const [browseDiscount, setBrowseDiscount] = useState(false);
   const [browseExpiry, setBrowseExpiry] = useState('');
   const [refCode, setRefCode] = useState('');
+  const [referredBy, setReferredBy] = useState('');
   const [rush, setRush] = useState(false);
   const [sectionNotes, setSectionNotes] = useState({});
   function updateNote(key, val) { setSectionNotes(prev => ({ ...prev, [key]: val })); }
@@ -373,6 +374,7 @@ export default function CoverOrderPage() {
       data.append('adPageOptIn', adPageOptIn ? 'Yes (20% off)' : 'No');
       data.append('discountCodes', appliedCodes.join(', '));
       data.append('referralCode', refCode || '');
+      data.append('referredBy', referredBy || '');
       data.append('discountPercent', (discountRate * 100).toFixed(0) + '%');
       data.append('discountAmount', discountAmount.toFixed(2));
       data.append('orderTotal', orderTotal.toFixed(2));
@@ -774,12 +776,20 @@ export default function CoverOrderPage() {
             <input className={inputClass} type="tel" placeholder="(555) 000-0000" value={form.phone}
                    onChange={e => set('phone', e.target.value)} />
           </Field>
-          <Field label="Referral Code" hint="If a friend sent you here, enter their code so they get credit">
+          <Field label="Referral Code" hint="If a friend sent you here with a link, their code should auto-fill — or type it in">
             <input
               className={inputClass}
               placeholder="e.g. JOHN4821"
               value={refCode}
               onChange={e => setRefCode(e.target.value.trim().toUpperCase())}
+            />
+          </Field>
+          <Field label="Who sent you?" hint="No code? Just type their name — if they're a Brantvale member we'll find them and give them credit">
+            <input
+              className={inputClass}
+              placeholder="e.g. John Claxton"
+              value={referredBy}
+              onChange={e => setReferredBy(e.target.value)}
             />
           </Field>
           <SectionNote noteKey="yourInfo" value={sectionNotes.yourInfo || ''} onChange={updateNote} />
