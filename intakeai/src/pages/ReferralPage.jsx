@@ -146,13 +146,32 @@ export default function ReferralPage() {
               Real money, sent to your Venmo or PayPal within a day or two of hitting 10.
             </p>
           </div>
+
+          {/* Tier 3 */}
+          <div className="sm:col-span-2 bg-gray-900 border border-amber-700/40 rounded-2xl p-6">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl bg-amber-900/40 border border-amber-700/40 flex items-center justify-center text-xl">
+                👑
+              </div>
+              <div>
+                <p className="font-black text-white text-base">20 Referrals</p>
+                <p className="text-xs text-gray-300">Elite referrer</p>
+              </div>
+            </div>
+            <p className="text-3xl font-black text-amber-300 mb-1">Big Reward</p>
+            <p className="text-sm text-gray-200 mb-3">Something seriously worth your while</p>
+            <p className="text-xs text-gray-300 leading-relaxed">
+              We haven't set the official number yet — but if you hit 20, we're doing something for you.
+              It's worthy of it. Email us at <a href="mailto:hello@brantvale.com" className="text-amber-300">hello@brantvale.com</a> when you hit 20 and we'll work it out.
+            </p>
+          </div>
         </div>
 
         <div className="mt-4 p-4 bg-gray-900 border border-white/5 rounded-xl">
           <p className="text-xs text-gray-300 leading-relaxed text-center">
             Referrals count when the person you sent uses your link and places an order.
             We track it from the order form submissions and pay out as milestones are hit.
-            Both rewards stack — 10 referrals earns both the $50 store credit and the $50 cash.
+            Rewards stack — 10 referrals earns both the $50 store credit and the $50 cash.
           </p>
         </div>
       </section>
@@ -257,6 +276,7 @@ export default function ReferralPage() {
               <div className="text-xs text-gray-300 leading-relaxed space-y-1.5 border-t border-white/5 pt-4">
                 <p><strong className="text-gray-300">5 referrals</strong> → $50 store credit applied to your account</p>
                 <p><strong className="text-gray-300">10 referrals</strong> → $100 cash via Venmo or PayPal, within a day or two</p>
+                <p><strong className="text-amber-300">20 referrals</strong> → Big reward — email us and we'll make it right</p>
                 <p className="text-gray-400 mt-2">
                   Questions? <a href="mailto:hello@brantvale.com" className="text-violet-300 hover:text-violet-300">hello@brantvale.com</a> or <a href="tel:+15126768893" className="text-violet-300 hover:text-violet-300">(512) 676-8893</a>
                 </p>
