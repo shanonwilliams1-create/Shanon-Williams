@@ -83,16 +83,35 @@ const INSIDE_CONTENT = [
   {
     type: 'video',
     title: 'Rap Battle — The House — October Session',
-    desc: 'Members agreed to be recorded. This one went somewhere unexpected. Watch it.',
+    desc: 'Members agreed to be recorded. This one went somewhere unexpected.',
     duration: '3:42',
     ageGated: true,
     tag: '🎤 BrantVale House',
+    aiReport: {
+      summary: 'Selected for high energy variance in the 2:14–2:58 segment. Engagement prediction: top 8% of House content. The exchange at 2:31 is the moment — unrehearsed, direct, authentic. No comparable segment found in prior sessions.',
+      confidence: 94,
+      selected: 'Nov 3, 2026',
+    },
+    participants: [
+      { initials: 'D.R.', status: 'consented' },
+      { initials: 'M.T.', status: 'consented' },
+      { initials: 'K.W.', status: 'pending' },
+    ],
   },
   {
     type: 'recap',
     title: 'Acting Workshop Recap — Guest Instructor Series',
     desc: 'The first session. What happened, what was said, and what\'s coming next.',
     tag: '🎬 House Events',
+    aiReport: {
+      summary: 'Selected for sustained engagement across full session length — unusual for recap format. Reader completion rate predicted at 71%, versus 34% average. The guest instructor\'s approach to failure as a tool is the anchor.',
+      confidence: 88,
+      selected: 'Nov 5, 2026',
+    },
+    participants: [
+      { initials: 'S.W.', status: 'consented' },
+      { initials: 'J.B.', status: 'consented' },
+    ],
   },
 ];
 
@@ -559,29 +578,128 @@ function CommunitySection() {
   );
 }
 
+function ConsentBadge({ participants }) {
+  const total = participants.length;
+  const consented = participants.filter(p => p.status === 'consented').length;
+  const pending = participants.filter(p => p.status === 'pending').length;
+  const declined = participants.filter(p => p.status === 'declined').length;
+  const allClear = consented === total;
+
+  return (
+    <div className="rounded-xl p-4 space-y-3"
+      style={{ background: 'rgba(255,255,255,0.03)', border: `1px solid ${allClear ? 'rgba(16,185,129,0.3)' : 'rgba(245,158,11,0.3)'}` }}>
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-black uppercase tracking-widest"
+            style={{ color: allClear ? '#10b981' : '#f59e0b' }}>
+            {allClear ? '✓ All Consented · Cleared to Run' : `⏳ Awaiting Consent · ${pending} pending`}
+          </span>
+        </div>
+        <span className="text-xs text-gray-500">{consented}/{total} confirmed</span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {participants.map((p, i) => (
+          <div key={i}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold"
+            style={{
+              background: p.status === 'consented' ? 'rgba(16,185,129,0.1)' : p.status === 'declined' ? 'rgba(239,68,68,0.1)' : 'rgba(245,158,11,0.1)',
+              border: `1px solid ${p.status === 'consented' ? 'rgba(16,185,129,0.3)' : p.status === 'declined' ? 'rgba(239,68,68,0.3)' : 'rgba(245,158,11,0.3)'}`,
+              color: p.status === 'consented' ? '#10b981' : p.status === 'declined' ? '#ef4444' : '#f59e0b',
+            }}>
+            <span>{p.initials}</span>
+            <span>{p.status === 'consented' ? '✓' : p.status === 'declined' ? '✗' : '…'}</span>
+          </div>
+        ))}
+      </div>
+      {pending > 0 && (
+        <p className="text-xs text-gray-400 leading-relaxed">
+          BrantVale contacted each participant individually. Content holds until everyone replies. No human reviewed the footage to select it — see AI report below.
+        </p>
+      )}
+      {declined > 0 && (
+        <p className="text-xs text-gray-400 leading-relaxed">
+          One or more participants declined. Their appearance will be handled creatively before this runs — their call, their terms.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function AIReport({ report, expanded, onToggle }) {
+  return (
+    <div className="rounded-xl overflow-hidden"
+      style={{ border: '1px solid rgba(99,102,241,0.3)', background: 'rgba(99,102,241,0.05)' }}>
+      <button
+        onClick={onToggle}
+        className="w-full flex items-center justify-between px-4 py-3 text-left"
+      >
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-black uppercase tracking-widest text-indigo-400">⚡ Why AI picked this</span>
+          <span className="text-xs px-2 py-0.5 rounded-full font-bold"
+            style={{ background: 'rgba(99,102,241,0.2)', color: '#818cf8' }}>
+            {report.confidence}% confidence
+          </span>
+        </div>
+        <ChevronRight size={14} className="text-indigo-400 transition-transform"
+          style={{ transform: expanded ? 'rotate(90deg)' : 'rotate(0deg)' }} />
+      </button>
+      {expanded && (
+        <div className="px-4 pb-4 space-y-2">
+          <p className="text-sm text-gray-300 leading-relaxed">{report.summary}</p>
+          <div className="flex items-center gap-4 text-xs text-gray-500 pt-1">
+            <span>Selected {report.selected}</span>
+            <span>·</span>
+            <span>No human reviewed this content to make this selection</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function BrantValeInsideSection() {
+  const [expandedReports, setExpandedReports] = useState({});
+
+  function toggleReport(i) {
+    setExpandedReports(prev => ({ ...prev, [i]: !prev[i] }));
+  }
+
+  const allConsented = item => item.participants.every(p => p.status === 'consented');
+
   return (
     <div className="space-y-5">
-      <p className="text-gray-400 text-sm">What's happening in the House. Real footage, real people. Members agreed to be recorded.</p>
+      <div className="rounded-xl p-4 text-sm leading-relaxed"
+        style={{ background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.2)' }}>
+        <span className="text-amber-300 font-black">How this works.</span>
+        <span className="text-gray-300"> AI selects content from House recordings. No human watches the footage to pick it. Every person in the content gets contacted individually — told what AI found and why, what they'd be paid, and asked for consent. It doesn't run until everyone says yes.</span>
+      </div>
+
       {INSIDE_CONTENT.map((item, i) => (
         <div key={i} className="rounded-2xl overflow-hidden"
           style={{ background: '#0b1629', border: '1px solid #1e3a5f' }}>
-          <div className="p-5">
-            <div className="text-xs font-black uppercase tracking-widest mb-2" style={{ color: '#f59e0b' }}>
-              {item.tag}
+          <div className="p-5 space-y-4">
+            <div>
+              <div className="text-xs font-black uppercase tracking-widest mb-2" style={{ color: '#f59e0b' }}>
+                {item.tag}
+              </div>
+              <div className="font-black text-white text-base mb-1">{item.title}</div>
+              <p className="text-gray-300 text-sm leading-relaxed">{item.desc}</p>
             </div>
-            <div className="font-black text-white text-base mb-1">{item.title}</div>
-            <p className="text-gray-300 text-sm leading-relaxed mb-4">{item.desc}</p>
-            {item.type === 'video' && (
+
+            <AIReport report={item.aiReport} expanded={!!expandedReports[i]} onToggle={() => toggleReport(i)} />
+
+            <ConsentBadge participants={item.participants} />
+
+            {allConsented(item) && item.type === 'video' && (
               <div>
                 {item.ageGated && (
-                  <div className="rounded-xl p-3 mb-3 text-xs text-amber-200"
+                  <div className="rounded-xl p-3 text-xs text-amber-200"
                     style={{ background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)' }}>
-                    🔞 This content contains strong language. 18+ to watch.
+                    🔞 Strong language. 18+ to watch.
                   </div>
                 )}
-                <div className="rounded-xl flex items-center justify-center cursor-pointer group transition-colors"
-                  style={{ height: 120, background: 'rgba(255,255,255,0.03)', border: '1px dashed #374151' }}>
+                <div className="rounded-xl flex items-center justify-center cursor-pointer group transition-colors mt-3"
+                  style={{ height: 110, background: 'rgba(255,255,255,0.03)', border: '1px dashed #374151' }}>
                   <div className="flex items-center gap-3 text-gray-400 group-hover:text-white transition-colors">
                     <div className="w-12 h-12 rounded-full border-2 border-current flex items-center justify-center">
                       <Play size={20} className="ml-1" />
@@ -594,7 +712,18 @@ function BrantValeInsideSection() {
                 </div>
               </div>
             )}
-            {item.type === 'recap' && (
+
+            {!allConsented(item) && (
+              <div className="rounded-xl flex items-center justify-center"
+                style={{ height: 90, background: 'rgba(255,255,255,0.02)', border: '1px dashed rgba(255,255,255,0.08)' }}>
+                <div className="text-center">
+                  <div className="text-gray-500 text-sm font-bold">Held — pending consent</div>
+                  <div className="text-gray-600 text-xs mt-1">Content releases when all participants confirm</div>
+                </div>
+              </div>
+            )}
+
+            {allConsented(item) && item.type === 'recap' && (
               <button className="text-sm font-bold text-amber-400 flex items-center gap-1 hover:text-amber-300 transition-colors">
                 Read the recap <ChevronRight size={16} />
               </button>
