@@ -270,7 +270,10 @@ export default function MembershipPage() {
             </div>
 
             <p className="text-sm text-gray-300 leading-relaxed mb-4">
-              When BrantVale comes into your school, every teacher gets notified — not just the grade we're focused on, every grade, 3rd through 12th. If you want to tutor students through the platform, you can. Thirty-minute sessions, your subject, your availability. BrantVale connects you with the students and handles the logistics.
+              BrantVale's first target is third grade — 8-year-olds. When we approach a school or district, we ask them to push this program to their teachers. The school distributes it. That means if your school is in the program, your administration will let you know — and when they do, this is what they're pointing you toward.
+            </p>
+            <p className="text-sm text-gray-300 leading-relaxed mb-4">
+              Third grade is where we start. The goal is to reach every grade eventually, but right now it's the 8-year-olds. If you teach any grade and you want to tutor through BrantVale, sign up now — when your school comes on board, you'll already be there.
             </p>
 
             <div className="bg-gray-800 border border-amber-700/20 rounded-xl p-4 mb-5">
