@@ -1046,15 +1046,31 @@ export default function CoverOrderPage() {
             After you submit, Square will email you a secure payment link. You pay through that — we never see your card number.
           </p>
 
-          {/* Can't pay right now */}
-          <div className="mt-5 bg-gray-900 border border-white/5 rounded-xl px-5 py-4 text-center">
-            <p className="text-sm text-gray-200 font-semibold mb-1">Money tight right now?</p>
-            <p className="text-xs text-gray-300 leading-relaxed">
-              Don't let that stop you from getting your book done.{' '}
-              <a href="tel:+15126768893" className="text-violet-300 hover:underline">(512) 676-8893</a> or{' '}
-              <a href="mailto:hello@brantvale.com" className="text-violet-300 hover:underline">hello@brantvale.com</a>{' '}
-              — reach out directly and we'll figure something out. No judgment.
+          {/* Shanon's story */}
+          <div className="mt-6 bg-gray-900 border border-violet-900/40 rounded-xl px-5 py-5">
+            <p className="text-sm font-black text-white mb-3">Can't afford it right now? Read this.</p>
+            <p className="text-xs text-gray-300 leading-relaxed mb-3">
+              Shanon Glenn Williams is a self-publishing author. When he got started, he couldn't buy
+              anything — so he made his own covers. Were they as good as what a real store could do?
+              Probably not. He'll tell you straight up they weren't. But that's exactly why this place
+              exists.
             </p>
+            <p className="text-xs text-gray-300 leading-relaxed mb-3">
+              If you're in that situation — or you know an author who is — this is the spot for that.
+              Reach out to Shanon directly. Call, text, or email. He knows what it's like and he'll
+              find a way to make it happen. There's no handout, but there is a conversation — and
+              something can be worked out.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2 mt-4">
+              <a href="tel:+15126768893"
+                 className="flex-1 text-center py-2.5 rounded-lg bg-violet-900/50 border border-violet-700/40 text-violet-200 text-xs font-bold hover:bg-violet-900/70 transition-colors">
+                📞 Call or Text — (512) 676-8893
+              </a>
+              <a href="mailto:hello@brantvale.com"
+                 className="flex-1 text-center py-2.5 rounded-lg bg-gray-800 border border-white/10 text-gray-200 text-xs font-bold hover:bg-gray-700 transition-colors">
+                ✉️ hello@brantvale.com
+              </a>
+            </div>
           </div>
         </div>
       </form>
