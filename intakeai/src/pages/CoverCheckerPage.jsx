@@ -1,6 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Upload, CheckCircle, XCircle, AlertCircle, Info, RefreshCw, FileText, Tag, ShoppingBag } from 'lucide-react';
+import { ArrowLeft, Upload, CheckCircle, XCircle, AlertCircle, Info, RefreshCw, FileText, Tag, ShoppingBag, BookOpen, Layers } from 'lucide-react';
 
 // ─── Platform specs ────────────────────────────────────────────────────────────
 const PLATFORMS = [
@@ -382,6 +382,418 @@ function drawPreview(canvas, imgEl, coverType, printDims) {
   });
 }
 
+// ─── Coloring Page Checker ────────────────────────────────────────────────────
+function ColoringChecker() {
+  const fileInputRef = useRef(null);
+  const canvasRef = useRef(null);
+  const imgRef = useRef(null);
+  const [imgFile, setImgFile] = useState(null);
+  const [imgDims, setImgDims] = useState(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [trimId, setTrimId] = useState('8.5x11');
+
+  const BLEED = 0.125;
+  const trim = TRIM_SIZES.find(t => t.id === trimId);
+  const reqW = trim ? Math.ceil((trim.w + BLEED * 2) * 300) : 0;
+  const reqH = trim ? Math.ceil((trim.h + BLEED * 2) * 300) : 0;
+
+  const widthOk = imgDims ? imgDims.w >= reqW : false;
+  const heightOk = imgDims ? imgDims.h >= reqH : false;
+  const shortWpx = imgDims ? Math.max(0, reqW - imgDims.w) : 0;
+  const shortHpx = imgDims ? Math.max(0, reqH - imgDims.h) : 0;
+
+  useEffect(() => {
+    if (imgDims) {
+      try {
+        const d = new Date();
+        localStorage.setItem('bv_checker_expiry', new Date(d.getFullYear(), d.getMonth() + 1, 1).toISOString());
+      } catch {}
+    }
+  }, [imgDims]);
+
+  const loadImage = useCallback((file) => {
+    if (!file || !file.type.startsWith('image/')) return;
+    setImgFile(file);
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      imgRef.current = img;
+      setImgDims({ w: img.naturalWidth, h: img.naturalHeight });
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !imgRef.current || !trim) return;
+    const ctx = canvas.getContext('2d');
+    const CW = canvas.width;
+    const CH = canvas.height;
+    ctx.clearRect(0, 0, CW, CH);
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(0, 0, CW, CH);
+
+    const pad = 24;
+    const legendH = 50;
+    const availW = CW - pad * 2;
+    const availH = CH - pad * 2 - legendH;
+    const scale = Math.min(availW / reqW, availH / reqH);
+    const dw = reqW * scale;
+    const dh = reqH * scale;
+    const ox = (CW - dw) / 2;
+    const oy = pad;
+
+    ctx.fillStyle = '#2d1b69';
+    ctx.fillRect(ox, oy, dw, dh);
+
+    const imgEl = imgRef.current;
+    const iScale = Math.min(dw / imgEl.naturalWidth, dh / imgEl.naturalHeight);
+    const iw = imgEl.naturalWidth * iScale;
+    const ih = imgEl.naturalHeight * iScale;
+    const ix = ox + (dw - iw) / 2;
+    const iy = oy + (dh - ih) / 2;
+    ctx.drawImage(imgEl, ix, iy, iw, ih);
+
+    const bleedPx = BLEED * scale * 300;
+
+    if (!widthOk || !heightOk) {
+      ctx.fillStyle = 'rgba(220,38,38,0.4)';
+      if (ix > ox) ctx.fillRect(ox, oy, ix - ox, dh);
+      if (ix + iw < ox + dw) ctx.fillRect(ix + iw, oy, (ox + dw) - (ix + iw), dh);
+      if (iy > oy) ctx.fillRect(ox, oy, dw, iy - oy);
+      if (iy + ih < oy + dh) ctx.fillRect(ox, iy + ih, dw, (oy + dh) - (iy + ih));
+    }
+
+    ctx.strokeStyle = 'rgba(220,38,38,0.9)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 3]);
+    ctx.strokeRect(ox, oy, dw, dh);
+    ctx.setLineDash([]);
+
+    ctx.strokeStyle = 'rgba(250,204,21,0.9)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 4]);
+    ctx.strokeRect(ox + bleedPx, oy + bleedPx, dw - bleedPx * 2, dh - bleedPx * 2);
+    ctx.setLineDash([]);
+
+    const ly = oy + dh + 10;
+    const legendItems = [
+      { stroke: 'rgba(220,38,38,0.9)', label: 'Bleed edge' },
+      { stroke: 'rgba(250,204,21,0.9)', label: 'Trim / cut line' },
+    ];
+    if (!widthOk || !heightOk) legendItems.push({ fill: 'rgba(220,38,38,0.4)', label: 'Art missing here' });
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'left';
+    let lx = ox;
+    legendItems.forEach(item => {
+      if (item.fill) {
+        ctx.fillStyle = item.fill;
+        ctx.fillRect(lx, ly + 4, 16, 12);
+      } else {
+        ctx.strokeStyle = item.stroke;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 3]);
+        ctx.strokeRect(lx, ly + 4, 16, 12);
+        ctx.setLineDash([]);
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fillText(item.label, lx + 20, ly + 14);
+      lx += item.label.length * 7.5 + 32;
+    });
+  }, [imgDims, trimId, widthOk, heightOk]);
+
+  const handleDrop = useCallback((e) => {
+    e.preventDefault();
+    setIsDragging(false);
+    loadImage(e.dataTransfer.files[0]);
+  }, [loadImage]);
+
+  const checkerExpiry = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() + 1, 0); })();
+  const checkerExpiryStr = checkerExpiry.toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+
+  return (
+    <div className="max-w-4xl mx-auto px-4 py-6 space-y-5">
+      <div className="bg-violet-900/20 border border-violet-700/40 rounded-xl p-5">
+        <h2 className="text-base font-bold text-white mb-1">Coloring Book Page Checker</h2>
+        <p className="text-sm text-gray-300 leading-relaxed">
+          Upload a coloring book interior page to check whether your artwork extends to the bleed area.
+          KDP requires art to reach 0.125" past the trim edge — if it doesn't, you'll get a white border on the printed page.
+        </p>
+      </div>
+
+      <div className="bg-gray-900 rounded-xl border border-gray-800 p-4">
+        <h2 className="text-xs font-semibold text-gray-200 uppercase tracking-wider mb-3">Page Trim Size</h2>
+        <select
+          value={trimId}
+          onChange={e => setTrimId(e.target.value)}
+          className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500"
+        >
+          {TRIM_SIZES.map(t => (
+            <option key={t.id} value={t.id}>{t.label}</option>
+          ))}
+        </select>
+        {trim && (
+          <p className="text-xs text-gray-300 mt-2">
+            Art must reach: <span className="text-violet-300 font-mono">{reqW} × {reqH} px</span> at 300 DPI
+            {' '}({trim.w}" × {trim.h}" trim + 0.125" bleed on each side)
+          </p>
+        )}
+      </div>
+
+      <div
+        className={`relative rounded-xl border-2 border-dashed transition-all cursor-pointer ${
+          isDragging ? 'border-violet-400 bg-violet-500/10'
+            : imgFile ? 'border-violet-700 bg-gray-900'
+            : 'border-gray-700 bg-gray-900 hover:border-violet-600 hover:bg-gray-800/50'
+        }`}
+        onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={handleDrop}
+        onClick={() => fileInputRef.current?.click()}
+      >
+        <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={e => loadImage(e.target.files[0])} />
+        {imgFile ? (
+          <div className="p-4 flex items-center justify-between">
+            <div>
+              <p className="text-sm font-medium text-white">{imgFile.name}</p>
+              <p className="text-xs text-gray-200 mt-0.5">{imgDims ? `${imgDims.w} × ${imgDims.h} px` : 'Loading…'}</p>
+            </div>
+            <button
+              onClick={e => { e.stopPropagation(); setImgFile(null); setImgDims(null); imgRef.current = null; }}
+              className="p-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 hover:text-white transition-colors"
+            >
+              <RefreshCw size={14} />
+            </button>
+          </div>
+        ) : (
+          <div className="p-8 text-center">
+            <Upload size={28} className="mx-auto text-violet-300 mb-3" />
+            <p className="text-sm font-medium text-white">Drop your coloring page here</p>
+            <p className="text-xs text-gray-300 mt-1">or click to browse — JPEG, PNG, TIFF</p>
+          </div>
+        )}
+      </div>
+
+      {imgDims && (
+        <>
+          <div className="bg-gray-900 rounded-xl border border-gray-800 overflow-hidden">
+            <div className="px-4 py-3 border-b border-gray-800 flex items-center justify-between">
+              <span className="text-sm font-semibold text-white">Bleed Check</span>
+              {widthOk && heightOk ? (
+                <span className="flex items-center gap-1.5 text-emerald-400 font-semibold text-sm"><CheckCircle size={15} /> Art reaches bleed</span>
+              ) : (
+                <span className="flex items-center gap-1.5 text-red-400 font-semibold text-sm"><XCircle size={15} /> Art doesn't reach bleed</span>
+              )}
+            </div>
+            <div className="divide-y divide-gray-800">
+              <div className="flex items-start gap-3 px-4 py-3">
+                <div className="mt-0.5 flex-shrink-0">{widthOk ? <CheckCircle size={16} className="text-emerald-400" /> : <XCircle size={16} className="text-red-400" />}</div>
+                <div>
+                  <p className={`text-sm font-medium ${widthOk ? 'text-emerald-300' : 'text-red-300'}`}>Width</p>
+                  <p className="text-xs text-gray-200">
+                    {imgDims.w} px uploaded — need {reqW} px for bleed
+                    {!widthOk && <span className="text-red-400"> · {shortWpx} px short ({(shortWpx / 300).toFixed(3)}")</span>}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 px-4 py-3">
+                <div className="mt-0.5 flex-shrink-0">{heightOk ? <CheckCircle size={16} className="text-emerald-400" /> : <XCircle size={16} className="text-red-400" />}</div>
+                <div>
+                  <p className={`text-sm font-medium ${heightOk ? 'text-emerald-300' : 'text-red-300'}`}>Height</p>
+                  <p className="text-xs text-gray-200">
+                    {imgDims.h} px uploaded — need {reqH} px for bleed
+                    {!heightOk && <span className="text-red-400"> · {shortHpx} px short ({(shortHpx / 300).toFixed(3)}")</span>}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-gray-950 rounded-xl border border-gray-800 overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-gray-800 flex items-center justify-between">
+              <span className="text-xs font-semibold text-gray-200 uppercase tracking-wider">Page Preview</span>
+              <span className="text-xs text-gray-300">Red dashed = bleed edge · Yellow dashed = trim / cut line</span>
+            </div>
+            <div className="p-2">
+              <canvas ref={canvasRef} width={860} height={480} className="w-full rounded-lg" style={{ background: '#0f0f1a' }} />
+            </div>
+          </div>
+
+          {(!widthOk || !heightOk) && (
+            <div className="bg-amber-950/40 border border-amber-700/50 rounded-xl p-5">
+              <div className="flex items-start gap-3">
+                <AlertCircle size={18} className="text-amber-400 mt-0.5 flex-shrink-0" />
+                <div>
+                  <p className="text-sm font-bold text-amber-300 mb-1">Your art doesn't reach the bleed</p>
+                  <p className="text-sm text-gray-300 mb-1">
+                    When KDP prints this page there will be a white gap where the art stops short of the edge.
+                    {shortWpx > 0 && ` Width is ${shortWpx} px short (${(shortWpx / 300).toFixed(3)}").`}
+                    {shortHpx > 0 && ` Height is ${shortHpx} px short (${(shortHpx / 300).toFixed(3)}").`}
+                  </p>
+                  <p className="text-sm text-gray-300 mb-3">Your art needs to be extended or scaled up to fill the bleed zone. BrantVale can fix this for you.</p>
+                  <a href="/cover-order" className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold transition-colors">
+                    <ShoppingBag size={14} /> Get it fixed by BrantVale
+                  </a>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {widthOk && heightOk && (
+            <div className="bg-emerald-950/40 border border-emerald-700/50 rounded-xl p-5">
+              <div className="flex items-start gap-3">
+                <CheckCircle size={18} className="text-emerald-400 mt-0.5 flex-shrink-0" />
+                <div>
+                  <p className="text-sm font-bold text-emerald-300 mb-1">Art reaches the bleed — this page is ready</p>
+                  <p className="text-sm text-gray-300">At {trim?.label}, your artwork fills the full bleed area. KDP won't reject this page for a white border.</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="bg-gray-900 rounded-xl border border-violet-700/50 p-5">
+            <div className="flex items-center gap-2 mb-1">
+              <Tag className="w-4 h-4 text-violet-300" />
+              <p className="text-sm font-black text-white">You earned 10% off — saved to this device</p>
+            </div>
+            <p className="text-xs text-gray-300 mb-4 ml-6">
+              Because you checked your work, 10% off will automatically apply when you order.{' '}
+              <span className="text-amber-400 font-semibold">Expires {checkerExpiryStr}.</span>{' '}
+              Not valid on handwork covers.
+            </p>
+            <a href="/cover-order" className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-sm transition-colors">
+              <ShoppingBag className="w-4 h-4" />
+              Order from BrantVale — discount already applied
+            </a>
+          </div>
+        </>
+      )}
+
+      {!imgFile && (
+        <div className="bg-gray-900/50 rounded-xl border border-gray-800/60 p-10 text-center">
+          <div className="w-14 h-14 rounded-full bg-violet-500/10 border border-violet-500/20 flex items-center justify-center mx-auto mb-4">
+            <BookOpen size={22} className="text-violet-300" />
+          </div>
+          <h3 className="text-base font-semibold text-white mb-1">Upload a coloring page to check it</h3>
+          <p className="text-sm text-gray-300 max-w-xs mx-auto">
+            Select your trim size, then drop in one of your interior coloring pages to see if the art extends to the bleed.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Text + Art Marriage Service ──────────────────────────────────────────────
+function MarriageService() {
+  return (
+    <div className="max-w-3xl mx-auto px-4 py-6 space-y-6">
+      <div className="bg-gradient-to-br from-violet-900/30 to-indigo-900/20 border border-violet-700/40 rounded-xl p-6">
+        <div className="flex items-start gap-3 mb-4">
+          <div className="w-10 h-10 rounded-xl bg-violet-600/30 border border-violet-500/30 flex items-center justify-center flex-shrink-0">
+            <Layers size={20} className="text-violet-300" />
+          </div>
+          <div>
+            <h2 className="text-lg font-bold text-white">Text + Art Marriage Service</h2>
+            <p className="text-sm text-violet-300">For children's books, picture books &amp; illustrated readers</p>
+          </div>
+        </div>
+        <p className="text-sm text-gray-200 leading-relaxed">
+          Writing the words is one job. Creating the art is another. But putting them together — that's where most authors lose months of work.
+          When you merge text onto artwork yourself in most tools, the words get burned in permanently. No adjustments, no resizing.
+          If KDP rejects the file, you're starting over from scratch with new art.
+        </p>
+      </div>
+
+      <div className="bg-gray-900 rounded-xl border border-gray-800 p-5">
+        <h3 className="text-xs font-bold text-white mb-3 uppercase tracking-wider">The Problem With Doing It Yourself</h3>
+        <div className="space-y-3">
+          {[
+            "You write the outline — 24 pages minimum (KDP's requirement), each with a couple of sentences that fit the page",
+            'You get art made — one illustration per page, matched to what that page says',
+            'You marry text to art — in most tools, the words get burned into the image file, locked forever',
+            "KDP rejects the file — now you have to start over with new art because the text can't be removed or repositioned",
+          ].map((text, i) => (
+            <div key={i} className="flex items-start gap-3">
+              <span className="w-6 h-6 rounded-full bg-red-900/50 border border-red-700/50 text-red-300 text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">{i + 1}</span>
+              <p className="text-sm text-gray-300">{text}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="bg-gray-900 rounded-xl border border-emerald-800/40 p-5">
+        <h3 className="text-xs font-bold text-white mb-3 uppercase tracking-wider">The BrantVale Way</h3>
+        <div className="space-y-3">
+          {[
+            'Bring your text — the words for each page, in order, labeled by page number',
+            'Bring your art — one illustration per page, as separate image files',
+            'BrantVale marries them — text is positioned on the art, properly formatted for KDP print specs',
+            "You get back a finished file, ready to upload — text is NOT burned into the art source, everything is clean",
+          ].map((text, i) => (
+            <div key={i} className="flex items-start gap-3">
+              <span className="w-6 h-6 rounded-full bg-emerald-900/50 border border-emerald-700/50 text-emerald-300 text-sm flex items-center justify-center flex-shrink-0 mt-0.5">✓</span>
+              <p className="text-sm text-gray-300">{text}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="border-2 border-violet-500/40 rounded-xl overflow-hidden">
+        <div className="bg-violet-900/30 px-6 py-5 text-center">
+          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-600/20 border border-violet-500/30 text-violet-300 text-xs font-bold uppercase tracking-wider">
+            KDP Pass Guarantee
+          </span>
+          <h3 className="text-xl font-black text-white mt-3 leading-snug">
+            We marry it. We guarantee it passes.<br />
+            <span className="text-violet-300">If it doesn't — we redo it free.</span>
+          </h3>
+        </div>
+        <div className="bg-gray-900/80 px-6 py-5 space-y-3 text-sm text-gray-300">
+          <p>When BrantVale delivers your married text + art file, we stand behind it. If KDP rejects the file for layout or formatting reasons:</p>
+          <ul className="space-y-2">
+            <li className="flex items-start gap-2"><span className="text-violet-400 mt-0.5 flex-shrink-0">→</span> Take a screenshot of the rejection email or rejection notice from KDP</li>
+            <li className="flex items-start gap-2"><span className="text-violet-400 mt-0.5 flex-shrink-0">→</span> Bring it back to BrantVale — in person or online</li>
+            <li className="flex items-start gap-2"><span className="text-violet-400 mt-0.5 flex-shrink-0">→</span> We redo the layout and deliver a new file at no additional charge</li>
+          </ul>
+          <p className="text-gray-400 text-xs border-t border-white/10 pt-3">
+            Guarantee applies to KDP formatting and layout rejections. Does not cover content, copyright, or rejections unrelated to the layout work BrantVale performed.
+          </p>
+        </div>
+      </div>
+
+      <div className="bg-gray-900 rounded-xl border border-gray-800 p-5">
+        <h3 className="text-xs font-bold text-white mb-3 uppercase tracking-wider">What to Bring</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {[
+            { label: 'Your text', desc: "Word doc, Google Doc, or plain text. One file, in page order, with each page's words labeled clearly (Page 1, Page 2…)." },
+            { label: 'Your art', desc: 'One image file per page at 300 DPI minimum. Sized to your trim size + bleed — use the Coloring Pages checker to verify.' },
+            { label: 'Your trim size', desc: 'The final book dimensions — 8.5×11, 6×9, 8×10, etc. This determines how text lays out on each page.' },
+            { label: 'Font choice (optional)', desc: "If you have a specific font in mind, let us know. We use a clean, age-appropriate default for children's books otherwise." },
+          ].map(item => (
+            <div key={item.label} className="bg-gray-800/60 rounded-lg p-3">
+              <p className="text-sm font-semibold text-violet-300 mb-1">{item.label}</p>
+              <p className="text-xs text-gray-300">{item.desc}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="text-center space-y-3 pb-4">
+        <a
+          href="/cover-order"
+          className="inline-flex items-center justify-center gap-2 px-8 py-4 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-base transition-colors w-full"
+        >
+          <ShoppingBag size={18} />
+          Order Text + Art Marriage Service
+        </a>
+        <p className="text-xs text-gray-400">KDP pass guarantee included with every marriage order.</p>
+      </div>
+    </div>
+  );
+}
+
 // ─── Component ────────────────────────────────────────────────────────────────
 export default function CoverCheckerPage() {
   const navigate = useNavigate();
@@ -400,6 +812,7 @@ export default function CoverCheckerPage() {
   const [printDims, setPrintDims] = useState(null);
   const [checks, setChecks] = useState([]);
   const [checkerSaved, setCheckerSaved] = useState(false);
+  const [mode, setMode] = useState('cover'); // 'cover' | 'coloring' | 'marriage'
 
   // End of current month (last day, for display)
   const checkerExpiry = (() => {
@@ -591,7 +1004,7 @@ export default function CoverCheckerPage() {
   <!-- Header -->
   <div style="display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:28px; padding-bottom:20px; border-bottom:3px solid #8b5cf6;">
     <div>
-      <div style="font-size:11px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:#8b5cf6; margin-bottom:4px;">Brantvale House Covers &amp; More</div>
+      <div style="font-size:11px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:#8b5cf6; margin-bottom:4px;">BrantVale House Covers &amp; More</div>
       <div style="font-size:24px; font-weight:900; color:#111827; line-height:1.1;">Cover Spec Report</div>
       <div style="font-size:13px; color:#6b7280; margin-top:4px;">${dateStr} at ${timeStr}</div>
     </div>
@@ -675,7 +1088,7 @@ export default function CoverCheckerPage() {
 
   <!-- Footer -->
   <div style="margin-top:36px; padding-top:16px; border-top:1px solid #e5e7eb; font-size:11px; color:#9ca3af; display:flex; justify-content:space-between;">
-    <span>Brantvale House Covers &amp; More &nbsp;&middot;&nbsp; (512) 676-8893 &nbsp;&middot;&nbsp; brantvale.com</span>
+    <span>BrantVale House Covers &amp; More &nbsp;&middot;&nbsp; (512) 676-8893 &nbsp;&middot;&nbsp; brantvale.com</span>
     <span>Generated ${dateStr} ${timeStr}</span>
   </div>
 
@@ -705,12 +1118,38 @@ export default function CoverCheckerPage() {
           <div className="h-5 w-px bg-violet-800/60" />
           <div>
             <h1 className="text-lg font-bold text-white leading-tight">Cover Checker</h1>
-            <p className="text-xs text-violet-300">Verify specs across 8 publishing platforms</p>
+            <p className="text-xs text-violet-300">Book covers · Coloring pages · Text + art marriage</p>
           </div>
         </div>
       </header>
 
-      <div className="max-w-7xl mx-auto px-4 py-6 flex gap-6 flex-col lg:flex-row">
+      {/* Mode tabs */}
+      <div className="border-b border-violet-900/30 bg-gray-900/60 sticky top-[57px] z-10">
+        <div className="max-w-7xl mx-auto px-4 flex gap-1 py-1.5 overflow-x-auto">
+          {[
+            { id: 'cover', label: 'Cover Checker', Icon: CheckCircle },
+            { id: 'coloring', label: 'Coloring Pages', Icon: BookOpen },
+            { id: 'marriage', label: 'Text + Art Marriage', Icon: Layers },
+          ].map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              onClick={() => setMode(id)}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap flex-shrink-0 transition-all ${
+                mode === id
+                  ? 'bg-violet-600/20 text-violet-300 border border-violet-500/30'
+                  : 'text-gray-400 hover:text-white hover:bg-gray-800/50'
+              }`}
+            >
+              <Icon size={13} />
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {mode === 'coloring' && <ColoringChecker />}
+      {mode === 'marriage' && <MarriageService />}
+      {mode === 'cover' && <div className="max-w-7xl mx-auto px-4 py-6 flex gap-6 flex-col lg:flex-row">
         {/* ── Left Panel ──────────────────────────────────────────────────── */}
         <div className="w-full lg:w-80 xl:w-96 flex-shrink-0 space-y-5">
 
@@ -1115,7 +1554,7 @@ export default function CoverCheckerPage() {
             </div>
           )}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
