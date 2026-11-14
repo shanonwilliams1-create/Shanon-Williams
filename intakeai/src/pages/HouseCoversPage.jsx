@@ -557,9 +557,14 @@ const PICKS = PICK_IDS.map(id => COVERS.find(c => c.id === id)).filter(Boolean);
 const NEW_ARRIVALS = COVERS.filter(c => c.id.endsWith('-pb')).slice(-10).reverse();
 const BEFORE_AFTER_COVER = COVERS.find(c => c.id === 'dragon-fantasy-04') || COVERS[0];
 
+const PAGE_SIZE = 12;
+
 function CoverCatalog() {
   const [activeGenre, setActiveGenre] = useState(CATALOG_GENRES[0].id);
+  const [page, setPage] = useState(0);
   const filtered = COVERS.filter(c => c.genre === activeGenre);
+  const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
+  const pageCovers = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const activeLabel = CATALOG_GENRES.find(g => g.id === activeGenre)?.label;
 
   return (
@@ -601,7 +606,7 @@ function CoverCatalog() {
           {CATALOG_GENRES.map(g => {
             const count = COVERS.filter(c => c.genre === g.id).length;
             return (
-              <button key={g.id} onClick={() => setActiveGenre(g.id)}
+              <button key={g.id} onClick={() => { setActiveGenre(g.id); setPage(0); }}
                 className={`flex-shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold transition-colors border ${
                   activeGenre === g.id
                     ? 'bg-amber-200 border-amber-400 text-amber-950'
@@ -619,8 +624,35 @@ function CoverCatalog() {
           })}
         </div>
 
-        {filtered.length > 0 ? (
-          <Bookshelf covers={filtered} sign={activeLabel} sub={`${filtered.length} on the shelf`} />
+        {pageCovers.length > 0 ? (
+          <>
+            <Bookshelf
+              covers={pageCovers}
+              sign={activeLabel}
+              sub={totalPages > 1 ? `Shelf ${page + 1} of ${totalPages} · ${filtered.length} covers total` : `${filtered.length} on the shelf`}
+            />
+            {totalPages > 1 && (
+              <div className="flex items-center justify-between mt-8 pt-6 border-t border-white/5">
+                <button
+                  onClick={() => { setPage(p => Math.max(0, p - 1)); window.scrollTo({ top: document.getElementById('catalog')?.offsetTop ?? 0, behavior: 'smooth' }); }}
+                  disabled={page === 0}
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm border transition-colors disabled:opacity-30 disabled:cursor-not-allowed border-white/10 text-gray-300 hover:text-white hover:border-white/25 bg-gray-900"
+                >
+                  ← Previous Shelf
+                </button>
+                <span className="text-sm text-gray-500 font-semibold">
+                  {page + 1} / {totalPages}
+                </span>
+                <button
+                  onClick={() => { setPage(p => Math.min(totalPages - 1, p + 1)); window.scrollTo({ top: document.getElementById('catalog')?.offsetTop ?? 0, behavior: 'smooth' }); }}
+                  disabled={page === totalPages - 1}
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm border transition-colors disabled:opacity-30 disabled:cursor-not-allowed border-white/10 text-gray-300 hover:text-white hover:border-white/25 bg-gray-900"
+                >
+                  Next Shelf →
+                </button>
+              </div>
+            )}
+          </>
         ) : (
           /* Empty state */
           <div className="text-center py-20 border border-dashed border-white/10 rounded-2xl">
