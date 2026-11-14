@@ -87,7 +87,7 @@ export default function LandingPage() {
     <div style={s.page}>
       {/* Nav */}
       <nav style={s.nav}>
-        <div style={s.logo}>BrantVale House Covers & More</div>
+        <div style={s.logo}>BrantVale House <span style={{ fontStyle: 'italic', fontWeight: 600 }}>Covers &amp; More</span></div>
         <div style={s.navRight}>
           <button style={s.navBtn} onClick={() => navigate('/auth/login')}>Sign In</button>
           <button style={s.navBtnPrimary} onClick={() => navigate('/auth/signup')}>Get Started</button>
