@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Check } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown } from 'lucide-react';
 
 const VIOLET = '#8b5cf6';
 
@@ -10,6 +10,59 @@ const PERKS = [
   { icon: '🎵', title: 'Music Room (Coming)', desc: 'Weekly group sessions, real instruments, real instruction. Members are first through the door.' },
   { icon: '🤝', title: 'Community Access', desc: 'Connect with other members, follow along with what\'s being built, and be part of it from the start.' },
 ];
+
+function TeacherSignupForm({ inputClass }) {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [subject, setSubject] = useState('');
+  const [school, setSchool] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    if (!name.trim() || !email.trim()) return;
+    setSubmitting(true);
+    try {
+      await fetch('/api/teacher-signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim(), email: email.trim(), subject: subject.trim(), school: school.trim() }),
+      });
+    } catch {}
+    setSubmitting(false);
+    setSubmitted(true);
+  }
+
+  if (submitted) {
+    return (
+      <div className="flex items-center gap-3 bg-amber-900/20 border border-amber-700/30 rounded-xl px-4 py-3">
+        <Check className="w-4 h-4 text-amber-300 shrink-0" />
+        <p className="text-sm text-amber-200 font-semibold">You're on the list. We'll reach out when the tutoring platform opens.</p>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-3">
+      <div className="grid sm:grid-cols-2 gap-3">
+        <input className={inputClass} placeholder="Your name *" value={name} onChange={e => setName(e.target.value)} required />
+        <input className={inputClass} type="email" placeholder="Email address *" value={email} onChange={e => setEmail(e.target.value)} required />
+      </div>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <input className={inputClass} placeholder="Subject(s) you teach" value={subject} onChange={e => setSubject(e.target.value)} />
+        <input className={inputClass} placeholder="School or district (optional)" value={school} onChange={e => setSchool(e.target.value)} />
+      </div>
+      <button
+        type="submit"
+        disabled={submitting}
+        className="w-full py-3 rounded-xl font-black text-sm text-white bg-amber-600 hover:bg-amber-500 transition-colors disabled:opacity-60"
+      >
+        {submitting ? 'Sending…' : 'I Want to Tutor Through BrantVale →'}
+      </button>
+    </form>
+  );
+}
 
 export default function MembershipPage() {
   const navigate = useNavigate();
@@ -199,6 +252,43 @@ export default function MembershipPage() {
           <p className="text-xs text-gray-500 mt-4 leading-relaxed">
             Mailing address available on request. Email or call is fastest.
           </p>
+        </div>
+      </section>
+
+      {/* Teacher / Tutor section */}
+      <section className="max-w-3xl mx-auto px-5 pb-14">
+        <div className="bg-gray-900 border border-amber-700/40 rounded-2xl overflow-hidden">
+          <div className="p-6 sm:p-8">
+            <div className="flex items-start gap-4 mb-5">
+              <span className="text-3xl shrink-0">🍎</span>
+              <div>
+                <p className="font-black text-white text-base mb-1">Are You a Teacher?</p>
+                <p className="text-xs text-gray-400 leading-relaxed">
+                  Teachers are underpaid. The world has it wrong and that's not changing fast enough. BrantVale can't fix the whole system — but it can put real extra money in your pocket if you want it.
+                </p>
+              </div>
+            </div>
+
+            <p className="text-sm text-gray-300 leading-relaxed mb-4">
+              When BrantVale comes into your school, every teacher gets notified — not just the grade we're focused on, every grade, 3rd through 12th. If you want to tutor students through the platform, you can. Thirty-minute sessions, your subject, your availability. BrantVale connects you with the students and handles the logistics.
+            </p>
+
+            <div className="bg-gray-800 border border-amber-700/20 rounded-xl p-4 mb-5">
+              <p className="text-xs font-black text-amber-300 uppercase tracking-widest mb-3">What It Looks Like</p>
+              <div className="space-y-2 text-xs text-gray-300">
+                <p>→ You tutor at $50/hr. A 30-minute session pays you $25.</p>
+                <p>→ Do two sessions a night, five nights a week — that's around $250 extra a week.</p>
+                <p>→ Your schedule. Your subject. Pick up as many or as few as you want.</p>
+                <p>→ Membership is $25/year. That's it. The rest is yours.</p>
+              </div>
+            </div>
+
+            <p className="text-sm text-gray-300 leading-relaxed mb-5">
+              The tutoring marketplace isn't fully built yet — but it's coming, and when it does, the teachers who signed up first will be first through the door. If this is something you'd want to do, put your name in now. No commitment, just interest.
+            </p>
+
+            <TeacherSignupForm inputClass="w-full bg-gray-800 border border-white/10 text-gray-100 rounded-xl px-4 py-3 text-sm placeholder-gray-400 focus:outline-none focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/30 transition-colors" />
+          </div>
         </div>
       </section>
 

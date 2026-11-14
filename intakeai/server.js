@@ -32614,6 +32614,31 @@ app.post('/api/membership-signup', express.json(), async (req, res) => {
   } catch (e) { console.error('[membership signup]', e.message); }
 });
 
+// Teacher/tutor interest signup from /membership page
+app.post('/api/teacher-signup', express.json(), async (req, res) => {
+  const { name, email, subject, school } = req.body || {};
+  if (!name || !email) return res.status(400).json({ error: 'name and email required' });
+  res.json({ ok: true });
+  try {
+    const html = `
+      <table style="font-family:sans-serif;font-size:14px;color:#1a1a2e;width:100%;max-width:560px">
+        <tr><td style="background:#d97706;padding:20px 24px;border-radius:12px 12px 0 0">
+          <h2 style="margin:0;color:#fff;font-size:18px">Teacher Tutoring Interest</h2>
+        </td></tr>
+        <tr><td style="background:#f8f8ff;padding:24px;border-radius:0 0 12px 12px">
+          <table width="100%" style="border-collapse:collapse">
+            <tr><td style="padding:8px 0;border-bottom:1px solid #e5e5f0;color:#555;width:40%">Name</td><td style="padding:8px 0;border-bottom:1px solid #e5e5f0;font-weight:700">${String(name).slice(0, 200)}</td></tr>
+            <tr><td style="padding:8px 0;border-bottom:1px solid #e5e5f0;color:#555">Email</td><td style="padding:8px 0;border-bottom:1px solid #e5e5f0;font-weight:700">${String(email).slice(0, 200)}</td></tr>
+            <tr><td style="padding:8px 0;border-bottom:1px solid #e5e5f0;color:#555">Subject(s)</td><td style="padding:8px 0;border-bottom:1px solid #e5e5f0;font-weight:700">${subject ? String(subject).slice(0, 200) : '—'}</td></tr>
+            <tr><td style="padding:8px 0;color:#555">School / District</td><td style="padding:8px 0;font-weight:700">${school ? String(school).slice(0, 200) : '—'}</td></tr>
+          </table>
+          <p style="margin:20px 0 0;font-size:13px;color:#666">Teacher wants to tutor through BrantVale. Follow up when the platform is ready.</p>
+        </td></tr>
+      </table>`;
+    await sendHtmlEmail(NOTIFY_EMAIL, `Teacher Tutoring Interest — ${String(name).slice(0, 60)}`, html, `Name: ${name}\nEmail: ${email}\nSubject: ${subject || '—'}\nSchool: ${school || '—'}`);
+  } catch (e) { console.error('[teacher signup]', e.message); }
+});
+
 // Called from /refer page when someone generates their code
 app.post('/api/referral/register', express.json(), (req, res) => {
   const { name, email, code } = req.body || {};
