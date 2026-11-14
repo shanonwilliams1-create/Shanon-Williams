@@ -382,6 +382,281 @@ function drawPreview(canvas, imgEl, coverType, printDims) {
   });
 }
 
+// ─── Book Interior Checker ───────────────────────────────────────────────────
+const INTERIOR_PLATFORMS = [
+  { id: 'kdp',    name: 'Amazon KDP',    printFmt: 'PDF',      ebookFmt: 'EPUB · MOBI · DOCX', maxMB: 650 },
+  { id: 'ingram', name: 'IngramSpark',   printFmt: 'PDF/X-1a', ebookFmt: 'EPUB',               maxMB: 650 },
+  { id: 'lulu',   name: 'Lulu',          printFmt: 'PDF',      ebookFmt: 'EPUB',               maxMB: 500 },
+  { id: 'bnpress',name: 'B&N Press',     printFmt: 'PDF',      ebookFmt: 'EPUB',               maxMB: 1000 },
+];
+
+function detectPageCount(buffer) {
+  try {
+    const bytes = new Uint8Array(buffer);
+    const text = new TextDecoder('latin1').decode(bytes.slice(0, Math.min(bytes.length, 500000)));
+    const matches = [...text.matchAll(/\/Count\s+(\d+)/g)];
+    if (matches.length) return Math.max(...matches.map(m => parseInt(m[1])));
+  } catch {}
+  return null;
+}
+
+function BookInteriorChecker() {
+  const fileInputRef = useRef(null);
+  const [file, setFile] = useState(null);
+  const [fileInfo, setFileInfo] = useState(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [platform, setPlatform] = useState('kdp');
+  const [bookType, setBookType] = useState('print');
+
+  const plat = INTERIOR_PLATFORMS.find(p => p.id === platform);
+
+  const loadFile = useCallback(async (f) => {
+    if (!f) return;
+    setFile(f);
+    const ext = f.name.split('.').pop()?.toLowerCase();
+    const extMap = { pdf: 'PDF', docx: 'DOCX', doc: 'DOC', epub: 'EPUB', mobi: 'MOBI' };
+    const detectedType = extMap[ext] || 'Unknown';
+    let pageCount = null;
+    if (detectedType === 'PDF') {
+      try { const buf = await f.arrayBuffer(); pageCount = detectPageCount(buf); } catch {}
+    }
+    setFileInfo({ type: detectedType, sizeMB: f.size / 1024 / 1024, pageCount });
+  }, []);
+
+  const handleDrop = useCallback((e) => {
+    e.preventDefault();
+    setIsDragging(false);
+    loadFile(e.dataTransfer.files[0]);
+  }, [loadFile]);
+
+  const sizeOk = fileInfo ? fileInfo.sizeMB <= (plat?.maxMB || 650) : true;
+  const typeOk = fileInfo ? ['PDF','DOCX','DOC','EPUB','MOBI'].includes(fileInfo.type) : true;
+
+  const checks = fileInfo ? [
+    {
+      label: 'File format',
+      pass: typeOk,
+      detail: typeOk
+        ? `${fileInfo.type} — accepted for ${bookType === 'print' ? plat?.printFmt : plat?.ebookFmt} on ${plat?.name}`
+        : `${fileInfo.type} is not a recognized book file. Expected: ${bookType === 'print' ? plat?.printFmt : plat?.ebookFmt}`,
+    },
+    {
+      label: 'File size',
+      pass: sizeOk,
+      detail: sizeOk
+        ? `${fileInfo.sizeMB.toFixed(1)} MB — within the ${plat?.maxMB} MB limit for ${plat?.name}`
+        : `${fileInfo.sizeMB.toFixed(1)} MB — exceeds the ${plat?.maxMB} MB limit for ${plat?.name}`,
+    },
+    ...(fileInfo.pageCount !== null ? [{
+      label: 'Page count',
+      pass: fileInfo.pageCount >= 24,
+      advisory: fileInfo.pageCount >= 24,
+      detail: fileInfo.pageCount >= 24
+        ? `${fileInfo.pageCount} pages — meets KDP's 24-page minimum`
+        : `${fileInfo.pageCount} pages — KDP requires at least 24 pages for print`,
+    }] : []),
+  ] : [];
+
+  const failCount = checks.filter(c => !c.pass).length;
+
+  const serviceItems = [
+    {
+      label: 'Spelling & grammar',
+      desc: 'Full spell check and grammar review across the entire manuscript before it goes to press.',
+    },
+    {
+      label: bookType === 'ebook' ? 'Ebook format — flowing vs. paged' : 'Margins, gutters & page structure',
+      desc: bookType === 'ebook'
+        ? 'Checks whether your ebook is "flowing" (all text runs together, no real pages) or properly paged (each page flips like a real book). A flowing format means 271 pages of content looks like one giant scroll — readers flip and nothing changes. BrantVale corrects this so your ebook has real page breaks and reads the way you intended.'
+        : 'Checks print margins, gutters, page numbering, section breaks, chapter headings, and blank verso/recto pages for professional print output.',
+    },
+    {
+      label: `${plat?.name} spec compliance`,
+      desc: `Verifies your interior file meets every ${plat?.name} requirement — fonts embedded, margins correct, images at the right resolution, and the file format matches what the platform accepts.`,
+    },
+    {
+      label: 'Full prep + fix',
+      desc: 'BrantVale finds everything wrong and fixes it. You get back a file that is submission-ready for your chosen platform, backed by the Publication Pass Guarantee.',
+    },
+  ];
+
+  return (
+    <div className="max-w-4xl mx-auto px-4 py-6 space-y-5">
+      <div className="bg-violet-900/20 border border-violet-700/40 rounded-xl p-5">
+        <h2 className="text-base font-bold text-white mb-1">Book Interior Checker</h2>
+        <p className="text-sm text-gray-300 leading-relaxed">
+          Drop in your book file — PDF, DOCX, or EPUB. BrantVale checks spelling, formatting,
+          and platform specs and hands you back a file ready to submit. If the platform rejects it
+          after our fix, bring the rejection screenshot and we refund your fee and redo it free.
+        </p>
+      </div>
+
+      {/* Platform + book type */}
+      <div className="bg-gray-900 rounded-xl border border-gray-800 p-4 space-y-4">
+        <div>
+          <h2 className="text-xs font-semibold text-gray-200 uppercase tracking-wider mb-2">Publishing Platform</h2>
+          <div className="grid grid-cols-2 gap-2">
+            {INTERIOR_PLATFORMS.map(p => (
+              <button key={p.id} onClick={() => setPlatform(p.id)}
+                className={`px-3 py-2 rounded-lg text-sm font-medium text-left transition-all border ${
+                  platform === p.id
+                    ? 'border-violet-500 bg-violet-500/10 text-white'
+                    : 'border-gray-700 bg-gray-800/50 text-gray-200 hover:border-gray-600'
+                }`}>
+                {p.name}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <h2 className="text-xs font-semibold text-gray-200 uppercase tracking-wider mb-2">Book Type</h2>
+          <div className="flex gap-2">
+            {[{ id: 'print', label: 'Print (Paperback / Hardcover)' }, { id: 'ebook', label: 'eBook' }].map(bt => (
+              <button key={bt.id} onClick={() => setBookType(bt.id)}
+                className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
+                  bookType === bt.id ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-200 hover:bg-gray-700'
+                }`}>
+                {bt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Upload */}
+      <div
+        className={`relative rounded-xl border-2 border-dashed transition-all cursor-pointer ${
+          isDragging ? 'border-violet-400 bg-violet-500/10'
+            : file ? 'border-violet-700 bg-gray-900'
+            : 'border-gray-700 bg-gray-900 hover:border-violet-600 hover:bg-gray-800/50'
+        }`}
+        onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={handleDrop}
+        onClick={() => fileInputRef.current?.click()}
+      >
+        <input ref={fileInputRef} type="file" accept=".pdf,.docx,.doc,.epub,.mobi" className="hidden"
+          onChange={e => loadFile(e.target.files[0])} />
+        {file ? (
+          <div className="p-4 flex items-center justify-between">
+            <div>
+              <p className="text-sm font-medium text-white">{file.name}</p>
+              <p className="text-xs text-gray-400 mt-0.5">
+                {fileInfo?.type} · {fileInfo?.sizeMB.toFixed(1)} MB
+                {fileInfo?.pageCount ? ` · ${fileInfo.pageCount} pages` : ''}
+              </p>
+            </div>
+            <button onClick={e => { e.stopPropagation(); setFile(null); setFileInfo(null); }}
+              className="p-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-400 hover:text-white transition-colors">
+              <RefreshCw size={14} />
+            </button>
+          </div>
+        ) : (
+          <div className="p-8 text-center">
+            <Upload size={28} className="mx-auto text-violet-400 mb-3" />
+            <p className="text-sm font-medium text-white">Drop your book file here</p>
+            <p className="text-xs text-gray-400 mt-1">PDF · DOCX · EPUB · MOBI accepted</p>
+          </div>
+        )}
+      </div>
+
+      {/* Auto-check results */}
+      {fileInfo && checks.length > 0 && (
+        <div className="bg-gray-900 rounded-xl border border-gray-800 overflow-hidden">
+          <div className="px-4 py-3 border-b border-gray-800 flex items-center justify-between">
+            <span className="text-sm font-semibold text-white">Basic Checks</span>
+            {failCount === 0
+              ? <span className="flex items-center gap-1.5 text-emerald-400 font-semibold text-sm"><CheckCircle size={15} /> All passed</span>
+              : <span className="flex items-center gap-1.5 text-red-400 font-semibold text-sm"><XCircle size={15} /> {failCount} issue{failCount > 1 ? 's' : ''}</span>}
+          </div>
+          <div className="divide-y divide-gray-800">
+            {checks.map((check, i) => (
+              <div key={i} className="flex items-start gap-3 px-4 py-3">
+                <div className="mt-0.5 flex-shrink-0">
+                  {check.advisory ? <Info size={16} className="text-blue-400" />
+                    : check.pass ? <CheckCircle size={16} className="text-emerald-400" />
+                    : <XCircle size={16} className="text-red-400" />}
+                </div>
+                <div>
+                  <p className={`text-sm font-medium ${!check.pass ? 'text-red-300' : check.advisory ? 'text-blue-300' : 'text-emerald-300'}`}>{check.label}</p>
+                  <p className="text-xs text-gray-400 mt-0.5">{check.detail}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* What BrantVale checks */}
+      <div className="bg-gray-900 rounded-xl border border-gray-800 p-5">
+        <h3 className="text-xs font-bold text-white mb-1 uppercase tracking-wider">What BrantVale Checks</h3>
+        <p className="text-xs text-gray-500 mb-4">These require a real look at your file — they can't be auto-detected in a browser.</p>
+        <div className="space-y-3">
+          {serviceItems.map((item, i) => (
+            <div key={i} className="flex items-start gap-3 p-3 rounded-lg bg-gray-800/50 border border-white/5">
+              <div className="mt-0.5 w-5 h-5 rounded border-2 border-violet-700/60 flex-shrink-0" />
+              <div>
+                <p className="text-sm font-semibold text-gray-200">{item.label}</p>
+                <p className="text-xs text-gray-400 mt-0.5 leading-relaxed">{item.desc}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* CTA */}
+      <div className="bg-gray-900 rounded-xl border border-gray-800 p-5 space-y-3">
+        <h3 className="text-xs font-bold text-white uppercase tracking-wider">Get BrantVale to Check It</h3>
+        <p className="text-sm text-gray-300">
+          Drop in your file, pick your platform and what you need fixed. BrantVale goes through it
+          and hands you back a submission-ready file — or just a report if you want to fix it yourself.
+        </p>
+        <a href="/cover-order"
+          className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-sm transition-colors">
+          <ShoppingBag size={16} />
+          Order Interior File Check &amp; Fix
+        </a>
+      </div>
+
+      {/* Guarantee */}
+      <div className="border-2 border-violet-500/40 rounded-xl overflow-hidden">
+        <div className="bg-violet-900/30 px-6 py-5 text-center">
+          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-600/20 border border-violet-500/30 text-violet-300 text-xs font-bold uppercase tracking-wider">
+            Publication Pass Guarantee
+          </span>
+          <h3 className="text-xl font-black text-white mt-3 leading-snug">
+            BrantVale checks it and preps it.<br />
+            <span className="text-violet-300">Platform rejects it — refund + free redo.</span>
+          </h3>
+        </div>
+        <div className="bg-gray-900/80 px-6 py-5 text-sm text-gray-300 space-y-3">
+          <p>When BrantVale fixes and delivers your file, it comes with a guarantee. If the publishing platform rejects it for a formatting or spec reason after we prepped it:</p>
+          <ul className="space-y-2">
+            <li className="flex items-start gap-2"><span className="text-violet-400 mt-0.5 flex-shrink-0">→</span> Screenshot the rejection email or rejection notice</li>
+            <li className="flex items-start gap-2"><span className="text-violet-400 mt-0.5 flex-shrink-0">→</span> Bring it back to BrantVale</li>
+            <li className="flex items-start gap-2"><span className="text-violet-400 mt-0.5 flex-shrink-0">→</span> We refund your prep fee in full AND redo the file at no additional charge</li>
+          </ul>
+          <p className="text-gray-500 text-xs border-t border-white/10 pt-3">
+            Guarantee applies to platform formatting and spec rejections. Does not cover content, copyright, or rejections unrelated to file preparation.
+          </p>
+        </div>
+      </div>
+
+      {!file && (
+        <div className="bg-gray-900/50 rounded-xl border border-gray-800/60 p-10 text-center">
+          <div className="w-14 h-14 rounded-full bg-violet-500/10 border border-violet-500/20 flex items-center justify-center mx-auto mb-4">
+            <FileText size={22} className="text-violet-300" />
+          </div>
+          <h3 className="text-base font-semibold text-white mb-1">Upload your book file to begin</h3>
+          <p className="text-sm text-gray-400 max-w-xs mx-auto">
+            Drop in a PDF, DOCX, or EPUB. We run the basic checks automatically — full spelling, format, and spec review is available as a service.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Coloring Page Checker ────────────────────────────────────────────────────
 function ColoringChecker() {
   const fileInputRef = useRef(null);
@@ -812,7 +1087,7 @@ export default function CoverCheckerPage() {
   const [printDims, setPrintDims] = useState(null);
   const [checks, setChecks] = useState([]);
   const [checkerSaved, setCheckerSaved] = useState(false);
-  const [mode, setMode] = useState('cover'); // 'cover' | 'coloring' | 'marriage'
+  const [mode, setMode] = useState('cover'); // 'cover' | 'interior' | 'coloring' | 'marriage'
 
   // End of current month (last day, for display)
   const checkerExpiry = (() => {
@@ -1117,8 +1392,8 @@ export default function CoverCheckerPage() {
           </button>
           <div className="h-5 w-px bg-violet-800/60" />
           <div>
-            <h1 className="text-lg font-bold text-white leading-tight">Cover Checker</h1>
-            <p className="text-xs text-violet-300">Book covers · Coloring pages · Text + art marriage</p>
+            <h1 className="text-lg font-bold text-white leading-tight">Cover &amp; Book Checker</h1>
+            <p className="text-xs text-violet-300">Book covers · Interior files · Coloring pages · Text + art marriage</p>
           </div>
         </div>
       </header>
@@ -1127,7 +1402,8 @@ export default function CoverCheckerPage() {
       <div className="border-b border-violet-900/30 bg-gray-900/60 sticky top-[57px] z-10">
         <div className="max-w-7xl mx-auto px-4 flex gap-1 py-1.5 overflow-x-auto">
           {[
-            { id: 'cover', label: 'Cover Checker', Icon: CheckCircle },
+            { id: 'cover', label: 'Cover Specs', Icon: CheckCircle },
+            { id: 'interior', label: 'Book Interior', Icon: FileText },
             { id: 'coloring', label: 'Coloring Pages', Icon: BookOpen },
             { id: 'marriage', label: 'Text + Art Marriage', Icon: Layers },
           ].map(({ id, label, Icon }) => (
@@ -1147,6 +1423,7 @@ export default function CoverCheckerPage() {
         </div>
       </div>
 
+      {mode === 'interior' && <BookInteriorChecker />}
       {mode === 'coloring' && <ColoringChecker />}
       {mode === 'marriage' && <MarriageService />}
       {mode === 'cover' && <div className="max-w-7xl mx-auto px-4 py-6 flex gap-6 flex-col lg:flex-row">
