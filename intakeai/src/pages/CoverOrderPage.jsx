@@ -680,33 +680,6 @@ export default function CoverOrderPage() {
               </div>
             )}
 
-            {/* Earn more discounts prompt */}
-            {(!checkerDiscount || !gameDiscount || !browseDiscount) && (
-              <div className="border-t border-white/10 pt-4 mt-2">
-                <p className="text-xs font-bold tracking-widest text-violet-300 uppercase mb-2">Earn More Discounts</p>
-                <div className="space-y-1.5">
-                  {!checkerDiscount && (
-                    <a href="/cover-checker" className="flex items-center justify-between p-2.5 rounded-xl border border-white/5 hover:border-violet-500/30 transition-colors group">
-                      <span className="text-xs text-gray-200 group-hover:text-gray-200">🔍 Check a cover — earn 10% off</span>
-                      <span className="text-xs text-violet-300 font-semibold">Go →</span>
-                    </a>
-                  )}
-                  {!gameDiscount && (
-                    <a href="/cover-vote" className="flex items-center justify-between p-2.5 rounded-xl border border-white/5 hover:border-violet-500/30 transition-colors group">
-                      <span className="text-xs text-gray-200 group-hover:text-gray-200">🗳️ Vote on covers — earn 10% off</span>
-                      <span className="text-xs text-violet-300 font-semibold">Go →</span>
-                    </a>
-                  )}
-                  {!browseDiscount && (
-                    <a href="/browse-save" className="flex items-center justify-between p-2.5 rounded-xl border border-white/5 hover:border-violet-500/30 transition-colors group">
-                      <span className="text-xs text-gray-200 group-hover:text-gray-200">📚 Browse our catalog — earn 10% off</span>
-                      <span className="text-xs text-violet-300 font-semibold">Go →</span>
-                    </a>
-                  )}
-                </div>
-              </div>
-            )}
-
             {/* Discount codes */}
             <div className="border-t border-white/10 pt-4 mt-2">
               <p className="text-xs font-bold tracking-widest text-violet-300 uppercase mb-3 flex items-center gap-1.5">
