@@ -79,6 +79,44 @@ export default function MembershipPage() {
         </div>
       </section>
 
+      {/* Why this fee exists */}
+      <section className="max-w-3xl mx-auto px-5 pb-14">
+        <div className="bg-gray-900 border border-violet-800/40 rounded-2xl p-6 sm:p-8">
+          <p className="text-xs font-bold tracking-widest text-violet-300 uppercase mb-4">Where Your $25 Goes</p>
+          <h2 className="text-xl font-black text-white mb-4 leading-snug">
+            This fee pays tutors.<br />So kids can get tutoring for free.
+          </h2>
+          <p className="text-sm text-gray-300 leading-relaxed mb-4">
+            Schools have been cutting music programs, band classes, and educational support for years because of budget constraints. Those kids didn't ask for that. They just lost it.
+          </p>
+          <p className="text-sm text-gray-300 leading-relaxed mb-4">
+            BrantVale is stepping in. That means paying real music teachers, real tutors — a session with 120 kids and one instructor costs $40 to $60 per student per hour. That's real money. The $25 membership fee is part of how that gets covered so the kids don't pay a dime for it.
+          </p>
+          <p className="text-sm text-gray-300 leading-relaxed mb-4">
+            The fee alone doesn't cover everything — that's where sponsorships come in. Shanon goes directly to large businesses and tells them plainly: the youth need this, and it is your responsibility to help pay for it. Those sponsors pick up a significant part of the bill.
+          </p>
+
+          <div className="mt-6 grid sm:grid-cols-2 gap-4">
+            <div className="bg-gray-800 border border-violet-700/20 rounded-xl p-4">
+              <p className="text-sm font-black text-violet-300 mb-2">When Education Was Cut</p>
+              <p className="text-xs text-gray-400 leading-relaxed">
+                If a school dropped a program — music, tutoring, whatever it was — BrantVale covers it. The kids get it free. Membership fees and sponsors fund it.
+              </p>
+            </div>
+            <div className="bg-gray-800 border border-amber-700/20 rounded-xl p-4">
+              <p className="text-sm font-black text-amber-300 mb-2">When It's Still Available</p>
+              <p className="text-xs text-gray-400 leading-relaxed">
+                If the school still offers it, BrantVale can still provide it — as a paid service. The family pays, BrantVale gets its cut, the tutor gets paid. Everybody's in the process.
+              </p>
+            </div>
+          </div>
+
+          <p className="text-xs text-gray-500 leading-relaxed mt-5">
+            Your $25 a year is a small part of a larger machine. It matters. No kid should miss out on music or learning because a school's budget got cut. That's the whole point.
+          </p>
+        </div>
+      </section>
+
       {/* Ways to become a member */}
       <section className="max-w-3xl mx-auto px-5 pb-10">
         <h2 className="text-xs font-bold tracking-widest text-violet-300 uppercase mb-5 text-center">Two Ways In</h2>
