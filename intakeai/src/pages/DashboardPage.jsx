@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 const ROOMS = [
   { icon: '🏠', name: 'The BrantVale House', desc: 'Reading rooms. Five books. One group. Weekly sessions.', status: 'coming' },
-  { icon: '📰', name: 'World News', desc: 'Stories, announcements, and what\'s happening in the House.', status: 'coming' },
+  { icon: '📰', name: 'World News', desc: 'Stories, announcements, and what\'s happening in the House.', status: 'live', path: '/world-news' },
   { icon: '🎵', name: 'Music Room', desc: 'Weekly group sessions, real instruments, real instruction.', status: 'coming' },
   { icon: '📚', name: 'Tutoring', desc: 'One-on-one academic support. Paid service. Professional tutors.', status: 'coming' },
   { icon: '🎬', name: 'Book Trailers', desc: 'Video trailers for every book in the BrantVale series.', status: 'coming' },
@@ -61,10 +61,16 @@ export default function DashboardPage() {
         <div style={s.sub}>The rooms are being built. Check back — things are moving fast.</div>
         <div style={s.grid}>
           {ROOMS.map(r => (
-            <div key={r.name} style={{ ...s.card, opacity: 0.75 }}>
+            <div
+              key={r.name}
+              style={{ ...s.card, opacity: r.status === 'live' ? 1 : 0.75, cursor: r.path ? 'pointer' : 'default' }}
+              onClick={() => r.path && navigate(r.path)}
+            >
               <div style={s.cardTop}>
                 <span style={{ fontSize: 28 }}>{r.icon}</span>
-                <span style={s.badge}>Coming Soon</span>
+                <span style={{ ...s.badge, ...(r.status === 'live' ? { background: 'rgba(16,185,129,0.1)', color: '#10b981', border: '1px solid rgba(16,185,129,0.3)' } : {}) }}>
+                  {r.status === 'live' ? 'Live' : 'Coming Soon'}
+                </span>
               </div>
               <div style={{ fontSize: 15, fontWeight: 700, color: '#F1F5F9' }}>{r.name}</div>
               <div style={{ fontSize: 13, color: '#64748B', lineHeight: 1.6 }}>{r.desc}</div>

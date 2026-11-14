@@ -35,6 +35,7 @@ import ClientPortalPage from './pages/ClientPortalPage.jsx';
 import BusinessCardPage from './pages/BusinessCardPage.jsx';
 import StickerStorePage from './pages/StickerStorePage.jsx';
 import MaxPage from './pages/MaxPage.jsx';
+import WorldNewsPage from './pages/WorldNewsPage.jsx';
 
 export default function App() {
   return (
@@ -58,6 +59,7 @@ export default function App() {
         <Route path="/cover-vote"     element={<CoverVotePage />} />
         <Route path="/browse-save"    element={<BrowseSavePage />} />
         <Route path="/membership"      element={<MembershipPage />} />
+        <Route path="/world-news"      element={<WorldNewsPage />} />
         <Route path="/refer"          element={<ReferralPage />} />
         <Route path="/order-cover"    element={<CoverOrderPage />} />
         {/* Legacy Brantvale pages */}
