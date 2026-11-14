@@ -13,6 +13,7 @@ import CoverOrderPage from './pages/CoverOrderPage.jsx';
 import CoverVotePage from './pages/CoverVotePage.jsx';
 import BrowseSavePage from './pages/BrowseSavePage.jsx';
 import ReferralPage from './pages/ReferralPage.jsx';
+import MembershipPage from './pages/MembershipPage.jsx';
 import PricingPage from './pages/PricingPage.jsx';
 import WhyWeWinPage from './pages/WhyWeWinPage.jsx';
 import HowItWorksPage from './pages/HowItWorksPage.jsx';
@@ -56,6 +57,7 @@ export default function App() {
         <Route path="/cover-checker"  element={<CoverCheckerPage />} />
         <Route path="/cover-vote"     element={<CoverVotePage />} />
         <Route path="/browse-save"    element={<BrowseSavePage />} />
+        <Route path="/membership"      element={<MembershipPage />} />
         <Route path="/refer"          element={<ReferralPage />} />
         <Route path="/order-cover"    element={<CoverOrderPage />} />
         {/* Legacy Brantvale pages */}

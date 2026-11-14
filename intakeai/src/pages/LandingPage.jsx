@@ -13,6 +13,7 @@ const DEPARTMENTS = [
     group: 'Community',
     items: [
       { icon: '🏠', name: 'The BrantVale House', desc: 'Reading rooms where kids gather, name their group, and belong to something real. Five books. One group. Weekly sessions.', path: '/dashboard/groups', status: 'live' },
+      { icon: '🎟️', name: 'Membership', desc: '$25 to join the House. Access to the groups, the rooms, and the community. Spend $100 in the store and you\'re in automatically.', path: '/membership', status: 'live' },
       { icon: '📰', name: 'BrantVale World News', desc: 'A newsroom built for the community — stories, announcements, author features, and what\'s happening in the House.', path: '/dashboard/world-news', status: 'live' },
       { icon: '🎬', name: 'Book Trailers', desc: 'Video trailers for every book in the BrantVale series. Kids see the story before they open the page.', path: '/dashboard/video-trailers', status: 'live' },
       { icon: '🏆', name: 'Reading Rewards', desc: 'Read 5 books, pass the quiz, earn a Blizzard from Dairy Queen. Every 8-year-old in America. Nobody left out.', path: '/dashboard/reading-rewards', status: 'coming' },
