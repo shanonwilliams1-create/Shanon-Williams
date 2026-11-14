@@ -1043,8 +1043,19 @@ export default function CoverOrderPage() {
             {status === 'submitting' ? 'Submitting…' : orderType === 'handpainted' ? 'Submit Quote Request →' : 'Submit Cover Order →'}
           </button>
           <p className="text-xs text-gray-300 text-center mt-3">
-            We'll review your order and reach out within 1–2 business days.
+            After you submit, Square will email you a secure payment link. You pay through that — we never see your card number.
           </p>
+
+          {/* Can't pay right now */}
+          <div className="mt-5 bg-gray-900 border border-white/5 rounded-xl px-5 py-4 text-center">
+            <p className="text-sm text-gray-200 font-semibold mb-1">Money tight right now?</p>
+            <p className="text-xs text-gray-300 leading-relaxed">
+              Don't let that stop you from getting your book done.{' '}
+              <a href="tel:+15126768893" className="text-violet-300 hover:underline">(512) 676-8893</a> or{' '}
+              <a href="mailto:hello@brantvale.com" className="text-violet-300 hover:underline">hello@brantvale.com</a>{' '}
+              — reach out directly and we'll figure something out. No judgment.
+            </p>
+          </div>
         </div>
       </form>
 

@@ -297,6 +297,75 @@ async function squareCreateCustomer({ name, email, phone }) {
   return { customerId: data.customer.id };
 }
 
+// Creates and publishes a Square invoice for a one-time amount (in dollars).
+// Sends a payment link to the customer's email automatically.
+async function squareCreateInvoice({ customerId, amountDollars, title, note, locationId }) {
+  const loc = locationId || squareLocationId;
+  if (!loc) throw new Error('No Square location ID');
+  const amountCents = Math.round(amountDollars * 100);
+
+  // Create the order first (Square invoices require an order)
+  const orderRes = await fetch(`${SQUARE_API_BASE}/orders`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${SQUARE_ACCESS_TOKEN}`, 'Content-Type': 'application/json', 'Square-Version': '2024-01-18' },
+    body: JSON.stringify({
+      idempotency_key: `order-${customerId}-${Date.now()}`,
+      order: {
+        location_id: loc,
+        customer_id: customerId,
+        line_items: [{
+          name: title || 'Brantvale Cover Order',
+          quantity: '1',
+          base_price_money: { amount: amountCents, currency: 'USD' },
+          note: note || '',
+        }],
+      },
+    }),
+  });
+  const orderData = await orderRes.json();
+  if (!orderRes.ok) throw new Error(orderData?.errors?.[0]?.detail || 'Square order creation failed');
+  const orderId = orderData.order.id;
+
+  // Create the invoice
+  const dueDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10); // 7 days
+  const invRes = await fetch(`${SQUARE_API_BASE}/invoices`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${SQUARE_ACCESS_TOKEN}`, 'Content-Type': 'application/json', 'Square-Version': '2024-01-18' },
+    body: JSON.stringify({
+      idempotency_key: `inv-${customerId}-${Date.now()}`,
+      invoice: {
+        location_id: loc,
+        order_id: orderId,
+        primary_recipient: { customer_id: customerId },
+        payment_requests: [{
+          request_type: 'BALANCE',
+          due_date: dueDate,
+          automatic_payment_source: 'NONE',
+          reminders: [{ relative_scheduled_days: -1, message: 'Your Brantvale payment is due tomorrow.' }],
+        }],
+        delivery_method: 'EMAIL',
+        invoice_number: `BV-${Date.now()}`,
+        title: title || 'Brantvale Cover Order',
+        description: note || 'Thank you for your order! Click the link below to pay securely through Square. We never see your card number.',
+        accepted_payment_methods: { card: true, square_gift_card: false, bank_account: false },
+      },
+    }),
+  });
+  const invData = await invRes.json();
+  if (!invRes.ok) throw new Error(invData?.errors?.[0]?.detail || 'Square invoice creation failed');
+  const invoiceId = invData.invoice.id;
+
+  // Publish the invoice (sends email to customer immediately)
+  const pubRes = await fetch(`${SQUARE_API_BASE}/invoices/${invoiceId}/publish`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${SQUARE_ACCESS_TOKEN}`, 'Content-Type': 'application/json', 'Square-Version': '2024-01-18' },
+    body: JSON.stringify({ idempotency_key: `pub-${invoiceId}`, version: invData.invoice.version }),
+  });
+  const pubData = await pubRes.json();
+  if (!pubRes.ok) throw new Error(pubData?.errors?.[0]?.detail || 'Square invoice publish failed');
+  return { invoiceId, publicUrl: pubData.invoice?.public_url };
+}
+
 // Creates a Square subscription for an existing customer + card on file.
 // planId must be a Square catalog subscription plan variation ID.
 async function squareCreateSubscription({ customerId, cardId, planVariationId, locationId }) {
@@ -32687,6 +32756,26 @@ app.post('/api/cover-order', lazyCoverOrderUpload, async (req, res) => {
     }
 
     res.json({ ok: true });
+
+    // Fire Square invoice (non-blocking — doesn't delay the customer response)
+    if (SQUARE_ACCESS_TOKEN && f.email && f.orderTotal && parseFloat(f.orderTotal) > 0) {
+      (async () => {
+        try {
+          await squareLocationId || (await fetch(`${SQUARE_API_BASE}/locations`, { headers: { Authorization: `Bearer ${SQUARE_ACCESS_TOKEN}`, 'Square-Version': '2024-01-18' } }).then(r => r.json()).then(d => { squareLocationId = d.locations?.[0]?.id || ''; }));
+          const { customerId } = await squareCreateCustomer({ name: f.name || 'Customer', email: f.email, phone: f.phone || '' });
+          const creditUsed = parseFloat(f.creditUsed) || 0;
+          const invoiceAmount = Math.max(0, parseFloat(f.orderTotal) - creditUsed);
+          if (invoiceAmount > 0) {
+            const invoiceTitle = `Brantvale — ${f.bookTitle || 'Cover Order'} (${f.name || ''})`;
+            const invoiceNote = `Order type: ${f.orderType || '—'} | Platforms: ${f.platforms || '—'}${creditUsed > 0 ? ` | Store credit applied: $${creditUsed.toFixed(2)}` : ''}\n\nYou'll receive this payment link by email. Click it to pay securely through Square — we never see your card number. Questions? hello@brantvale.com or (512) 676-8893.`;
+            await squareCreateInvoice({ customerId, amountDollars: invoiceAmount, title: invoiceTitle, note: invoiceNote, locationId: squareLocationId });
+          }
+        } catch (e) {
+          console.error('[square invoice]', e.message);
+          // Log but don't fail — order email already sent
+        }
+      })();
+    }
 
     // Fire referral tracking after responding so it doesn't delay the customer
     if (f.referralCode) {
