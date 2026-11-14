@@ -111,6 +111,23 @@ export default function ReferralPage() {
       <section className="max-w-3xl mx-auto px-5 pb-14">
         <h2 className="text-xs font-bold tracking-widest text-violet-300 uppercase mb-6 text-center">The Rewards</h2>
         <div className="grid sm:grid-cols-2 gap-4">
+          {/* Tier 0 — 1 referral */}
+          <div className="sm:col-span-2 bg-gray-900 border border-blue-800/40 rounded-2xl p-5 flex items-center gap-5">
+            <div className="w-10 h-10 rounded-xl bg-blue-900/50 border border-blue-700/40 flex items-center justify-center text-xl shrink-0">
+              🎟️
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-baseline gap-3 flex-wrap">
+                <p className="font-black text-white text-base">1 Referral</p>
+                <span className="text-xs text-gray-300">First one counts</span>
+              </div>
+              <p className="text-xs text-gray-300 mt-1">
+                Send one person who places an order → <strong className="text-blue-300">$10 store credit</strong> off your next order. No waiting, no minimums.
+              </p>
+            </div>
+            <p className="text-2xl font-black text-blue-300 shrink-0">$10 off</p>
+          </div>
+
           {/* Tier 1 */}
           <div className="bg-gray-900 border border-violet-800/40 rounded-2xl p-6">
             <div className="flex items-center gap-3 mb-4">
@@ -274,6 +291,7 @@ export default function ReferralPage() {
 
               {/* Payout note */}
               <div className="text-xs text-gray-300 leading-relaxed space-y-1.5 border-t border-white/5 pt-4">
+                <p><strong className="text-blue-300">1 referral</strong> → $10 store credit off your next order</p>
                 <p><strong className="text-gray-300">5 referrals</strong> → $50 store credit applied to your account</p>
                 <p><strong className="text-gray-300">10 referrals</strong> → $100 cash via Venmo or PayPal, within a day or two</p>
                 <p><strong className="text-amber-300">20 referrals</strong> → Big reward — email us and we'll make it right</p>
