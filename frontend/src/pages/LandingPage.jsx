@@ -154,7 +154,7 @@ export default function LandingPage() {
         <div style={s.logo}>BrantVale</div>
         <div style={s.navRight}>
           <button style={s.navBtn} onClick={() => navigate('/auth/login')}>Sign In</button>
-          <button style={s.navBtnPrimary} onClick={() => navigate('/auth/signup')}>Get Started</button>
+          <button style={s.navBtnPrimary} onClick={() => navigate('/dashboard')}>Get Started</button>
         </div>
       </nav>
 
