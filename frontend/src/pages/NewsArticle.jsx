@@ -75,7 +75,7 @@ export default function NewsArticle() {
               {article.body}
             </div>
             <div style={{ marginTop: 48, paddingTop: 24, borderTop: '1px solid #1E3A5F', display: 'flex', gap: 12 }}>
-              <button style={{ background: '#00C2FF', color: '#050D1F', border: 'none', borderRadius: 8, padding: '10px 20px', fontWeight: 700, fontSize: 14, cursor: 'pointer' }} onClick={() => navigate('/auth/signup')}>
+              <button style={{ background: '#00C2FF', color: '#050D1F', border: 'none', borderRadius: 8, padding: '10px 20px', fontWeight: 700, fontSize: 14, cursor: 'pointer' }} onClick={() => navigate('/dashboard')}>
                 Join BrantVale
               </button>
               <button style={s.back} onClick={() => navigate('/')}>

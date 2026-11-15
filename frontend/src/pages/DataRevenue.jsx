@@ -163,7 +163,7 @@ export default function DataRevenue() {
         <div style={{ maxWidth: 560, margin: '0 auto' }}>
           <div style={{ fontSize: 22, fontWeight: 800, color: '#F1F5F9', marginBottom: 12 }}>Ready to get paid for your data?</div>
           <div style={{ fontSize: 15, color: '#64748B', marginBottom: 28 }}>Join BrantVale. Opt in. Every quarter, your share comes back to you.</div>
-          <button onClick={() => navigate('/auth/signup')} style={{ background: '#00C2FF', color: '#050D1F', border: 'none', borderRadius: 10, padding: '14px 32px', fontWeight: 800, fontSize: 15, cursor: 'pointer' }}>Join BrantVale</button>
+          <button onClick={() => navigate('/dashboard')} style={{ background: '#00C2FF', color: '#050D1F', border: 'none', borderRadius: 10, padding: '14px 32px', fontWeight: 800, fontSize: 15, cursor: 'pointer' }}>Join BrantVale</button>
         </div>
       </div>
 
