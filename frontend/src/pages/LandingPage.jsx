@@ -172,7 +172,7 @@ export default function LandingPage() {
           All under one roof — all running on their own terms.
         </p>
         <div style={s.heroBtns}>
-          <button style={s.btnPrimary} onClick={() => navigate('/auth/signup')}>Enter BrantVale</button>
+          <button style={s.btnPrimary} onClick={() => navigate('/dashboard')}>Enter BrantVale</button>
           <button style={s.btnOutline} onClick={() => document.getElementById('departments')?.scrollIntoView({ behavior: 'smooth' })}>See All Departments</button>
         </div>
       </div>
