@@ -120,6 +120,10 @@ if os.path.isdir(FRONTEND_DIR):
     @app.get("/{full_path:path}")
     async def serve_frontend(full_path: str):
         """Serve the frontend SPA for all non-API routes."""
+        from fastapi.responses import RedirectResponse
+        # Block signup page — redirect to home
+        if full_path in ("auth/signup", "auth/signup/"):
+            return RedirectResponse(url="/", status_code=302)
         file_path = os.path.join(FRONTEND_DIR, "index.html")
         if os.path.exists(file_path):
             return FileResponse(file_path, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
