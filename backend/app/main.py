@@ -110,5 +110,5 @@ if os.path.isdir(FRONTEND_DIR):
         """Serve the frontend SPA for all non-API routes."""
         file_path = os.path.join(FRONTEND_DIR, "index.html")
         if os.path.exists(file_path):
-            return FileResponse(file_path)
+            return FileResponse(file_path, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
         return {"error": "Frontend not built yet. Run: cd frontend && npm run build"}
