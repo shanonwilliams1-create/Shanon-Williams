@@ -21,6 +21,7 @@ import VideoTrailers from './pages/dashboard/VideoTrailers';
 import Groups from './pages/dashboard/Groups';
 import WorldNews from './pages/dashboard/WorldNews';
 import DataRevenue from './pages/DataRevenue';
+import ConsentForm from './pages/ConsentForm';
 
 import BookCovers from './pages/dashboard/BookCovers';
 import ReadingRewards from './pages/dashboard/ReadingRewards';
@@ -42,6 +43,7 @@ function App() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/news/:slug" element={<NewsArticle />} />
         <Route path="/data-revenue" element={<DataRevenue />} />
+        <Route path="/consent" element={<ConsentForm />} />
         <Route path="/auth/login" element={<LoginForm />} />
         <Route path="/auth/signup" element={<SignUpForm />} />
         <Route path="/auth/forgot-password" element={<ForgotPassword />} />

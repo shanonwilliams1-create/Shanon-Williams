@@ -7,6 +7,7 @@ import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
@@ -17,6 +18,7 @@ from app.routers import intake
 from app.routers import video_trailers
 from app.routers import groups
 from app.routers import news
+from app.routers import consents
 
 logger = logging.getLogger("leadforge")
 
@@ -30,13 +32,18 @@ FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "../../frontend/dist")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan: startup/shutdown logic."""
-    # Startup: create tables (wrapped so a slow DB doesn't crash startup)
-    try:
-        async with engine.begin() as conn:
-            await conn.run_sync(BaseModel.metadata.create_all)
-        logger.info("Database tables verified/created")
-    except Exception as e:
-        logger.warning(f"DB startup check skipped (will retry on first request): {e}")
+    # Startup: create tables
+    async with engine.begin() as conn:
+        await conn.run_sync(BaseModel.metadata.create_all)
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS consents (
+                id TEXT PRIMARY KEY,
+                full_name TEXT NOT NULL,
+                agreement_id TEXT UNIQUE NOT NULL,
+                signed_date TEXT,
+                created_at TEXT
+            )
+        """))
 
     # Start background scraper worker
     scraper_task = None
@@ -92,6 +99,7 @@ app.include_router(intake.router, prefix="/api")
 app.include_router(video_trailers.router, prefix="/api")
 app.include_router(groups.router, prefix="/api")
 app.include_router(news.router, prefix="/api")
+app.include_router(consents.router, prefix="/api")
 
 
 @app.get("/api/health")
