@@ -35,7 +35,7 @@ api.interceptors.response.use(
     if (
       err.response?.status === 401 &&
       !window.location.pathname.includes('/auth/') &&
-      isProtected()
+      localStorage.getItem('access_token')
     ) {
       localStorage.removeItem('access_token');
       window.location.href = '/auth/login';
