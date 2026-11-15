@@ -30,9 +30,13 @@ FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "../../frontend/dist")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan: startup/shutdown logic."""
-    # Startup: create tables
-    async with engine.begin() as conn:
-        await conn.run_sync(BaseModel.metadata.create_all)
+    # Startup: create tables (wrapped so a slow DB doesn't crash startup)
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(BaseModel.metadata.create_all)
+        logger.info("Database tables verified/created")
+    except Exception as e:
+        logger.warning(f"DB startup check skipped (will retry on first request): {e}")
 
     # Start background scraper worker
     scraper_task = None
