@@ -700,6 +700,15 @@ async function ensureReasoningColumns() {
   console.log('[reasoning] Lead columns ready');
 }
 
+async function ensureMissingColumns() {
+  if (!dbPool) return;
+  // caller_name on intakeai_leads (voicemail/call records)
+  await dbPool.query(`ALTER TABLE intakeai_leads   ADD COLUMN IF NOT EXISTS caller_name   TEXT`);
+  // notify_email on intakeai_clients (SLA escalation fallback)
+  await dbPool.query(`ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS notify_email  TEXT`);
+  console.log('[migration] Missing columns added');
+}
+
 async function fetchRecentCorrections(clientToken) {
   if (!dbPool || !clientToken) return [];
   try {
@@ -32865,6 +32874,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureProspectTables())
     .then(() => ensureIntelligenceTables())
     .then(() => ensureReasoningColumns())
+    .then(() => ensureMissingColumns())
     .then(() => ensureCustomRequestsTable())
     .then(() => ensureEvidenceTable())
     .then(() => ensureIntakeScriptsTable())
