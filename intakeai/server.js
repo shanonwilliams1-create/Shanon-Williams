@@ -32533,7 +32533,7 @@ app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 // ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
 // Try intakeai/max/dist (Railway deployment) then ../max/dist (local dev)
-const { existsSync } = require('fs');
+const { existsSync, readFileSync, writeFileSync, mkdirSync } = require('fs');
 const MAX_DIST = existsSync(join(__dirname, 'max', 'dist'))
   ? join(__dirname, 'max', 'dist')
   : join(__dirname, '..', 'max', 'dist');
@@ -32572,7 +32572,6 @@ async function lazyCoverOrderUpload(req, res, next) {
 // ============================================================
 // Referral tracking — file-based store
 // ============================================================
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 
 const REFERRAL_DATA_DIR  = join(__dirname, 'data');
 const REFERRAL_DATA_FILE = join(REFERRAL_DATA_DIR, 'referrals.json');
