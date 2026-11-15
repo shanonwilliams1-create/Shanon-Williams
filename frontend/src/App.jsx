@@ -1,6 +1,5 @@
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 
-// Pages
 import LandingPage from './pages/LandingPage';
 import LoginForm from './pages/auth/LoginForm';
 import SignUpForm from './pages/auth/SignUpForm';
@@ -21,8 +20,8 @@ import IntakeLeads from './pages/dashboard/IntakeLeads';
 import VideoTrailers from './pages/dashboard/VideoTrailers';
 import Groups from './pages/dashboard/Groups';
 import WorldNews from './pages/dashboard/WorldNews';
+import DataRevenue from './pages/DataRevenue';
 
-// BrantVale departments
 import BookCovers from './pages/dashboard/BookCovers';
 import ReadingRewards from './pages/dashboard/ReadingRewards';
 import GovContracting from './pages/dashboard/GovContracting';
@@ -42,6 +41,7 @@ function App() {
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/news/:slug" element={<NewsArticle />} />
+        <Route path="/data-revenue" element={<DataRevenue />} />
         <Route path="/auth/login" element={<LoginForm />} />
         <Route path="/auth/signup" element={<SignUpForm />} />
         <Route path="/auth/forgot-password" element={<ForgotPassword />} />
@@ -49,27 +49,19 @@ function App() {
 
         <Route path="/dashboard" element={<DashboardLayout />}>
           <Route index element={<LeadList />} />
-
-          {/* BrantVale core */}
           <Route path="world-news" element={<WorldNews />} />
           <Route path="groups" element={<Groups />} />
           <Route path="video-trailers" element={<VideoTrailers />} />
           <Route path="books" element={<BooksStore />} />
           <Route path="reading-rewards" element={<ReadingRewards />} />
-
-          {/* The Rooms */}
           <Route path="music-room" element={<MusicRoom />} />
           <Route path="latin-room" element={<LatinRoom />} />
           <Route path="poetry-room" element={<PoetryRoom />} />
           <Route path="sign-language" element={<SignLanguageRoom />} />
-
-          {/* Departments */}
           <Route path="book-covers" element={<BookCovers />} />
           <Route path="gov-contracting" element={<GovContracting />} />
           <Route path="software" element={<SoftwareHub />} />
           <Route path="tutoring" element={<TutoringRoom />} />
-
-          {/* Tools */}
           <Route path="leads" element={<LeadList />} />
           <Route path="leads/:id" element={<LeadDetail />} />
           <Route path="operations" element={<OperationsGuide />} />
