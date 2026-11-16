@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { newsAPI } from '../services/api';
 
 const STATIC_ARTICLES = [
@@ -191,24 +191,39 @@ export default function LandingPage() {
           <div key={group.group}>
             <div style={s.groupLabel}>{group.group}</div>
             <div style={s.grid}>
-              {group.items.map((dept) => (
-                <div
-                  key={dept.name}
-                  style={{ ...s.card, opacity: dept.status === 'coming' ? 0.7 : 1, cursor: dept.status === 'live' ? 'pointer' : 'default' }}
-                  onClick={() => dept.status === 'live' && navigate(dept.path)}
-                  onMouseEnter={e => { e.currentTarget.style.borderColor = '#00C2FF'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
-                  onMouseLeave={e => { e.currentTarget.style.borderColor = '#1E3A5F'; e.currentTarget.style.transform = 'translateY(0)'; }}
-                >
-                  <div style={s.cardTop}>
-                    <span style={s.cardIcon}>{dept.icon}</span>
-                    <span style={dept.status === 'live' ? s.liveBadge : s.comingBadge}>
-                      {dept.status === 'live' ? 'Live' : 'Coming Soon'}
-                    </span>
+              {group.items.map((dept) => {
+                const cardStyle = { ...s.card, opacity: dept.status === 'coming' ? 0.7 : 1, cursor: dept.status === 'live' ? 'pointer' : 'default', textDecoration: 'none' };
+                const inner = (
+                  <>
+                    <div style={s.cardTop}>
+                      <span style={s.cardIcon}>{dept.icon}</span>
+                      <span style={dept.status === 'live' ? s.liveBadge : s.comingBadge}>
+                        {dept.status === 'live' ? 'Live' : 'Coming Soon'}
+                      </span>
+                    </div>
+                    <div style={s.cardName}>{dept.name}</div>
+                    <div style={s.cardDesc}>{dept.desc}</div>
+                  </>
+                );
+                return dept.status === 'live' ? (
+                  <Link
+                    key={dept.name}
+                    to={dept.path}
+                    style={cardStyle}
+                    onMouseEnter={e => { e.currentTarget.style.borderColor = '#00C2FF'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
+                    onMouseLeave={e => { e.currentTarget.style.borderColor = '#1E3A5F'; e.currentTarget.style.transform = 'translateY(0)'; }}
+                  >
+                    {inner}
+                  </Link>
+                ) : (
+                  <div
+                    key={dept.name}
+                    style={cardStyle}
+                  >
+                    {inner}
                   </div>
-                  <div style={s.cardName}>{dept.name}</div>
-                  <div style={s.cardDesc}>{dept.desc}</div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ))}
