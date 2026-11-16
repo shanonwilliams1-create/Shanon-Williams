@@ -116,6 +116,9 @@ async def health_check():
 # ── Static Files (Serves Built Frontend) ────────────────────────────
 if os.path.isdir(FRONTEND_DIR):
     app.mount("/assets", StaticFiles(directory=os.path.join(FRONTEND_DIR, "assets")), name="assets")
+    covers_dir = os.path.join(FRONTEND_DIR, "covers")
+    if os.path.isdir(covers_dir):
+        app.mount("/covers", StaticFiles(directory=covers_dir), name="covers")
 
     @app.get("/{full_path:path}")
     async def serve_frontend(full_path: str):
