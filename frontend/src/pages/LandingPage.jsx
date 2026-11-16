@@ -194,8 +194,8 @@ export default function LandingPage() {
               {group.items.map((dept) => (
                 <div
                   key={dept.name}
-                  style={{ ...s.card, opacity: dept.status === 'coming' ? 0.7 : 1, cursor: 'default' }}
-                  onClick={() => null}
+                  style={{ ...s.card, opacity: dept.status === 'coming' ? 0.7 : 1, cursor: dept.status === 'live' ? 'pointer' : 'default' }}
+                  onClick={() => dept.status === 'live' && navigate(dept.path)}
                   onMouseEnter={e => { e.currentTarget.style.borderColor = '#00C2FF'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
                   onMouseLeave={e => { e.currentTarget.style.borderColor = '#1E3A5F'; e.currentTarget.style.transform = 'translateY(0)'; }}
                 >
