@@ -101,8 +101,7 @@ function WorldNewsSection({ navigate }) {
             <div style={{ fontSize: 'clamp(22px,3vw,32px)', fontWeight: 800, color: '#F1F5F9', letterSpacing: '-0.5px' }}>World News</div>
           </div>
           <button
-            onClick={() => navigate('/dashboard/world-news')}
-            style={{ background: 'transparent', border: '1px solid #1E3A5F', color: '#94A3B8', borderRadius: 8, padding: '8px 18px', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+            style={{ background: 'transparent', border: '1px solid #1E3A5F', color: '#94A3B8', borderRadius: 8, padding: '8px 18px', fontSize: 13, fontWeight: 600, cursor: 'default' }}
           >
             All Stories →
           </button>
@@ -115,10 +114,9 @@ function WorldNewsSection({ navigate }) {
             return (
               <div
                 key={a.id}
-                onClick={() => navigate(`/news/${a.slug}`)}
                 style={{
                   background: '#0B1629', border: '1px solid #1E3A5F', borderRadius: 14,
-                  padding: '20px', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 10,
+                  padding: '20px', cursor: 'default', display: 'flex', flexDirection: 'column', gap: 10,
                   transition: 'border-color 0.15s, transform 0.15s',
                 }}
                 onMouseEnter={e => { e.currentTarget.style.borderColor = '#00C2FF'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
@@ -172,7 +170,7 @@ export default function LandingPage() {
           All under one roof — all running on their own terms.
         </p>
         <div style={s.heroBtns}>
-          <button style={s.btnPrimary} onClick={() => navigate('/dashboard')}>Enter BrantVale</button>
+          <button style={s.btnPrimary} onClick={() => document.getElementById('departments')?.scrollIntoView({ behavior: 'smooth' })}>Enter BrantVale</button>
           <button style={s.btnOutline} onClick={() => document.getElementById('departments')?.scrollIntoView({ behavior: 'smooth' })}>See All Departments</button>
         </div>
       </div>
@@ -196,8 +194,8 @@ export default function LandingPage() {
               {group.items.map((dept) => (
                 <div
                   key={dept.name}
-                  style={{ ...s.card, opacity: dept.status === 'coming' ? 0.7 : 1, cursor: dept.status === 'coming' ? 'default' : 'pointer' }}
-                  onClick={() => dept.status === 'live' ? navigate(dept.path) : null}
+                  style={{ ...s.card, opacity: dept.status === 'coming' ? 0.7 : 1, cursor: 'default' }}
+                  onClick={() => null}
                   onMouseEnter={e => { e.currentTarget.style.borderColor = '#00C2FF'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
                   onMouseLeave={e => { e.currentTarget.style.borderColor = '#1E3A5F'; e.currentTarget.style.transform = 'translateY(0)'; }}
                 >
