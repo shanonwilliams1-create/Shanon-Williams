@@ -412,6 +412,9 @@ async function deepgramTranscribe(recordingUrl) {
   }
 }
 
+// Brantvale Jax phone app sends up to 500 events per request (~150 KB), over
+// the default 100 KB limit. Must be registered before the global parser.
+app.use('/api/jax', express.json({ limit: '2mb' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: false })); // Twilio webhooks send form-encoded POST
 
@@ -32539,6 +32542,119 @@ Return ONLY valid JSON:
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
+// ── Brantvale Jax: consented behavioral events from the Android app ───────────
+// The app POSTs batches to /api/jax/events (EXPO_PUBLIC_API_URL = <host>/api/jax).
+// Auth is a shared ingest key in the X-Jax-Key header (JAX_INGEST_KEY env var);
+// with no key configured the endpoint refuses everything.
+const JAX_INGEST_KEY = process.env.JAX_INGEST_KEY || '';
+const JAX_EVENT_TYPES = new Set(['APP_FOREGROUND', 'APP_BACKGROUND', 'SCREEN_ON', 'SCREEN_OFF', 'KEYGUARD_SHOWN', 'KEYGUARD_HIDDEN']);
+const JAX_PARTICIPANT_RE = /^[A-Z0-9-]{3,40}$/;
+const JAX_MAX_EVENTS = 1000;
+
+// Constant-time key check: HMAC both sides so lengths always match.
+const JAX_HMAC_KEY = randomBytes(32);
+function jaxKeyMatches(given) {
+  const a = createHmac('sha256', JAX_HMAC_KEY).update(String(given)).digest();
+  const b = createHmac('sha256', JAX_HMAC_KEY).update(JAX_INGEST_KEY).digest();
+  return timingSafeEqual(a, b);
+}
+
+async function ensureJaxTables() {
+  if (!dbPool) return;
+  try {
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS jax_participants (
+        participant_id  TEXT PRIMARY KEY,
+        first_seen_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_sync_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        device          JSONB
+      );
+      CREATE TABLE IF NOT EXISTS jax_events (
+        id              BIGSERIAL PRIMARY KEY,
+        event_id        TEXT NOT NULL UNIQUE,
+        participant_id  TEXT NOT NULL REFERENCES jax_participants(participant_id),
+        event_type      TEXT NOT NULL,
+        occurred_at     TIMESTAMPTZ NOT NULL,
+        package_name    TEXT,
+        class_name      TEXT,
+        collected_at    TIMESTAMPTZ,
+        received_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_jax_events_participant_time ON jax_events(participant_id, occurred_at);
+    `);
+  } catch (e) {
+    // Don't break the rest of the startup chain over Jax.
+    console.error('[jax] table setup failed:', e.message);
+  }
+}
+
+const jaxStr = (v, max) => (typeof v === 'string' && v.length ? v.slice(0, max) : null);
+const jaxTime = v => (Number.isFinite(v) && v > 1_500_000_000_000 && v < Date.now() + 86_400_000 ? new Date(v) : null);
+
+// POST /api/jax/events — { participantId, device, sentAt, events: [...] }
+app.post('/api/jax/events', async (req, res) => {
+  if (!JAX_INGEST_KEY) return res.status(503).json({ error: 'Jax ingest is not configured' });
+  if (!jaxKeyMatches(req.get('x-jax-key') || '')) return res.status(401).json({ error: 'Unauthorized' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+
+  const { participantId, device, events } = req.body || {};
+  if (typeof participantId !== 'string' || !JAX_PARTICIPANT_RE.test(participantId)) {
+    return res.status(400).json({ error: 'Invalid participantId' });
+  }
+  if (!Array.isArray(events) || events.length === 0) return res.status(400).json({ error: 'events must be a non-empty array' });
+  if (events.length > JAX_MAX_EVENTS) return res.status(413).json({ error: `At most ${JAX_MAX_EVENTS} events per request` });
+
+  const cols = { ids: [], types: [], occurred: [], pkgs: [], classes: [], collected: [] };
+  let rejected = 0;
+  for (const e of events) {
+    const id = jaxStr(e?.id, 200);
+    const occurred = jaxTime(e?.timestamp);
+    if (!id || !occurred || !JAX_EVENT_TYPES.has(e.type) || (e.participantId && e.participantId !== participantId)) {
+      rejected++;
+      continue;
+    }
+    cols.ids.push(id);
+    cols.types.push(e.type);
+    cols.occurred.push(occurred.toISOString());
+    cols.pkgs.push(jaxStr(e.packageName, 255));
+    cols.classes.push(jaxStr(e.className, 255));
+    cols.collected.push(jaxTime(e.collectedAt)?.toISOString() ?? null);
+  }
+
+  const deviceJson = device && typeof device === 'object' ? JSON.stringify(device).slice(0, 2000) : null;
+  const client = await dbPool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `INSERT INTO jax_participants (participant_id, device) VALUES ($1, $2::jsonb)
+       ON CONFLICT (participant_id) DO UPDATE SET last_sync_at = NOW(), device = COALESCE(EXCLUDED.device, jax_participants.device)`,
+      [participantId, deviceJson]
+    );
+    let inserted = 0;
+    if (cols.ids.length) {
+      const r = await client.query(
+        `INSERT INTO jax_events (event_id, participant_id, event_type, occurred_at, package_name, class_name, collected_at)
+         SELECT u.event_id, $1, u.event_type, u.occurred_at, u.package_name, u.class_name, u.collected_at
+         FROM unnest($2::text[], $3::text[], $4::timestamptz[], $5::text[], $6::text[], $7::timestamptz[])
+           AS u(event_id, event_type, occurred_at, package_name, class_name, collected_at)
+         ON CONFLICT (event_id) DO NOTHING`,
+        [participantId, cols.ids, cols.types, cols.occurred, cols.pkgs, cols.classes, cols.collected]
+      );
+      inserted = r.rowCount;
+    }
+    await client.query('COMMIT');
+    // 200 even when some were rejected or duplicates: the app should drop the
+    // batch either way — retrying would never make a malformed event valid.
+    res.json({ ok: true, received: events.length, inserted, duplicates: cols.ids.length - inserted, rejected });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[jax] ingest failed:', e.message);
+    res.status(500).json({ error: 'Could not store events' });
+  } finally {
+    client.release();
+  }
+});
+
 // ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
 // Try intakeai/max/dist (Railway deployment) then ../max/dist (local dev)
@@ -32929,6 +33045,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureMaxCoretables())
     .then(() => ensureActivityLogTable())
     .then(() => ensureStickerTables())
+    .then(() => ensureJaxTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))
