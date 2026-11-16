@@ -20,10 +20,10 @@ export default function BookCovers() {
         <p className="text-purple-200 mb-2">Professional covers for independent authors</p>
         <p className="text-white font-semibold text-lg">Pre-made ebooks $39 · Paperback wraps by quote</p>
         <a
-          href="mailto:covers@brantvale.com"
+          href="mailto:hello@brantvale.com"
           className="inline-block mt-5 bg-white text-purple-900 font-bold px-6 py-3 rounded-full"
         >
-          Order a Cover — covers@brantvale.com
+          Order a Cover — hello@brantvale.com
         </a>
       </div>
 
@@ -83,7 +83,7 @@ export default function BookCovers() {
               <p className="text-gray-600 text-sm mb-3">{selected.desc}</p>
               <div className="flex gap-2">
                 <a
-                  href={`mailto:covers@brantvale.com?subject=Order: ${encodeURIComponent(selected.title)}`}
+                  href={`mailto:hello@brantvale.com?subject=Order: ${encodeURIComponent(selected.title)}`}
                   className="flex-1 bg-purple-700 text-white text-center py-2 rounded-lg font-semibold"
                 >
                   Order — $39
@@ -105,10 +105,10 @@ export default function BookCovers() {
         <h2 className="text-xl font-bold mb-2">Need something custom?</h2>
         <p className="text-purple-200 mb-4">Hand-painted, illustrated, or publisher-ready files available by quote.</p>
         <a
-          href="mailto:covers@brantvale.com"
+          href="mailto:hello@brantvale.com"
           className="inline-block bg-white text-purple-900 font-bold px-6 py-3 rounded-full"
         >
-          covers@brantvale.com
+          hello@brantvale.com
         </a>
       </div>
     </div>
