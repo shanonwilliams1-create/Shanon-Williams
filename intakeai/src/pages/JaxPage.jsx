@@ -234,21 +234,30 @@ export default function JaxPage() {
           <div style={s.label}>What Jax records</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 20 }}>
             <div>
-              <h3 style={{ margin: 0, color: c.green }}>✓ Recorded</h3>
+              <h3 style={{ margin: 0, color: c.green }}>✓ Recorded once you join</h3>
               <ul style={s.list}>
                 <li>When your screen turns on and off</li>
                 <li>When your phone is locked and unlocked</li>
                 <li>Which apps you open, and for how long</li>
                 <li>Your phone model and Android version</li>
+                <li>Answers to short pop-up questions (you can skip any)</li>
+              </ul>
+              <h3 style={{ margin: '16px 0 0', color: c.accent }}>+ Only if you turn it on</h3>
+              <ul style={s.list}>
+                <li>Sensors: location, steps and motion</li>
+                <li>Sound recordings and sleep sounds</li>
+                <li>Photos and short videos you take in Jax</li>
+                <li>Heart rate, sleep and steps from a watch or band</li>
               </ul>
             </div>
             <div>
               <h3 style={{ margin: 0, color: '#F87171' }}>✕ Never recorded</h3>
               <ul style={s.list}>
                 <li>Messages, emails, calls or contacts</li>
-                <li>Photos, camera or microphone</li>
+                <li>Your photo gallery or files</li>
                 <li>Passwords, typing, or what's on your screen</li>
                 <li>Anything inside other apps</li>
+                <li>Children: AI removes any child before data is used</li>
               </ul>
             </div>
           </div>

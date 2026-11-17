@@ -14,6 +14,7 @@ import pg from 'pg';
 import { PRACTICE_AREAS, STATE_CODES, OSM_ATTRIBUTION } from './prospectCrawler.js';
 import { fork } from 'child_process';
 import { ensureJaxStudyTables, registerJaxStudyRoutes } from './jaxStudy.js';
+import { ensureJaxMediaTables, registerJaxMediaRoutes } from './jaxMedia.js';
 const require = createRequire(import.meta.url);
 const nodemailer = require('nodemailer');
 const { Pool } = pg;
@@ -37423,6 +37424,7 @@ registerJaxStudyRoutes(app, {
   adminKey: () => process.env.JAX_ADMIN_KEY || '',
   codeMatches,
 });
+registerJaxMediaRoutes(app, express, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 
 // ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
@@ -37820,6 +37822,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureStickerTables())
     .then(() => ensureJaxTables())
     .then(() => ensureJaxStudyTables(dbPool))
+    .then(() => ensureJaxMediaTables(dbPool))
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))

@@ -140,9 +140,10 @@ async function expireSaleRequests(pool, deviceId) {
   }
 }
 
-export function registerJaxStudyRoutes(app, { getPool, ingestKey, adminKey, codeMatches }) {
-  // Shared key (same as event ingest) + per-device secret.
-  async function device(req, res) {
+// Shared key (same as event ingest) + per-device secret. Resolves to { pool, id }
+// or sends the error response and resolves to null.
+export function makeJaxDeviceAuth({ getPool, ingestKey, codeMatches }) {
+  return async function device(req, res) {
     const pool = getPool();
     if (!ingestKey()) { res.status(503).json({ error: 'Jax is not configured' }); return null; }
     if (!codeMatches(req.get('x-jax-key') || '', ingestKey())) { res.status(401).json({ error: 'Unauthorized' }); return null; }
@@ -161,6 +162,10 @@ export function registerJaxStudyRoutes(app, { getPool, ingestKey, adminKey, code
     }
     return { pool, id };
   }
+}
+
+export function registerJaxStudyRoutes(app, { getPool, ingestKey, adminKey, codeMatches }) {
+  const device = makeJaxDeviceAuth({ getPool, ingestKey, codeMatches });
   const wrap = fn => async (req, res) => {
     try { await fn(req, res); } catch (e) { console.error('[jax]', e.message); if (!res.headersSent) res.status(500).json({ error: 'Server error' }); }
   };
