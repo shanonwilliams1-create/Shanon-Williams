@@ -276,6 +276,17 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
     filterPending(getPool()).catch(e => console.error('[jax] filter', e.message));
   }));
 
+  // GET /api/jax/media — this device's uploads and their filter status (no file contents).
+  app.get('/api/jax/media', wrap(async (req, res) => {
+    const d = await device(req, res); if (!d) return;
+    const { rows } = await d.pool.query(
+      `SELECT media_id, kind, size_bytes, status, filter_note, recorded_at, filtered_at FROM jax_media
+       WHERE device_id=$1 ORDER BY received_at DESC LIMIT 100`,
+      [d.id]
+    );
+    res.json({ media: rows });
+  }));
+
   // Keep working through anything still waiting (e.g. after keys are added).
   setInterval(() => filterPending(getPool()).catch(e => console.error('[jax] filter', e.message)), 2 * 60 * 1000).unref();
 }
