@@ -365,6 +365,75 @@ async function squareCreateCustomer({ name, email, phone }) {
   return { customerId: data.customer.id };
 }
 
+// Creates and publishes a Square invoice for a one-time amount (in dollars).
+// Sends a payment link to the customer's email automatically.
+async function squareCreateInvoice({ customerId, amountDollars, title, note, locationId }) {
+  const loc = locationId || squareLocationId;
+  if (!loc) throw new Error('No Square location ID');
+  const amountCents = Math.round(amountDollars * 100);
+
+  // Create the order first (Square invoices require an order)
+  const orderRes = await fetch(`${SQUARE_API_BASE}/orders`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${SQUARE_ACCESS_TOKEN}`, 'Content-Type': 'application/json', 'Square-Version': '2024-01-18' },
+    body: JSON.stringify({
+      idempotency_key: `order-${customerId}-${Date.now()}`,
+      order: {
+        location_id: loc,
+        customer_id: customerId,
+        line_items: [{
+          name: title || 'Brantvale Cover Order',
+          quantity: '1',
+          base_price_money: { amount: amountCents, currency: 'USD' },
+          note: note || '',
+        }],
+      },
+    }),
+  });
+  const orderData = await orderRes.json();
+  if (!orderRes.ok) throw new Error(orderData?.errors?.[0]?.detail || 'Square order creation failed');
+  const orderId = orderData.order.id;
+
+  // Create the invoice
+  const dueDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10); // 7 days
+  const invRes = await fetch(`${SQUARE_API_BASE}/invoices`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${SQUARE_ACCESS_TOKEN}`, 'Content-Type': 'application/json', 'Square-Version': '2024-01-18' },
+    body: JSON.stringify({
+      idempotency_key: `inv-${customerId}-${Date.now()}`,
+      invoice: {
+        location_id: loc,
+        order_id: orderId,
+        primary_recipient: { customer_id: customerId },
+        payment_requests: [{
+          request_type: 'BALANCE',
+          due_date: dueDate,
+          automatic_payment_source: 'NONE',
+          reminders: [{ relative_scheduled_days: -1, message: 'Your Brantvale payment is due tomorrow.' }],
+        }],
+        delivery_method: 'EMAIL',
+        invoice_number: `BV-${Date.now()}`,
+        title: title || 'Brantvale Cover Order',
+        description: note || 'Thank you for your order! Click the link below to pay securely through Square. We never see your card number.',
+        accepted_payment_methods: { card: true, square_gift_card: false, bank_account: false },
+      },
+    }),
+  });
+  const invData = await invRes.json();
+  if (!invRes.ok) throw new Error(invData?.errors?.[0]?.detail || 'Square invoice creation failed');
+  const invoiceId = invData.invoice.id;
+
+  // Publish the invoice (sends email to customer immediately)
+  const pubRes = await fetch(`${SQUARE_API_BASE}/invoices/${invoiceId}/publish`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${SQUARE_ACCESS_TOKEN}`, 'Content-Type': 'application/json', 'Square-Version': '2024-01-18' },
+    body: JSON.stringify({ idempotency_key: `pub-${invoiceId}`, version: invData.invoice.version }),
+  });
+  const pubData = await pubRes.json();
+  if (!pubRes.ok) throw new Error(pubData?.errors?.[0]?.detail || 'Square invoice publish failed');
+  return { invoiceId, publicUrl: pubData.invoice?.public_url };
+}
+
 // Creates a Square subscription for an existing customer + card on file.
 // planId must be a Square catalog subscription plan variation ID.
 async function squareCreateSubscription({ customerId, cardId, planVariationId, locationId }) {
@@ -1017,6 +1086,15 @@ async function ensureReasoningColumns() {
   await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS notes             TEXT`);
   await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS attorney_status   TEXT`);
   console.log('[reasoning] Lead columns ready');
+}
+
+async function ensureMissingColumns() {
+  if (!dbPool) return;
+  // caller_name on intakeai_leads (voicemail/call records)
+  await dbPool.query(`ALTER TABLE intakeai_leads   ADD COLUMN IF NOT EXISTS caller_name   TEXT`);
+  // notify_email on intakeai_clients (SLA escalation fallback)
+  await dbPool.query(`ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS notify_email  TEXT`);
+  console.log('[migration] Missing columns added');
 }
 
 async function fetchRecentCorrections(clientToken) {
@@ -11923,6 +12001,55 @@ app.post('/api/attorney/login', async (req, res) => {
   }
 });
 
+// ── BrantVale Community Auth ──────────────────────────────────────────────────
+app.post('/api/community/signup', async (req, res) => {
+  const { name, email, password } = req.body || {};
+  if (!name || !email || !password) return res.status(400).json({ error: 'Name, email, and password are required.' });
+  if (password.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  if (!dbPool) return res.status(503).json({ error: 'Service unavailable' });
+  try {
+    const { rows: existing } = await dbPool.query(`SELECT id FROM brantvale_community_users WHERE LOWER(email)=LOWER($1)`, [email]);
+    if (existing.length) return res.status(409).json({ error: 'An account with that email already exists.' });
+    const userId = generateToken(16);
+    const hash = await hashPassword(password);
+    await dbPool.query(
+      `INSERT INTO brantvale_community_users (user_id, name, email, password_hash) VALUES ($1,$2,$3,$4)`,
+      [userId, name.trim(), email.toLowerCase().trim(), hash]
+    );
+    const sessionToken = generateToken();
+    const expires = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+    await dbPool.query(
+      `INSERT INTO brantvale_community_sessions (session_token, user_id, expires_at) VALUES ($1,$2,$3)`,
+      [sessionToken, userId, expires]
+    );
+    res.json({ ok: true, token: sessionToken, user: { name: name.trim(), email: email.toLowerCase().trim(), tier: 'free' } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/community/login', async (req, res) => {
+  const { email, password } = req.body || {};
+  if (!email || !password) return res.status(400).json({ error: 'Email and password required.' });
+  if (!dbPool) return res.status(503).json({ error: 'Service unavailable' });
+  try {
+    const { rows } = await dbPool.query(`SELECT * FROM brantvale_community_users WHERE LOWER(email)=LOWER($1)`, [email]);
+    if (!rows.length) return res.status(401).json({ error: 'Invalid email or password.' });
+    const user = rows[0];
+    const ok = await verifyPassword(password, user.password_hash);
+    if (!ok) return res.status(401).json({ error: 'Invalid email or password.' });
+    const sessionToken = generateToken();
+    const expires = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+    await dbPool.query(
+      `INSERT INTO brantvale_community_sessions (session_token, user_id, expires_at) VALUES ($1,$2,$3)`,
+      [sessionToken, user.user_id, expires]
+    );
+    res.json({ ok: true, token: sessionToken, user: { name: user.name, email: user.email, tier: user.tier } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // 2FA attempt tracker — max 5 wrong guesses per tempToken then it's burned
 const twoFaAttempts = new Map();
 
@@ -15866,6 +15993,27 @@ async function initDb() {
         updated_at TIMESTAMPTZ DEFAULT NOW()
       )
     `);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS brantvale_community_users (
+        id            SERIAL PRIMARY KEY,
+        user_id       TEXT UNIQUE NOT NULL,
+        name          TEXT NOT NULL,
+        email         TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        tier          TEXT DEFAULT 'free',
+        created_at    TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS brantvale_community_sessions (
+        id            SERIAL PRIMARY KEY,
+        session_token TEXT UNIQUE NOT NULL,
+        user_id       TEXT NOT NULL,
+        expires_at    TIMESTAMPTZ NOT NULL,
+        created_at    TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    console.log('DB: community tables ready');
   } catch (e) {
     console.error('DB init error:', e.message);
   }
@@ -37264,7 +37412,7 @@ app.post('/api/jax/events', async (req, res) => {
 // ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
 // Try brantvale/max/dist (Railway deployment) then ../max/dist (local dev)
-const { existsSync } = require('fs');
+const { existsSync, readFileSync, writeFileSync, mkdirSync } = require('fs');
 const MAX_DIST = existsSync(join(__dirname, 'max', 'dist'))
   ? join(__dirname, 'max', 'dist')
   : join(__dirname, '..', 'max', 'dist');
@@ -37282,7 +37430,296 @@ app.get('/.well-known/apple-developer-merchantid-domain-association', (_req, res
   res.type('text/plain').sendFile(join(__dirname, 'public', 'well-known', 'apple-developer-merchantid-domain-association'));
 });
 
-// Main brantvale SPA
+// ── Cover Order Form ──────────────────────────────────────────────────────────
+let _coverOrderMiddleware = null;
+async function lazyCoverOrderUpload(req, res, next) {
+  if (!_coverOrderMiddleware) {
+    try {
+      const { default: multer } = await import('multer');
+      const instance = multer({
+        storage: multer.memoryStorage(),
+        limits: { fileSize: 50 * 1024 * 1024 },
+        fileFilter: (_req2, file, cb) => {
+          const ok = /pdf|msword|officedocument|text\/plain|image\/(jpeg|jpg|png|webp|gif)/.test(file.mimetype);
+          cb(ok ? null : new Error('Unsupported file type. Please upload PDF, DOCX, or image files.'), ok);
+        },
+      });
+      _coverOrderMiddleware = instance.fields([
+        { name: 'interiorFile', maxCount: 1 },
+        { name: 'referenceFile', maxCount: 5 },
+      ]);
+    } catch (err) { return next(err); }
+  }
+  _coverOrderMiddleware(req, res, next);
+}
+
+// ============================================================
+// Referral tracking — file-based store
+// ============================================================
+
+const REFERRAL_DATA_DIR  = join(__dirname, 'data');
+const REFERRAL_DATA_FILE = join(REFERRAL_DATA_DIR, 'referrals.json');
+
+function readReferralStore() {
+  try {
+    if (existsSync(REFERRAL_DATA_FILE)) return JSON.parse(readFileSync(REFERRAL_DATA_FILE, 'utf8'));
+  } catch {}
+  return {};
+}
+function writeReferralStore(data) {
+  try {
+    if (!existsSync(REFERRAL_DATA_DIR)) mkdirSync(REFERRAL_DATA_DIR, { recursive: true });
+    writeFileSync(REFERRAL_DATA_FILE, JSON.stringify(data, null, 2));
+  } catch (e) { console.error('[referrals] write error:', e.message); }
+}
+
+// Membership sign-up — called from /membership page
+app.post('/api/membership-signup', express.json(), async (req, res) => {
+  const { name, email, phone } = req.body || {};
+  if (!name || !email) return res.status(400).json({ error: 'name and email required' });
+  res.json({ ok: true });
+  try {
+    const html = `
+      <table style="font-family:sans-serif;font-size:14px;color:#1a1a2e;width:100%;max-width:560px">
+        <tr><td style="background:#8b5cf6;padding:20px 24px;border-radius:12px 12px 0 0">
+          <h2 style="margin:0;color:#fff;font-size:18px">New Membership Request</h2>
+        </td></tr>
+        <tr><td style="background:#f8f8ff;padding:24px;border-radius:0 0 12px 12px">
+          <table width="100%" style="border-collapse:collapse">
+            <tr><td style="padding:8px 0;border-bottom:1px solid #e5e5f0;color:#555;width:40%">Name</td><td style="padding:8px 0;border-bottom:1px solid #e5e5f0;font-weight:700">${String(name).slice(0, 200)}</td></tr>
+            <tr><td style="padding:8px 0;border-bottom:1px solid #e5e5f0;color:#555">Email</td><td style="padding:8px 0;border-bottom:1px solid #e5e5f0;font-weight:700">${String(email).slice(0, 200)}</td></tr>
+            <tr><td style="padding:8px 0;color:#555">Phone</td><td style="padding:8px 0;font-weight:700">${phone ? String(phone).slice(0, 50) : '—'}</td></tr>
+          </table>
+          <p style="margin:20px 0 0;font-size:13px;color:#666">Follow up to collect the $25 and get them set up in the House.</p>
+        </td></tr>
+      </table>`;
+    await sendHtmlEmail(NOTIFY_EMAIL, `New Membership Request — ${String(name).slice(0, 60)}`, html, `Name: ${name}\nEmail: ${email}\nPhone: ${phone || '—'}`);
+  } catch (e) { console.error('[membership signup]', e.message); }
+});
+
+// Teacher/tutor interest signup from /membership page
+app.post('/api/teacher-signup', express.json(), async (req, res) => {
+  const { name, email, subject, school } = req.body || {};
+  if (!name || !email) return res.status(400).json({ error: 'name and email required' });
+  res.json({ ok: true });
+  try {
+    const html = `
+      <table style="font-family:sans-serif;font-size:14px;color:#1a1a2e;width:100%;max-width:560px">
+        <tr><td style="background:#d97706;padding:20px 24px;border-radius:12px 12px 0 0">
+          <h2 style="margin:0;color:#fff;font-size:18px">Teacher Tutoring Interest</h2>
+        </td></tr>
+        <tr><td style="background:#f8f8ff;padding:24px;border-radius:0 0 12px 12px">
+          <table width="100%" style="border-collapse:collapse">
+            <tr><td style="padding:8px 0;border-bottom:1px solid #e5e5f0;color:#555;width:40%">Name</td><td style="padding:8px 0;border-bottom:1px solid #e5e5f0;font-weight:700">${String(name).slice(0, 200)}</td></tr>
+            <tr><td style="padding:8px 0;border-bottom:1px solid #e5e5f0;color:#555">Email</td><td style="padding:8px 0;border-bottom:1px solid #e5e5f0;font-weight:700">${String(email).slice(0, 200)}</td></tr>
+            <tr><td style="padding:8px 0;border-bottom:1px solid #e5e5f0;color:#555">Subject(s)</td><td style="padding:8px 0;border-bottom:1px solid #e5e5f0;font-weight:700">${subject ? String(subject).slice(0, 200) : '—'}</td></tr>
+            <tr><td style="padding:8px 0;color:#555">School / District</td><td style="padding:8px 0;font-weight:700">${school ? String(school).slice(0, 200) : '—'}</td></tr>
+          </table>
+          <p style="margin:20px 0 0;font-size:13px;color:#666">Teacher wants to tutor through BrantVale. Follow up when the platform is ready.</p>
+        </td></tr>
+      </table>`;
+    await sendHtmlEmail(NOTIFY_EMAIL, `Teacher Tutoring Interest — ${String(name).slice(0, 60)}`, html, `Name: ${name}\nEmail: ${email}\nSubject: ${subject || '—'}\nSchool: ${school || '—'}`);
+  } catch (e) { console.error('[teacher signup]', e.message); }
+});
+
+// Called from /refer page when someone generates their code
+app.post('/api/referral/register', express.json(), (req, res) => {
+  const { name, email, code } = req.body || {};
+  if (!name || !email || !code) return res.status(400).json({ error: 'name, email, code required' });
+  const store = readReferralStore();
+  if (!store[code]) {
+    store[code] = { name: String(name).slice(0, 100), email: String(email).slice(0, 200).toLowerCase().trim(), count: 0, credits: 0, milestonesHit: [], createdAt: new Date().toISOString() };
+    writeReferralStore(store);
+  }
+  res.json({ ok: true, code });
+});
+
+// Called from checkout page — check store credit balance for an email
+app.get('/api/referral/credit', (req, res) => {
+  const email = (req.query.email || '').toLowerCase().trim();
+  if (!email) return res.status(400).json({ error: 'email required' });
+  const store = readReferralStore();
+  let credit = 0;
+  for (const entry of Object.values(store)) {
+    if (entry.email === email) credit += (entry.credits || 0);
+  }
+  res.json({ credit: Math.max(0, credit) });
+});
+
+async function handleReferralMilestones(code, creditUsed) {
+  try {
+    const store = readReferralStore();
+    const entry = store[code];
+    if (!entry) return;
+
+    entry.count = (entry.count || 0) + 1;
+    if (creditUsed > 0) entry.credits = Math.max(0, (entry.credits || 0) - creditUsed);
+
+    const count = entry.count;
+    const hit = m => !entry.milestonesHit.includes(m);
+    const notifyTo = process.env.COVERS_EMAIL || NOTIFY_EMAIL;
+
+    // 1 referral → $10 store credit → email referrer
+    if (count >= 1 && hit(1)) {
+      entry.milestonesHit.push(1);
+      entry.credits = (entry.credits || 0) + 10;
+      const html = `<div style="font-family:sans-serif;background:#111827;color:#f3f4f6;padding:32px;max-width:600px;margin:0 auto;border-radius:12px"><h1 style="color:#a78bfa;margin:0 0 8px">You earned $10 store credit!</h1><p style="color:#d1d5db">Hi ${entry.name},</p><p style="color:#d1d5db">Someone you referred just placed an order at Brantvale — that's your first referral. <strong style="color:#fff">$10 store credit</strong> has been added to your account.</p><p style="color:#d1d5db">It'll apply automatically at checkout next time you order. Keep sharing and you'll unlock more!</p><p style="color:#6b7280;font-size:13px;margin-top:24px">— Brantvale House Covers &amp; More</p></div>`;
+      await sendHtmlEmail(entry.email, 'You earned $10 Brantvale store credit!', html, `Hi ${entry.name}, your first referral just came in. $10 store credit has been added to your account — it applies automatically at checkout.`).catch(() => {});
+    }
+
+    // 5 referrals → $50 store credit → email referrer
+    if (count >= 5 && hit(5)) {
+      entry.milestonesHit.push(5);
+      entry.credits = (entry.credits || 0) + 50;
+      const html = `<div style="font-family:sans-serif;background:#111827;color:#f3f4f6;padding:32px;max-width:600px;margin:0 auto;border-radius:12px"><h1 style="color:#a78bfa;margin:0 0 8px">$50 store credit — you hit 5 referrals!</h1><p style="color:#d1d5db">Hi ${entry.name},</p><p style="color:#d1d5db">You've referred 5 customers to Brantvale. <strong style="color:#fff">$50 store credit</strong> is now in your account.</p><p style="color:#d1d5db">It applies automatically the next time you shop. No code needed — just enter the email you used to generate your referral link.</p><p style="color:#6b7280;font-size:13px;margin-top:24px">— Brantvale House Covers &amp; More</p></div>`;
+      await sendHtmlEmail(entry.email, 'You hit 5 referrals — $50 store credit added!', html, `Hi ${entry.name}, you hit 5 referrals! $50 store credit is now in your account and applies automatically at checkout.`).catch(() => {});
+    }
+
+    // 10, 20, 30, 40... → email Shanon
+    for (const milestone of [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]) {
+      if (count >= milestone && hit(milestone)) {
+        entry.milestonesHit.push(milestone);
+        const html = `<div style="font-family:sans-serif;background:#111827;color:#f3f4f6;padding:32px;max-width:600px;margin:0 auto;border-radius:12px"><h1 style="color:#fbbf24;margin:0 0 8px">🎯 ${entry.name} hit ${milestone} referrals</h1><table style="width:100%;border-collapse:collapse;background:#1f2937;border-radius:8px;overflow:hidden"><tr><td style="padding:7px 12px;color:#9ca3af">Name</td><td style="padding:7px 12px;color:#f3f4f6">${entry.name}</td></tr><tr><td style="padding:7px 12px;color:#9ca3af">Email</td><td style="padding:7px 12px;color:#f3f4f6">${entry.email}</td></tr><tr><td style="padding:7px 12px;color:#9ca3af">Total Referrals</td><td style="padding:7px 12px;color:#f3f4f6">${count}</td></tr><tr><td style="padding:7px 12px;color:#9ca3af">Code</td><td style="padding:7px 12px;color:#f3f4f6;font-family:monospace">${code}</td></tr></table><p style="color:#d1d5db;margin-top:16px">Time to reach out — you know what to do.</p></div>`;
+        await sendHtmlEmail(notifyTo, `🎯 ${entry.name} hit ${milestone} referrals — reach out`, html, `${entry.name} (${entry.email}) just hit ${milestone} referrals with code ${code}. Time to reach out.`).catch(() => {});
+      }
+    }
+
+    writeReferralStore(store);
+  } catch (e) { console.error('[referral milestones]', e.message); }
+}
+
+// Rush button — fires the moment a customer taps "I need it right now",
+// before they finish the order form. Texts and emails Shanon right away.
+const rushAlertTimes = new Map(); // ip -> last alert time, to stop button-mashing
+app.post('/api/rush-alert', express.json(), async (req, res) => {
+  try {
+    const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || 'unknown';
+    const last = rushAlertTimes.get(ip) || 0;
+    if (Date.now() - last < 2 * 60 * 1000) return res.json({ ok: true, throttled: true });
+    rushAlertTimes.set(ip, Date.now());
+    const b = req.body || {};
+    const clip = v => String(v || '').slice(0, 200);
+    const name = clip(b.name) || 'A customer';
+    const msg = `🚨 RUSH — a Brantvale customer needs service right now\nName: ${name}\nPhone: ${clip(b.phone) || '—'}\nEmail: ${clip(b.email) || '—'}\nBook: ${clip(b.bookTitle) || '—'}`;
+    sendSMS(OWNER_PHONE, msg).catch(() => {});
+    const notifyTo = process.env.COVERS_EMAIL || NOTIFY_EMAIL;
+    sendNotification(notifyTo, `🚨 RUSH — ${name} needs a cover right now`, msg).catch(() => {});
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('rush-alert error:', err.message);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+app.post('/api/cover-order', lazyCoverOrderUpload, async (req, res) => {
+  try {
+    const f = req.body;
+    const interiorFiles  = req.files?.interiorFile  || [];
+    const referenceFiles = req.files?.referenceFile || [];
+
+    const rows = [
+      ['Rush',               f.rush === 'Yes' ? '🚨 YES — RUSH' : 'No'],
+      ['Name',               f.name         || '—'],
+      ['Email',              f.email        || '—'],
+      ['Phone',              f.phone        || '—'],
+      ['Book Title',         f.bookTitle    || '—'],
+      ['Series Name',        f.seriesName   || '—'],
+      ['Genre',              f.genre        || '—'],
+      ['Description',        f.description  || '—'],
+      ['Mood / Direction',   f.mood         || '—'],
+      ['Platforms',          f.platforms    || '—'],
+      ['Cover Types',        f.coverTypes   || '—'],
+      ['Page Count',         f.pageCount    || '—'],
+      ['Paper Type',         f.paperType    || '—'],
+      ['Trim Size',          f.trimSize === 'custom' ? (f.customTrimSize || 'Custom') : (f.trimSize || '—')],
+      ['Notes',              f.notes        || '—'],
+      ['Referral Code',      f.referralCode || '—'],
+      ['Referred By (name)', f.referredBy   || '—'],
+      ['Discount Applied',   f.discountPercent ? `${f.discountPercent} off (${f.discountAmount ? '$'+f.discountAmount+' off' : ''})` : '—'],
+      ['Order Total',        f.orderTotal ? '$'+f.orderTotal : '—'],
+      ['Interior File(s)',   interiorFiles.map(x => `${x.originalname} (${(x.size/1024/1024).toFixed(1)} MB)`).join(', ') || 'None'],
+      ['Reference File(s)',  referenceFiles.map(x => `${x.originalname} (${(x.size/1024/1024).toFixed(1)} MB)`).join(', ') || 'None'],
+    ];
+
+    const tableRows = rows.map(([k, v]) =>
+      `<tr><td style="padding:7px 12px;color:#9ca3af;white-space:nowrap;vertical-align:top">${k}</td>` +
+      `<td style="padding:7px 12px;color:#f3f4f6;word-break:break-word">${String(v).replace(/\n/g, '<br>')}</td></tr>`
+    ).join('');
+
+    const html = `
+      <div style="font-family:sans-serif;background:#111827;color:#f3f4f6;padding:32px;max-width:640px;margin:0 auto;border-radius:12px">
+        <div style="border-left:4px solid #8b5cf6;padding-left:16px;margin-bottom:24px">
+          <h1 style="margin:0;font-size:22px;color:#fff">New Cover Order</h1>
+          <p style="margin:4px 0 0;color:#9ca3af;font-size:14px">Brantvale House Covers &amp; More</p>
+        </div>
+        <table style="width:100%;border-collapse:collapse;background:#1f2937;border-radius:8px;overflow:hidden">
+          ${tableRows}
+        </table>
+        ${interiorFiles.length > 0 ? `<p style="color:#fbbf24;font-size:13px;margin-top:16px">⚠️ Interior file(s) are attached to this email.</p>` : ''}
+        ${referenceFiles.length > 0 ? `<p style="color:#a78bfa;font-size:13px;margin-top:8px">🖼️ Reference image(s) are attached to this email.</p>` : ''}
+        <p style="color:#6b7280;font-size:12px;margin-top:24px">Submitted ${new Date().toLocaleString('en-US', { timeZone: 'America/Chicago' })} CT</p>
+      </div>`;
+
+    const text = rows.map(([k, v]) => `${k}: ${v}`).join('\n');
+
+    const attachments = [
+      ...interiorFiles.map(x => ({ filename: x.originalname, content: x.buffer })),
+      ...referenceFiles.map(x => ({ filename: x.originalname, content: x.buffer })),
+    ];
+
+    const notifyTo = process.env.COVERS_EMAIL || NOTIFY_EMAIL;
+    const isRush = f.rush === 'Yes';
+    await sendHtmlEmail(notifyTo, `${isRush ? '🚨 RUSH — ' : '📚 '}New Cover Order — ${f.bookTitle || 'Untitled'} (${f.name || 'Unknown'})`, html, text, attachments);
+    if (isRush) {
+      sendSMS(OWNER_PHONE, `🚨 RUSH cover order\n${f.name || 'Unknown'} — ${f.bookTitle || 'Untitled'}\nPhone: ${f.phone || '—'}\nEmail: ${f.email || '—'}`).catch(() => {});
+    }
+
+    if (f.email) {
+      const confirmHtml = `
+        <div style="font-family:sans-serif;background:#111827;color:#f3f4f6;padding:32px;max-width:600px;margin:0 auto;border-radius:12px">
+          <h1 style="color:#a78bfa;margin:0 0 8px">We got your order!</h1>
+          <p style="color:#d1d5db">Hi ${f.name || 'there'},</p>
+          <p style="color:#d1d5db">Your cover order for <strong style="color:#fff">${f.bookTitle || 'your book'}</strong> has been received. We'll review the details and follow up within 1–2 business days.</p>
+          <p style="color:#d1d5db">In the meantime, reply to this email or reach us at <a href="tel:+15126768893" style="color:#a78bfa">(512) 676-8893</a> with any questions.</p>
+          <p style="color:#6b7280;font-size:13px;margin-top:24px">— Brantvale House Covers &amp; More</p>
+        </div>`;
+      await sendHtmlEmail(f.email, `Your cover order — ${f.bookTitle || 'Book Cover Request'}`, confirmHtml,
+        `Hi ${f.name || 'there'}, your cover order has been received. We'll be in touch within 1-2 business days.`).catch(() => {});
+    }
+
+    res.json({ ok: true });
+
+    // Fire Square invoice (non-blocking — doesn't delay the customer response)
+    if (SQUARE_ACCESS_TOKEN && f.email && f.orderTotal && parseFloat(f.orderTotal) > 0) {
+      (async () => {
+        try {
+          await squareLocationId || (await fetch(`${SQUARE_API_BASE}/locations`, { headers: { Authorization: `Bearer ${SQUARE_ACCESS_TOKEN}`, 'Square-Version': '2024-01-18' } }).then(r => r.json()).then(d => { squareLocationId = d.locations?.[0]?.id || ''; }));
+          const { customerId } = await squareCreateCustomer({ name: f.name || 'Customer', email: f.email, phone: f.phone || '' });
+          const creditUsed = parseFloat(f.creditUsed) || 0;
+          const invoiceAmount = Math.max(0, parseFloat(f.orderTotal) - creditUsed);
+          if (invoiceAmount > 0) {
+            const invoiceTitle = `Brantvale — ${f.bookTitle || 'Cover Order'} (${f.name || ''})`;
+            const invoiceNote = `Order type: ${f.orderType || '—'} | Platforms: ${f.platforms || '—'}${creditUsed > 0 ? ` | Store credit applied: $${creditUsed.toFixed(2)}` : ''}\n\nYou'll receive this payment link by email. Click it to pay securely through Square — we never see your card number. Questions? hello@brantvale.com or (512) 676-8893.`;
+            await squareCreateInvoice({ customerId, amountDollars: invoiceAmount, title: invoiceTitle, note: invoiceNote, locationId: squareLocationId });
+          }
+        } catch (e) {
+          console.error('[square invoice]', e.message);
+          // Log but don't fail — order email already sent
+        }
+      })();
+    }
+
+    // Fire referral tracking after responding so it doesn't delay the customer
+    if (f.referralCode) {
+      handleReferralMilestones(f.referralCode, parseFloat(f.creditUsed) || 0).catch(() => {});
+    }
+  } catch (err) {
+    console.error('[cover-order]', err);
+    res.status(500).json({ error: err.message || 'Server error' });
+  }
+});
+
+// Main intakeai SPA
 app.use(express.static(join(__dirname, 'dist')));
 app.get('*', (_req, res) => {
   res.sendFile(join(__dirname, 'dist', 'index.html'));
@@ -37311,6 +37748,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureEmailTables())
     .then(() => ensureIntelligenceTables())
     .then(() => ensureReasoningColumns())
+    .then(() => ensureMissingColumns())
     .then(() => ensureCustomRequestsTable())
     .then(() => ensureAdSpendTable())
     .then(() => ensureApptRemindersTable())

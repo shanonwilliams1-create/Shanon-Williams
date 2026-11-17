@@ -2,6 +2,19 @@ import React from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import LandingPage from './pages/LandingPage.jsx';
+import SignUpPage from './pages/SignUpPage.jsx';
+import LoginPage from './pages/LoginPage.jsx';
+import DashboardPage from './pages/DashboardPage.jsx';
+import BrantValeSoftwarePage from './pages/BrantValeSoftwarePage.jsx';
+import PhoneSystemPage from './pages/PhoneSystemPage.jsx';
+import GovernmentContractingPage from './pages/GovernmentContractingPage.jsx';
+import HouseCoversPage from './pages/HouseCoversPage.jsx';
+import CoverCheckerPage from './pages/CoverCheckerPage.jsx';
+import CoverOrderPage from './pages/CoverOrderPage.jsx';
+import CoverVotePage from './pages/CoverVotePage.jsx';
+import BrowseSavePage from './pages/BrowseSavePage.jsx';
+import ReferralPage from './pages/ReferralPage.jsx';
+import MembershipPage from './pages/MembershipPage.jsx';
 import PricingPage from './pages/PricingPage.jsx';
 import WhyWeWinPage from './pages/WhyWeWinPage.jsx';
 import HowItWorksPage from './pages/HowItWorksPage.jsx';
@@ -23,16 +36,36 @@ import MaxPage from './pages/MaxPage.jsx';
 import PracticeAreaPage from './pages/PracticeAreaPage.jsx';
 import SpecialtySourcingPage from './pages/SpecialtySourcingPage.jsx';
 import ContactPage from './pages/ContactPage.jsx';
+import WorldNewsPage from './pages/WorldNewsPage.jsx';
+import AdvertisePage from './pages/AdvertisePage.jsx';
 
 export default function App() {
   return (
     <ErrorBoundary>
       <BrowserRouter>
         <Routes>
+        <Route path="/auth/signup"    element={<SignUpPage />} />
+        <Route path="/auth/login"     element={<LoginPage />} />
+        <Route path="/dashboard"      element={<DashboardPage />} />
+        <Route path="/dashboard/*"    element={<DashboardPage />} />
         <Route path="/max"                        element={<MaxPage />} />
         <Route path="/stickers"                  element={<StickerStorePage />} />
         <Route path="/card/:attorney_token"      element={<BusinessCardPage />} />
         <Route path="/intake/:clientToken/:slug" element={<IntakeFormPage />} />
+        {/* Brantvale divisions */}
+        <Route path="/software"       element={<BrantValeSoftwarePage />} />
+        <Route path="/phone-system"   element={<PhoneSystemPage />} />
+        <Route path="/government"     element={<GovernmentContractingPage />} />
+        <Route path="/house-covers"   element={<HouseCoversPage />} />
+        <Route path="/cover-checker"  element={<CoverCheckerPage />} />
+        <Route path="/cover-vote"     element={<CoverVotePage />} />
+        <Route path="/browse-save"    element={<BrowseSavePage />} />
+        <Route path="/membership"      element={<MembershipPage />} />
+        <Route path="/world-news"      element={<WorldNewsPage />} />
+        <Route path="/advertise"       element={<AdvertisePage />} />
+        <Route path="/refer"          element={<ReferralPage />} />
+        <Route path="/order-cover"    element={<CoverOrderPage />} />
+        {/* Legacy Brantvale pages */}
         <Route path="/pricing"        element={<PricingPage />} />
         <Route path="/why-we-win"     element={<WhyWeWinPage />} />
         <Route path="/how-it-works"   element={<HowItWorksPage />} />

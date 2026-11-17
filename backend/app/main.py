@@ -7,6 +7,7 @@ import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
@@ -14,6 +15,10 @@ from app.config import settings
 from app.database import engine, BaseModel
 from app.routers import auth, users, leads, outreach, appointments, followups, reviews, referrals
 from app.routers import intake
+from app.routers import video_trailers
+from app.routers import groups
+from app.routers import news
+from app.routers import consents
 
 logger = logging.getLogger("leadforge")
 
@@ -30,6 +35,15 @@ async def lifespan(app: FastAPI):
     # Startup: create tables
     async with engine.begin() as conn:
         await conn.run_sync(BaseModel.metadata.create_all)
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS consents (
+                id TEXT PRIMARY KEY,
+                full_name TEXT NOT NULL,
+                agreement_id TEXT UNIQUE NOT NULL,
+                signed_date TEXT,
+                created_at TEXT
+            )
+        """))
 
     # Start background scraper worker
     scraper_task = None
@@ -82,6 +96,10 @@ app.include_router(followups.router, prefix="/api")
 app.include_router(reviews.router, prefix="/api")
 app.include_router(referrals.router, prefix="/api")
 app.include_router(intake.router, prefix="/api")
+app.include_router(video_trailers.router, prefix="/api")
+app.include_router(groups.router, prefix="/api")
+app.include_router(news.router, prefix="/api")
+app.include_router(consents.router, prefix="/api")
 
 
 @app.get("/api/health")
@@ -98,11 +116,18 @@ async def health_check():
 # ── Static Files (Serves Built Frontend) ────────────────────────────
 if os.path.isdir(FRONTEND_DIR):
     app.mount("/assets", StaticFiles(directory=os.path.join(FRONTEND_DIR, "assets")), name="assets")
+    covers_dir = os.path.join(FRONTEND_DIR, "covers")
+    if os.path.isdir(covers_dir):
+        app.mount("/covers", StaticFiles(directory=covers_dir), name="covers")
 
     @app.get("/{full_path:path}")
     async def serve_frontend(full_path: str):
         """Serve the frontend SPA for all non-API routes."""
+        from fastapi.responses import RedirectResponse
+        # Block signup page — redirect to home
+        if full_path in ("auth/signup", "auth/signup/"):
+            return RedirectResponse(url="/", status_code=302)
         file_path = os.path.join(FRONTEND_DIR, "index.html")
         if os.path.exists(file_path):
-            return FileResponse(file_path)
+            return FileResponse(file_path, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
         return {"error": "Frontend not built yet. Run: cd frontend && npm run build"}

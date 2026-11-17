@@ -27,6 +27,7 @@ async def get_me(current_user: User = Depends(get_current_user)):
         "trial_leads_used": current_user.trial_leads_used,
         "settings": current_user.settings or {},
         "is_active": current_user.is_active,
+        "is_admin": current_user.is_admin,
         "created_at": current_user.created_at
     }
 
@@ -131,3 +132,22 @@ async def admin_upgrade(
         "message": f"User {email} upgraded to {tier}",
         "subscription_tier": tier,
     }
+
+
+@router.post("/make-admin")
+async def make_admin(
+    email: str,
+    admin_key: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """Grant admin/founder access to a user by email. Requires ADMIN_SECRET_KEY."""
+    expected_key = os.environ.get("ADMIN_SECRET_KEY", "")
+    if not expected_key or admin_key != expected_key:
+        raise HTTPException(status_code=403, detail="Invalid admin key")
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    user.is_admin = True
+    await db.flush()
+    return {"message": f"{email} is now an admin", "is_admin": True}
