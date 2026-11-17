@@ -37,6 +37,12 @@ const DEPARTMENTS = [
     ],
   },
   {
+    group: 'Brantvale Jax',
+    items: [
+      { icon: '📊', name: 'Brantvale Jax: Get Paid for Your Data', desc: 'Adults 18+. Install the Jax app, consent to sharing how you use your phone, and get paid for it. Android available now; iPhone and computers coming soon.', path: '/jax', status: 'live' },
+    ],
+  },
+  {
     group: 'Business',
     items: [
       { icon: '💻', name: 'Software', desc: 'AI-powered automation tools for contractors and service businesses. Built and owned by BrantVale.', path: '/software', status: 'live' },
