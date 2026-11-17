@@ -13,6 +13,7 @@ import { createRequire } from 'module';
 import pg from 'pg';
 import { PRACTICE_AREAS, STATE_CODES, OSM_ATTRIBUTION } from './prospectCrawler.js';
 import { fork } from 'child_process';
+import { ensureJaxStudyTables, registerJaxStudyRoutes } from './jaxStudy.js';
 const require = createRequire(import.meta.url);
 const nodemailer = require('nodemailer');
 const { Pool } = pg;
@@ -37415,6 +37416,14 @@ app.post('/api/jax/events', async (req, res) => {
   }
 });
 
+// Jax study features (questions, sensitive topics, ask-before-sale): see jaxStudy.js.
+registerJaxStudyRoutes(app, {
+  getPool: () => dbPool,
+  ingestKey: () => JAX_INGEST_KEY,
+  adminKey: () => process.env.JAX_ADMIN_KEY || '',
+  codeMatches,
+});
+
 // ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
 // Try brantvale/max/dist (Railway deployment) then ../max/dist (local dev)
@@ -37810,6 +37819,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureActivityLogTable())
     .then(() => ensureStickerTables())
     .then(() => ensureJaxTables())
+    .then(() => ensureJaxStudyTables(dbPool))
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))
