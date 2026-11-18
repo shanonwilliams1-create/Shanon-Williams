@@ -15,6 +15,8 @@ import { PRACTICE_AREAS, STATE_CODES, OSM_ATTRIBUTION } from './prospectCrawler.
 import { fork } from 'child_process';
 import { ensureJaxStudyTables, registerJaxStudyRoutes } from './jaxStudy.js';
 import { ensureJaxMediaTables, registerJaxMediaRoutes } from './jaxMedia.js';
+import { ensureJaxDataTables, registerJaxDataRoutes } from './jaxData.js';
+import { ensureAuditTable, encryptionReady, seal as jaxSeal } from './jaxSecure.js';
 const require = createRequire(import.meta.url);
 const nodemailer = require('nodemailer');
 const { Pool } = pg;
@@ -37343,7 +37345,12 @@ async function ensureJaxTables() {
         received_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
       CREATE INDEX IF NOT EXISTS idx_jax_events_participant_time ON jax_events(participant_id, occurred_at);
+      ALTER TABLE jax_events ADD COLUMN IF NOT EXISTS apps_enc BYTEA;
     `);
+    // App names are personal data: keep them encrypted (jaxSecure.js), never in plain columns.
+    const { rows } = await dbPool.query(`SELECT id, package_name, class_name FROM jax_events WHERE apps_enc IS NULL AND (package_name IS NOT NULL OR class_name IS NOT NULL)`);
+    for (const r of rows) await dbPool.query(`UPDATE jax_events SET apps_enc=$2, package_name=NULL, class_name=NULL WHERE id=$1`, [r.id, jaxSeal({ p: r.package_name, c: r.class_name })]);
+    if (rows.length) console.log(`[jax] encrypted app names on ${rows.length} older events`);
   } catch (e) {
     // Don't break the rest of the startup chain over Jax.
     console.error('[jax] table setup failed:', e.message);
@@ -37356,6 +37363,7 @@ const jaxTime = v => (Number.isFinite(v) && v > 1_500_000_000_000 && v < Date.no
 // POST /api/jax/events — { participantId, device, sentAt, events: [...] }
 app.post('/api/jax/events', async (req, res) => {
   if (!JAX_INGEST_KEY) return res.status(503).json({ error: 'Jax ingest is not configured' });
+  if (!encryptionReady()) return res.status(503).json({ error: 'Jax encryption key is not configured' });
   if (!codeMatches(req.get('x-jax-key') || '', JAX_INGEST_KEY)) return res.status(401).json({ error: 'Unauthorized' });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
 
@@ -37395,12 +37403,13 @@ app.post('/api/jax/events', async (req, res) => {
     let inserted = 0;
     if (cols.ids.length) {
       const r = await client.query(
-        `INSERT INTO jax_events (event_id, participant_id, event_type, occurred_at, package_name, class_name, collected_at)
-         SELECT u.event_id, $1, u.event_type, u.occurred_at, u.package_name, u.class_name, u.collected_at
-         FROM unnest($2::text[], $3::text[], $4::timestamptz[], $5::text[], $6::text[], $7::timestamptz[])
-           AS u(event_id, event_type, occurred_at, package_name, class_name, collected_at)
+        `INSERT INTO jax_events (event_id, participant_id, event_type, occurred_at, apps_enc, collected_at)
+         SELECT u.event_id, $1, u.event_type, u.occurred_at, u.apps_enc, u.collected_at
+         FROM unnest($2::text[], $3::text[], $4::timestamptz[], $5::bytea[], $6::timestamptz[])
+           AS u(event_id, event_type, occurred_at, apps_enc, collected_at)
          ON CONFLICT (event_id) DO NOTHING`,
-        [participantId, cols.ids, cols.types, cols.occurred, cols.pkgs, cols.classes, cols.collected]
+        [participantId, cols.ids, cols.types, cols.occurred,
+         cols.pkgs.map((p, i) => (p || cols.classes[i] ? jaxSeal({ p, c: cols.classes[i] }) : null)), cols.collected]
       );
       inserted = r.rowCount;
     }
@@ -37425,6 +37434,7 @@ registerJaxStudyRoutes(app, {
   codeMatches,
 });
 registerJaxMediaRoutes(app, express, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
+registerJaxDataRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 
 // ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
@@ -37822,7 +37832,9 @@ httpServer.listen(PORT, () => {
     .then(() => ensureStickerTables())
     .then(() => ensureJaxTables())
     .then(() => ensureJaxStudyTables(dbPool))
+    .then(() => ensureAuditTable(dbPool))
     .then(() => ensureJaxMediaTables(dbPool))
+    .then(() => ensureJaxDataTables(dbPool))
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))

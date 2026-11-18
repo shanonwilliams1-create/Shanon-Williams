@@ -16,6 +16,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
+import { audit, isHealthMedia, isHealthSample, open, openBytes, seal, sealBytes } from './jaxSecure.js';
 
 const SAMPLE_KINDS = new Set(['location', 'steps', 'motion', 'wearable_heart_rate', 'wearable_steps', 'wearable_sleep']);
 const MEDIA_KINDS = new Set(['microphone', 'sleep_sounds', 'photo', 'video']);
@@ -32,10 +33,12 @@ export async function ensureJaxMediaTables(pool) {
         sample_id    TEXT NOT NULL,
         kind         TEXT NOT NULL,
         sampled_at   TIMESTAMPTZ NOT NULL,
-        data         JSONB NOT NULL,
+        data         JSONB,
         received_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         PRIMARY KEY (device_id, sample_id)
       );
+      ALTER TABLE jax_samples ALTER COLUMN data DROP NOT NULL;
+      ALTER TABLE jax_samples ADD COLUMN IF NOT EXISTS data_enc BYTEA;
       CREATE INDEX IF NOT EXISTS idx_jax_samples_device_time ON jax_samples(device_id, kind, sampled_at);
       CREATE TABLE IF NOT EXISTS jax_media (
         device_id     TEXT NOT NULL,
@@ -53,7 +56,14 @@ export async function ensureJaxMediaTables(pool) {
         PRIMARY KEY (device_id, media_id)
       );
       CREATE INDEX IF NOT EXISTS idx_jax_media_status ON jax_media(status, received_at);
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS encrypted BOOLEAN NOT NULL DEFAULT FALSE;
     `);
+    // Encrypt anything stored before encryption was added.
+    const { rows: s1 } = await pool.query(`SELECT device_id, sample_id, data FROM jax_samples WHERE data IS NOT NULL AND data_enc IS NULL`);
+    for (const r of s1) await pool.query(`UPDATE jax_samples SET data_enc=$3, data=NULL WHERE device_id=$1 AND sample_id=$2`, [r.device_id, r.sample_id, seal(r.data)]);
+    const { rows: m1 } = await pool.query(`SELECT device_id, media_id, bytes FROM jax_media WHERE bytes IS NOT NULL AND NOT encrypted`);
+    for (const r of m1) await pool.query(`UPDATE jax_media SET bytes=$3, encrypted=TRUE WHERE device_id=$1 AND media_id=$2`, [r.device_id, r.media_id, sealBytes(r.bytes)]);
+    if (s1.length || m1.length) console.log(`[jax] encrypted ${s1.length} samples and ${m1.length} files`);
   } catch (e) {
     console.error('[jax] media table setup failed:', e.message);
   }
@@ -207,11 +217,13 @@ async function filterPending(pool) {
   filtering = true;
   try {
     const { rows } = await pool.query(
-      `SELECT device_id, media_id, kind, mime, bytes FROM jax_media
+      `SELECT device_id, media_id, kind, mime, bytes, encrypted FROM jax_media
        WHERE status='pending' AND filter_tries < 5 ORDER BY received_at LIMIT 3`
     );
     for (const item of rows) {
       let verdict = null;
+      if (item.bytes && item.encrypted) item.bytes = openBytes(item.bytes);
+      if (isHealthMedia(item.kind)) await audit(pool, { actor: 'filter', action: 'read', dataKind: item.kind, deviceId: item.device_id, detail: `AI filter check of ${item.media_id}` });
       try {
         verdict = await checkItem(item);
       } catch (e) {
@@ -246,12 +258,14 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
     const ok = list.filter(s => typeof s?.id === 'string' && s.id.length <= 200 && SAMPLE_KINDS.has(s.kind) && Number.isFinite(s.at) && s.data && typeof s.data === 'object');
     if (ok.length) {
       await d.pool.query(
-        `INSERT INTO jax_samples (device_id, sample_id, kind, sampled_at, data)
-         SELECT $1, u.id, u.kind, to_timestamp(u.at / 1000.0), u.data
-         FROM unnest($2::text[], $3::text[], $4::float8[], $5::jsonb[]) AS u(id, kind, at, data)
+        `INSERT INTO jax_samples (device_id, sample_id, kind, sampled_at, data_enc)
+         SELECT $1, u.id, u.kind, to_timestamp(u.at / 1000.0), u.enc
+         FROM unnest($2::text[], $3::text[], $4::float8[], $5::bytea[]) AS u(id, kind, at, enc)
          ON CONFLICT (device_id, sample_id) DO NOTHING`,
-        [d.id, ok.map(s => s.id), ok.map(s => s.kind), ok.map(s => s.at), ok.map(s => JSON.stringify(s.data))]
+        [d.id, ok.map(s => s.id), ok.map(s => s.kind), ok.map(s => s.at), ok.map(s => seal(s.data))]
       );
+      const health = ok.filter(s => isHealthSample(s.kind)).length;
+      if (health) await audit(d.pool, { actor: `device:${d.id}`, action: 'write', dataKind: 'wearable', deviceId: d.id, records: health });
     }
     res.json({ ok: true, received: list.length, accepted: ok.length });
   }));
@@ -267,11 +281,12 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
       return res.status(400).json({ error: 'Bad media upload' });
     }
     await d.pool.query(
-      `INSERT INTO jax_media (device_id, media_id, kind, mime, size_bytes, bytes, recorded_at)
-       VALUES ($1,$2,$3,$4,$5,$6, to_timestamp($7 / 1000.0))
+      `INSERT INTO jax_media (device_id, media_id, kind, mime, size_bytes, bytes, recorded_at, encrypted)
+       VALUES ($1,$2,$3,$4,$5,$6, to_timestamp($7 / 1000.0), TRUE)
        ON CONFLICT (device_id, media_id) DO NOTHING`,
-      [d.id, id, kind, mime, req.body.length, req.body, Number.isFinite(at) ? at : Date.now()]
+      [d.id, id, kind, mime, req.body.length, sealBytes(req.body), Number.isFinite(at) ? at : Date.now()]
     );
+    if (isHealthMedia(kind)) await audit(d.pool, { actor: `device:${d.id}`, action: 'write', dataKind: kind, deviceId: d.id, detail: id });
     res.json({ ok: true });
     filterPending(getPool()).catch(e => console.error('[jax] filter', e.message));
   }));
