@@ -37320,7 +37320,7 @@ const JAX_MAX_EVENTS = 1000;
 // Android APK download for the /jax page. Points at the current build so the
 // page never needs editing; set JAX_APK_URL to switch to a newer build.
 const JAX_APK_URL = process.env.JAX_APK_URL
-  || 'https://expo.dev/artifacts/eas/bP-V3KnkL34rZCUuW7cdhC_Su98UzXKfihM4PpDXpnI.apk';
+  || 'https://expo.dev/artifacts/eas/5oL_4kkuB6d2mHHOq4x-DrmdynGzCKh58fTog9OJNS8.apk';
 app.get('/download/jax-android', (_req, res) => res.redirect(302, JAX_APK_URL));
 
 async function ensureJaxTables() {
