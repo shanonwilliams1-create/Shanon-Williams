@@ -14,6 +14,7 @@
 
 import { randomUUID } from 'crypto';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
+import { exportFindings } from './jaxAgents.js';
 import { approvedSystem, audit, isHealthMedia, isHealthSample, isHealthTopic, open, seal } from './jaxSecure.js';
 
 const GROUP_RADIUS_M = 60;
@@ -208,8 +209,12 @@ export function registerJaxDataRoutes(app, { getPool, ingestKey, codeMatches }) 
         `SELECT g.group_id, g.started_at, g.ended_at, array_agg(m.device_id ORDER BY m.device_id) AS members
          FROM jax_groups g JOIN jax_group_members m USING (group_id) WHERE g.started_at >= $1 GROUP BY g.group_id ORDER BY g.started_at LIMIT $2`, [since, EXPORT_MAX]);
       out = rows.map(r => ({ groupId: r.group_id, startedAt: r.started_at, endedAt: r.ended_at, members: r.members }));
+    } else if (kind === 'agent_findings') {
+      out = await exportFindings(pool, since, sys, yesFor);
+      const health = out.length && sys.health ? (await pool.query(`SELECT COUNT(*)::int n FROM jax_agent_findings WHERE uses_health AND day >= $1`, [since])).rows[0].n : 0;
+      if (health) await audit(pool, { actor, action: 'export', dataKind: 'agent_findings_health', records: health });
     } else {
-      return res.status(400).json({ error: 'kind must be answers, samples, trips, media or groups' });
+      return res.status(400).json({ error: 'kind must be answers, samples, trips, media, groups or agent_findings' });
     }
     await audit(pool, { actor, action: 'export', dataKind: kind, records: out.length, detail: `since ${since.toISOString()}` });
     res.json({ kind, count: out.length, records: out });

@@ -57,6 +57,7 @@ export async function ensureJaxMediaTables(pool) {
       );
       CREATE INDEX IF NOT EXISTS idx_jax_media_status ON jax_media(status, received_at);
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS encrypted BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS transcript_enc BYTEA;
     `);
     // Encrypt anything stored before encryption was added.
     const { rows: s1 } = await pool.query(`SELECT device_id, sample_id, data FROM jax_samples WHERE data IS NOT NULL AND data_enc IS NULL`);
@@ -182,7 +183,7 @@ async function checkAudio(bytes, mime) {
     if (!c) return null;
     if (c.child) return { remove: true, note: `child: ${c.note}` };
   }
-  return { remove: false, note: t.transcript.trim() ? 'one voice, no child' : 'no speech' };
+  return { remove: false, note: t.transcript.trim() ? 'one voice, no child' : 'no speech', transcript: t.transcript.trim() || null };
 }
 
 // Returns { remove, note }, or null when a needed service isn't available yet.
@@ -201,12 +202,14 @@ async function checkItem(item) {
       if (!c) return null;
       if (c.child) return { remove: true, note: `child in video: ${c.note}` };
     }
+    let transcript = null;
     if (parts.audio) {
       const a = await checkAudio(parts.audio, 'audio/mp4');
       if (!a) return null;
       if (a.remove) return a;
+      transcript = a.transcript ?? null;
     }
-    return { remove: false, note: 'no child, one or no voice' };
+    return { remove: false, note: 'no child, one or no voice', transcript };
   }
   return { remove: true, note: 'unknown kind' };
 }
@@ -233,9 +236,11 @@ async function filterPending(pool) {
       }
       if (!verdict) continue; // services not configured: stays pending, never used
       await pool.query(
-        `UPDATE jax_media SET status=$3, filter_note=$4, filtered_at=NOW(), bytes = CASE WHEN $3 = 'removed' THEN NULL ELSE bytes END
+        `UPDATE jax_media SET status=$3, filter_note=$4, filtered_at=NOW(), bytes = CASE WHEN $3 = 'removed' THEN NULL ELSE bytes END,
+           transcript_enc = $5
          WHERE device_id=$1 AND media_id=$2`,
-        [item.device_id, item.media_id, verdict.remove ? 'removed' : 'clean', verdict.note.slice(0, 500)]
+        [item.device_id, item.media_id, verdict.remove ? 'removed' : 'clean', verdict.note.slice(0, 500),
+         !verdict.remove && verdict.transcript ? seal(verdict.transcript) : null]
       );
     }
   } finally {
