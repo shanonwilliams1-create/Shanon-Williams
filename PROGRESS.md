@@ -39,7 +39,7 @@ This repo holds several projects. Status below is per project.
 **Jax computer version**
 - v1.2.0 code adds optional camera/microphone recording (Start/Stop and background clips). Code is done, but the 1.2.0 installer was never finished. Only the 1.1.0 installer exists.
 - Installer is not code-signed, so Windows SmartScreen warns on install
-- The 5 agents do not read desktop detail (startup, sleep, browser) from `className` yet. A change to `intakeai/jaxAgents.js` for this is on the PC but not committed.
+- The 5 agents now read desktop detail (startup, sleep, browser) from `className`, but this is not tested on live data yet.
 - **Mac version: not started.** No Mac code exists yet.
 
 **StepGuide**
