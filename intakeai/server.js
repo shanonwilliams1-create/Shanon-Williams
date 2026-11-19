@@ -37321,7 +37321,7 @@ const JAX_MAX_EVENTS = 1000;
 // Android APK download for the /jax page. Points at the current build so the
 // page never needs editing; set JAX_APK_URL to switch to a newer build.
 const JAX_APK_URL = process.env.JAX_APK_URL
-  || 'https://expo.dev/artifacts/eas/vx_TWQwt4FEFcaEPBv46Ye11K_VUb-53yrJeqX0GNoY.apk';
+  || 'https://expo.dev/artifacts/eas/1eWdtPNHH48WLoCbUhzwBz3l9U_nyUFauKA9NtewWKE.apk';
 app.get('/download/jax-android', (_req, res) => res.redirect(302, JAX_APK_URL));
 // Newest app build, so the app can tell people when to update. Bump both with
 // each new APK (or set JAX_APK_BUILD).
