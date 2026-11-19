@@ -135,12 +135,25 @@ async function loadEvents(pool, deviceId, from, to) {
     `SELECT event_type, occurred_at, apps_enc, received_at FROM jax_events WHERE participant_id=$1 AND occurred_at >= $2 AND occurred_at < $3 ORDER BY occurred_at`,
     [deviceId, from, to]
   );
-  return rows.map(r => ({ type: r.event_type, at: new Date(r.occurred_at).getTime(), receivedAt: new Date(r.received_at).getTime(), app: r.apps_enc ? open(r.apps_enc)?.p ?? null : null }));
+  return rows.map(r => {
+    const a = r.apps_enc ? open(r.apps_enc) : null;
+    // cls: on Android the activity class; on the Windows collector a tag such as
+    // "startup", "sleep", "idle" or "browser" (see brantvale-jax-desktop/src/collectors.js).
+    return { type: r.event_type, at: new Date(r.occurred_at).getTime(), receivedAt: new Date(r.received_at).getTime(), app: a?.p ?? null, cls: a?.c ?? null };
+  });
 }
+
+// Which kind of device sent the data: 'android', 'windows', … (null if unknown).
+async function devicePlatform(pool, deviceId) {
+  const { rows } = await pool.query(`SELECT device->>'platform' AS platform FROM jax_participants WHERE participant_id=$1`, [deviceId]);
+  return rows[0]?.platform ?? null;
+}
+const deviceWord = d => (d.isDesktop ? 'computer' : 'phone');
 
 async function loadDay(pool, deviceId, day, actor) {
   const from = new Date(`${day}T00:00:00Z`), to = new Date(from.getTime() + DAY);
   const events = await loadEvents(pool, deviceId, from, to);
+  const platform = await devicePlatform(pool, deviceId);
   const { rows: s } = await pool.query(`SELECT kind, sampled_at, data_enc FROM jax_samples WHERE device_id=$1 AND sampled_at >= $2 AND sampled_at < $3 ORDER BY sampled_at`, [deviceId, from, to]);
   const samples = s.map(r => ({ kind: r.kind, at: new Date(r.sampled_at).getTime(), data: open(r.data_enc) }));
   const { rows: a } = await pool.query(
@@ -170,7 +183,7 @@ async function loadDay(pool, deviceId, day, actor) {
   if (sleepTranscripts) await audit(pool, { actor, action: 'read', dataKind: 'sleep_sounds', deviceId, records: sleepTranscripts, detail: `transcripts, analysis of ${day}` });
 
   return {
-    deviceId, day, from: from.getTime(), to: to.getTime(), events, samples, answers, media, trips, groups,
+    deviceId, day, from: from.getTime(), to: to.getTime(), platform, isDesktop: platform === 'windows', events, samples, answers, media, trips, groups,
     enabledTypes: new Set(st.map(r => r.data_type)), enabledTopics: new Set(tp.map(r => r.topic)),
     usesHealth: healthSamples + healthAnswers + sleepTranscripts > 0,
   };
@@ -209,6 +222,39 @@ function appTime(events, a = -Infinity, b = Infinity) {
   return [...total.entries()].sort((x, y) => y[1] - x[1]).map(([app, ms]) => ({ app, minutes: minutes(ms) }));
 }
 
+// Computer-only detail from the Windows collector's tags: browser time and
+// when the computer started, shut down, slept, woke, and was left idle.
+function desktopSummary(d) {
+  const hhmm = at => new Date(at).toISOString().slice(11, 16);
+  const tagged = (type, ...tags) => d.events.filter(e => e.type === type && tags.includes(e.cls));
+  const browserApps = new Set(d.events.filter(e => e.cls === 'browser' && e.app).map(e => e.app));
+  const browsers = appTime(d.events.filter(e => browserApps.has(e.app)));
+  const startups = tagged('SCREEN_ON', 'startup');
+  const shutdowns = tagged('SCREEN_OFF', 'shutdown', 'shutdown_unclean');
+  const sleeps = tagged('SCREEN_OFF', 'sleep');
+  const wakes = tagged('SCREEN_ON', 'wake');
+  const idles = tagged('SCREEN_OFF', 'idle');
+  // Away time: from going idle until the next time back at the keyboard.
+  let awayMs = 0;
+  for (const off of idles) {
+    const back = d.events.find(e => e.type === 'SCREEN_ON' && e.at > off.at);
+    awayMs += Math.max(0, Math.min(back?.at ?? d.to, d.to) - off.at);
+  }
+  return {
+    browserMinutes: +browsers.reduce((t, b) => t + b.minutes, 0).toFixed(1),
+    browsers, // which browser and for how long — never which sites
+    startupsUtc: startups.map(e => hhmm(e.at)),
+    shutdownsUtc: shutdowns.map(e => hhmm(e.at)),
+    uncleanShutdowns: shutdowns.filter(e => e.cls === 'shutdown_unclean').length,
+    sleeps: sleeps.length,
+    sleepsUtc: sleeps.map(e => hhmm(e.at)),
+    wakes: wakes.length,
+    locks: d.events.filter(e => e.type === 'KEYGUARD_SHOWN').length,
+    idleBreaks: idles.length,
+    idleAwayMinutes: minutes(awayMs),
+  };
+}
+
 // ── The five agents ─────────────────────────────────────────────────────────
 
 const behavior = {
@@ -226,7 +272,9 @@ const behavior = {
     const sleep = d.samples.filter(s => s.kind === 'wearable_sleep').map(s => (Date.parse(s.data?.end) - Date.parse(s.data?.start)) / 60000).filter(x => x > 0);
     const summary = {
       screenMinutes: minutes(screenMs),
-      pickups: d.events.filter(e => e.type === 'SCREEN_ON').length,
+      platform: d.platform,
+      // On a computer SCREEN_ON means "back at the keyboard", not a phone pickup.
+      pickups: d.isDesktop ? null : d.events.filter(e => e.type === 'SCREEN_ON').length,
       unlocks: d.events.filter(e => e.type === 'KEYGUARD_HIDDEN').length,
       sessions: sessions.length,
       longestSessionMinutes: sessions.length ? minutes(Math.max(...sessions.map(([a, b]) => b - a))) : 0,
@@ -246,11 +294,14 @@ const behavior = {
       hardBrakes: d.trips.reduce((t, x) => t + (x.hardBrakes || 0), 0),
       photosShared: d.media.filter(m => m.kind === 'photo' || m.kind === 'gallery_photo').length,
       videosShared: d.media.filter(m => m.kind === 'video' || m.kind === 'gallery_video').length,
+      computer: d.isDesktop ? desktopSummary(d) : undefined,
     };
     const span = active.length ? Math.max(...active) - Math.min(...active) : 0;
     out.finding('daily_summary', summary, d.events.length ? Math.min(1, 0.4 + span / DAY) : 0.2);
 
-    if (!d.events.length) out.flag('no_usage_events', 'How was the phone used on this day?', 'Other data arrived, but no screen or app events did. Usage access may be off, standard data paused, or the phone off.');
+    if (!d.events.length) out.flag('no_usage_events', `How was the ${deviceWord(d)} used on this day?`, d.isDesktop
+      ? 'Other data arrived, but no screen or app events did. Collection may be paused, or the computer off.'
+      : 'Other data arrived, but no screen or app events did. Usage access may be off, standard data paused, or the phone off.');
     out.flag('timezone_unknown', 'What time zone was this person in?', 'The app does not report a time zone, so all times of day are in UTC and may be shifted for this person.');
     if (openAtEnd) out.flag('screen_on_at_day_end', 'When did the last screen session end?', 'The screen was still on when the day\'s data ends, so that session\'s length is a minimum.');
     if (orphanOff) out.flag('screen_off_without_on', 'When did some screen sessions start?', `${orphanOff} screen-off events had no matching screen-on (it may have started the day before).`);
@@ -433,9 +484,18 @@ const anomalies = {
     const unknownEvents = d.events.filter(e => !KNOWN_EVENTS.has(e.type)).length;
     const unknownSamples = d.samples.filter(s => !KNOWN_SAMPLES.has(s.kind)).length;
     if (unknownEvents || unknownSamples) out.flag('unknown_data_type', 'What is this data?', `${unknownEvents + unknownSamples} records of a type the agents do not recognise arrived.`);
-    let biggestGap = 0;
-    for (let i = 1; i < d.events.length; i++) biggestGap = Math.max(biggestGap, d.events[i].at - d.events[i - 1].at);
-    if (biggestGap > 6 * 3600000) out.flag('collection_gap', 'Was the phone off, or did collection stop?', `No usage events for ${Math.round(biggestGap / 3600000)} hours in a row. Sleep is a likely reason, but it can't be told apart from the app being stopped.`);
+    let biggestGap = 0, gapStart = null;
+    for (let i = 1; i < d.events.length; i++) {
+      const gap = d.events[i].at - d.events[i - 1].at;
+      if (gap > biggestGap) { biggestGap = gap; gapStart = d.events[i - 1]; }
+    }
+    // The Windows collector says why it went quiet (sleep or shutdown), so those gaps are explained.
+    const explained = d.isDesktop && gapStart?.type === 'SCREEN_OFF' && ['sleep', 'shutdown'].includes(gapStart.cls);
+    if (biggestGap > 6 * 3600000 && !explained) out.flag('collection_gap', `Was the ${deviceWord(d)} off, or did collection stop?`, `No usage events for ${Math.round(biggestGap / 3600000)} hours in a row. ${d.isDesktop ? 'The computer did not report sleeping or shutting down first, so the app may have been stopped.' : "Sleep is a likely reason, but it can't be told apart from the app being stopped."}`);
+    if (d.isDesktop) {
+      const unclean = d.events.filter(e => e.type === 'SCREEN_OFF' && e.cls === 'shutdown_unclean').length;
+      if (unclean) issues.push({ type: 'unclean_shutdown', count: unclean, note: 'the collector stopped without warning (crash, power loss or forced quit); the end time is accurate to about a minute' });
+    }
     const bad = [];
     for (const s of d.samples) {
       if (s.kind === 'wearable_heart_rate' && !(s.data?.bpm >= 25 && s.data?.bpm <= 230)) bad.push('heart rate out of human range');
