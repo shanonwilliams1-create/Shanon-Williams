@@ -566,6 +566,11 @@ export function registerJaxAgentRoutes(app, { getPool, adminKey, codeMatches }) 
     const q = async sql => (await pool.query(sql)).rows;
     res.json({
       devices: (await q(`SELECT COUNT(*)::int AS registered FROM jax_devices`))[0],
+      // Each phone sending data: which app build it runs (build 1 = before recording existed or unknown).
+      phones: await q(`SELECT p.participant_id AS device_id, COALESCE(p.device->>'appBuild', '1 or older') AS app_build,
+                         p.last_sync_at, (SELECT COUNT(*)::int FROM jax_events e WHERE e.participant_id=p.participant_id) AS events,
+                         EXISTS (SELECT 1 FROM jax_devices d WHERE d.device_id=p.participant_id) AS uses_newer_features
+                       FROM jax_participants p ORDER BY p.last_sync_at DESC`),
       events: (await q(`SELECT COUNT(*)::int AS count, COUNT(DISTINCT participant_id)::int AS devices, MIN(occurred_at) AS first, MAX(received_at) AS last_received FROM jax_events`))[0],
       eventsByType: await q(`SELECT event_type, COUNT(*)::int AS count FROM jax_events GROUP BY 1 ORDER BY 2 DESC`),
       samplesByKind: await q(`SELECT kind, COUNT(*)::int AS count, COUNT(DISTINCT device_id)::int AS devices, MAX(received_at) AS last_received FROM jax_samples GROUP BY 1 ORDER BY 1`),
