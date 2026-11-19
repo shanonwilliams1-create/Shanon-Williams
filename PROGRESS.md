@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-19 — PROGRESS.md created (no code changed)._
+_Last updated: 2026-11-19 — added progress-tracking rule to CLAUDE.md._
 
 This repo holds several projects. Status below is per project.
 
@@ -38,3 +38,4 @@ This repo holds several projects. Status below is per project.
 
 ## Change log
 - 2026-11-19 — Created PROGRESS.md.
+- 2026-11-19 — Added "Progress Tracking" rule to CLAUDE.md so every Claude Code session (phone, web, computer) reads, updates, commits and pushes PROGRESS.md.

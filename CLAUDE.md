@@ -2,6 +2,13 @@
 
 LeadForge is a lead-generation SaaS for contractors and tradespeople. It scrapes construction and renovation opportunities from social media, classifieds, job boards, and permit filings, then provides a dashboard for outreach, follow-up, appointment scheduling, review requests, and referral management.
 
+## Progress Tracking (required, every session, every device)
+
+- Read `PROGRESS.md` (repo root) at the start of every session. It is the shared record between Claude Code sessions on the phone, web and computer.
+- Before making changes, run `git pull` so you have the latest `PROGRESS.md` and code from other sessions. Create `PROGRESS.md` if it doesn't exist.
+- After **every** change, update `PROGRESS.md`. It must always contain: what is built and working, what is broken or incomplete, what needs to be done next, and a dated change-log entry for what you just did.
+- Commit and push `PROGRESS.md` together with the change, so other devices see it.
+
 ## Working Approach
 
 **Before writing or changing any code, always check whether there's a better-established library, tool, or service for the task, and suggest it with a short reason before proceeding.**
