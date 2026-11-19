@@ -1,10 +1,17 @@
 // Brantvale Jax: sensor/wearable samples, and recordings/photos/videos with an
 // AI filter that runs before anything can be used.
 //
+// Camera-roll sharing: people opt in, then pick photos and videos from their
+// own gallery to share (kinds gallery_photo / gallery_video). Jax never reads
+// the gallery on its own; only what the person picks is uploaded. Picked media
+// goes through the same filter as everything else.
+//
 // Every uploaded file is stored as status 'pending' and is NOT usable until the
 // filter has checked it. The filter removes (deletes the file's bytes, keeping
 // only a record of why):
-//   - any photo or video frame where Claude sees a person who looks under 18
+//   - any photo or video frame where Claude sees a person who looks under 18,
+//     more than one person (other people in the picture have not consented),
+//     nudity, or a readable ID, bank card or other personal document
 //   - any recording with more than one speaker (Deepgram speaker detection), so
 //     other people's voices are never kept
 //   - any recording whose transcript Claude judges to involve a child
@@ -19,8 +26,10 @@ import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { audit, isHealthMedia, isHealthSample, open, openBytes, seal, sealBytes } from './jaxSecure.js';
 
 const SAMPLE_KINDS = new Set(['location', 'steps', 'motion', 'wearable_heart_rate', 'wearable_steps', 'wearable_sleep']);
-const MEDIA_KINDS = new Set(['microphone', 'sleep_sounds', 'photo', 'video']);
-const MEDIA_MIME = /^(audio\/(mp4|m4a|aac|mpeg|3gpp)|image\/(jpeg|png)|video\/(mp4|3gpp|quicktime))$/;
+const MEDIA_KINDS = new Set(['microphone', 'sleep_sounds', 'photo', 'video', 'gallery_photo', 'gallery_video']);
+const MEDIA_MIME = /^(audio\/(mp4|m4a|aac|mpeg|3gpp)|image\/(jpeg|png|webp)|video\/(mp4|3gpp|quicktime))$/;
+const IMAGE_KINDS = new Set(['photo', 'gallery_photo']);
+const VIDEO_KINDS = new Set(['video', 'gallery_video']);
 const MAX_MEDIA_BYTES = 80 * 1024 * 1024;
 const FILTER_MODEL = 'claude-opus-5-5';
 
@@ -58,6 +67,8 @@ export async function ensureJaxMediaTables(pool) {
       CREATE INDEX IF NOT EXISTS idx_jax_media_status ON jax_media(status, received_at);
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS encrypted BOOLEAN NOT NULL DEFAULT FALSE;
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS transcript_enc BYTEA;
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS description_enc BYTEA;
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS metadata_stripped BOOLEAN NOT NULL DEFAULT FALSE;
     `);
     // Encrypt anything stored before encryption was added.
     const { rows: s1 } = await pool.query(`SELECT device_id, sample_id, data FROM jax_samples WHERE data IS NOT NULL AND data_enc IS NULL`);
@@ -115,11 +126,82 @@ async function askChild(content) {
   }
 }
 
-const imageHasChild = (jpeg, mime = 'image/jpeg') =>
-  askChild([
-    { type: 'image', source: { type: 'base64', media_type: mime, data: jpeg.toString('base64') } },
-    { type: 'text', text: 'Is a child (under 18) visible anywhere in this image?' },
-  ]);
+const IMAGE_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['child_present', 'people_count', 'nudity', 'personal_document', 'caption', 'tags', 'reason'],
+  properties: {
+    child_present: { type: 'boolean' },
+    people_count: { type: 'integer' },
+    nudity: { type: 'boolean' },
+    personal_document: { type: 'boolean' },
+    caption: { type: 'string' },
+    tags: { type: 'array', items: { type: 'string' } },
+    reason: { type: 'string' },
+  },
+};
+
+// Checks one image against every removal rule and describes the scene. Any
+// doubt, refusal or unreadable answer removes it. Returns null only when the
+// AI service is not configured (the caller leaves the item pending).
+let imageOverride = null;
+export const setImageChecker = fn => { imageOverride = fn; }; // tests
+async function checkImage(bytes, mime = 'image/jpeg') {
+  if (imageOverride) return imageOverride(bytes, mime);
+  const client = await claude();
+  if (!client) return null;
+  const mt = /^image\/(jpeg|png|webp)$/.test(mime) ? mime : 'image/jpeg';
+  const response = await client.beta.messages.create({
+    model: FILTER_MODEL,
+    max_tokens: 16000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: IMAGE_SCHEMA } },
+    system:
+      'You screen photos for a consented adult research data program. Report: whether anyone who appears under 18 is visible ' +
+      '(if unsure, true); how many people are visible, counting partly-visible people and reflections; whether there is nudity ' +
+      'or sexual content; and whether a readable ID, passport, bank or payment card, medical record or other personal document is ' +
+      'visible. Then write a one-sentence caption of the scene and activity, and up to 8 short tags. Never name or identify anyone, ' +
+      'never guess a person\'s race, religion, health or sexuality, and do not transcribe text from documents or screens.',
+    messages: [{ role: 'user', content: [
+      { type: 'image', source: { type: 'base64', media_type: mt, data: bytes.toString('base64') } },
+      { type: 'text', text: 'Check this image.' },
+    ] }],
+  });
+  if (response.stop_reason === 'refusal') return { remove: true, note: 'model declined; removed to be safe' };
+  try {
+    const o = JSON.parse(response.content.find(b => b.type === 'text')?.text ?? '');
+    const why = [o.child_present !== false && 'a child', o.people_count > 1 && `${o.people_count} people`, o.nudity && 'nudity', o.personal_document && 'a personal document'].filter(Boolean);
+    return why.length
+      ? { remove: true, note: `removed: ${why.join(', ')}` }
+      : { remove: false, note: o.people_count === 1 ? 'one person, no child' : 'no people',
+          caption: String(o.caption || '').slice(0, 300), tags: (o.tags || []).slice(0, 8).map(t => String(t).slice(0, 40)) };
+  } catch {
+    return { remove: true, note: 'unreadable answer; removed to be safe' };
+  }
+}
+
+// Removes location, camera and date metadata from a photo or video (ffmpeg).
+let stripOverride = null;
+export const setMetadataStripper = fn => { stripOverride = fn; }; // tests
+async function stripMetadata(bytes, mime) {
+  if (stripOverride) return stripOverride(bytes, mime);
+  const dir = await mkdtemp(join(tmpdir(), 'jaxs-'));
+  try {
+    const isVideo = mime.startsWith('video/');
+    const ext = isVideo ? 'mp4' : mime === 'image/png' ? 'png' : 'jpg';
+    const src = join(dir, 'in.bin'), out = join(dir, `out.${ext}`);
+    await writeFile(src, bytes);
+    await run('ffmpeg', isVideo
+      ? ['-y', '-loglevel', 'error', '-i', src, '-map_metadata', '-1', '-map_chapters', '-1', '-c', 'copy', '-movflags', '+faststart', out]
+      : ['-y', '-loglevel', 'error', '-i', src, '-map_metadata', '-1', ...(ext === 'jpg' ? ['-q:v', '2'] : []), out]);
+    return { bytes: await readFile(out), mime: isVideo ? 'video/mp4' : ext === 'png' ? 'image/png' : 'image/jpeg' };
+  } catch (e) {
+    console.warn('[jax] metadata strip failed:', e.message);
+    return null;
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
 
 const transcriptHasChild = transcript =>
   askChild([
@@ -188,19 +270,22 @@ async function checkAudio(bytes, mime) {
 
 // Returns { remove, note }, or null when a needed service isn't available yet.
 async function checkItem(item) {
-  if (item.kind === 'photo') {
-    const c = await imageHasChild(item.bytes, item.mime === 'image/png' ? 'image/png' : 'image/jpeg');
-    return c && { remove: c.child, note: c.child ? `child: ${c.note}` : 'no child' };
+  if (IMAGE_KINDS.has(item.kind)) {
+    const c = await checkImage(item.bytes, item.mime);
+    return c && { ...c, description: c.remove ? null : { caption: c.caption, tags: c.tags } };
   }
   if (item.kind === 'microphone' || item.kind === 'sleep_sounds') return checkAudio(item.bytes, item.mime);
-  if (item.kind === 'video') {
+  if (VIDEO_KINDS.has(item.kind)) {
     let parts;
     try { parts = await splitVideo(item.bytes); } catch (e) { console.warn('[jax] ffmpeg unavailable:', e.message); return null; }
     if (!parts.frames.length) return { remove: true, note: 'could not read video frames; removed to be safe' };
+    const captions = [], tags = new Set();
     for (const f of parts.frames) {
-      const c = await imageHasChild(f);
+      const c = await checkImage(f);
       if (!c) return null;
-      if (c.child) return { remove: true, note: `child in video: ${c.note}` };
+      if (c.remove) return { remove: true, note: `${c.note} (in video)` };
+      if (c.caption) captions.push(c.caption);
+      (c.tags || []).forEach(t => tags.add(t));
     }
     let transcript = null;
     if (parts.audio) {
@@ -209,7 +294,8 @@ async function checkItem(item) {
       if (a.remove) return a;
       transcript = a.transcript ?? null;
     }
-    return { remove: false, note: 'no child, one or no voice', transcript };
+    return { remove: false, note: 'passed: at most one person and one voice, no child',
+      transcript, description: { caption: captions.slice(0, 3).join(' Then: '), tags: [...tags].slice(0, 12) } };
   }
   return { remove: true, note: 'unknown kind' };
 }
@@ -220,13 +306,20 @@ async function filterPending(pool) {
   filtering = true;
   try {
     const { rows } = await pool.query(
-      `SELECT device_id, media_id, kind, mime, bytes, encrypted FROM jax_media
+      `SELECT device_id, media_id, kind, mime, bytes, encrypted, metadata_stripped FROM jax_media
        WHERE status='pending' AND filter_tries < 5 ORDER BY received_at LIMIT 3`
     );
     for (const item of rows) {
       let verdict = null;
       if (item.bytes && item.encrypted) item.bytes = openBytes(item.bytes);
       if (isHealthMedia(item.kind)) await audit(pool, { actor: 'filter', action: 'read', dataKind: item.kind, deviceId: item.device_id, detail: `AI filter check of ${item.media_id}` });
+      if ((IMAGE_KINDS.has(item.kind) || VIDEO_KINDS.has(item.kind)) && !item.metadata_stripped && item.bytes) {
+        const clean = await stripMetadata(item.bytes, item.mime);
+        if (!clean) continue; // can't strip location yet: stays pending, never used
+        item.bytes = clean.bytes; item.mime = clean.mime;
+        await pool.query(`UPDATE jax_media SET bytes=$3, mime=$4, size_bytes=$5, metadata_stripped=TRUE WHERE device_id=$1 AND media_id=$2`,
+          [item.device_id, item.media_id, sealBytes(clean.bytes), clean.mime, clean.bytes.length]);
+      }
       try {
         verdict = await checkItem(item);
       } catch (e) {
@@ -237,10 +330,11 @@ async function filterPending(pool) {
       if (!verdict) continue; // services not configured: stays pending, never used
       await pool.query(
         `UPDATE jax_media SET status=$3, filter_note=$4, filtered_at=NOW(), bytes = CASE WHEN $3 = 'removed' THEN NULL ELSE bytes END,
-           transcript_enc = $5
+           transcript_enc = $5, description_enc = $6
          WHERE device_id=$1 AND media_id=$2`,
         [item.device_id, item.media_id, verdict.remove ? 'removed' : 'clean', verdict.note.slice(0, 500),
-         !verdict.remove && verdict.transcript ? seal(verdict.transcript) : null]
+         !verdict.remove && verdict.transcript ? seal(verdict.transcript) : null,
+         !verdict.remove && verdict.description ? seal(verdict.description) : null]
       );
     }
   } finally {

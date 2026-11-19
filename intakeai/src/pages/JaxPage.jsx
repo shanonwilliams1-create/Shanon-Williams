@@ -248,6 +248,7 @@ export default function JaxPage() {
                 <li>Sound recordings and sleep sounds</li>
                 <li>Photos and short videos you take in Jax</li>
                 <li>Heart rate, sleep and steps from a watch or band</li>
+                <li>Photos and videos you choose to share from your gallery</li>
               </ul>
             </div>
             <div>

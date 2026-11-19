@@ -149,8 +149,8 @@ async function loadDay(pool, deviceId, day, actor) {
      WHERE a.device_id=$1 AND a.answered_at >= $2 AND a.answered_at < $3 ORDER BY a.answered_at`, [deviceId, from, to]);
   const answers = a.map(r => ({ questionId: r.question_id, topic: r.topic, kind: r.kind, prompt: r.prompt, section: r.section, category: r.category, skipped: r.skipped, at: new Date(r.answered_at).getTime(), answer: r.answer_enc ? open(r.answer_enc) : null }));
   const { rows: m } = await pool.query(
-    `SELECT media_id, kind, status, filter_note, transcript_enc, recorded_at, received_at FROM jax_media WHERE device_id=$1 AND recorded_at >= $2 AND recorded_at < $3`, [deviceId, from, to]);
-  const media = m.map(r => ({ id: r.media_id, kind: r.kind, status: r.status, note: r.filter_note, transcript: r.transcript_enc ? open(r.transcript_enc) : null, recordedAt: new Date(r.recorded_at).getTime(), receivedAt: new Date(r.received_at).getTime() }));
+    `SELECT media_id, kind, status, filter_note, transcript_enc, description_enc, recorded_at, received_at FROM jax_media WHERE device_id=$1 AND recorded_at >= $2 AND recorded_at < $3`, [deviceId, from, to]);
+  const media = m.map(r => ({ id: r.media_id, kind: r.kind, status: r.status, note: r.filter_note, transcript: r.transcript_enc ? open(r.transcript_enc) : null, description: r.description_enc ? open(r.description_enc) : null, recordedAt: new Date(r.recorded_at).getTime(), receivedAt: new Date(r.received_at).getTime() }));
   const { rows: t } = await pool.query(`SELECT trip_id, started_at, ended_at, summary_enc FROM jax_trips WHERE device_id=$1 AND started_at >= $2 AND started_at < $3`, [deviceId, from, to]);
   const trips = t.map(r => ({ id: r.trip_id, start: new Date(r.started_at).getTime(), end: new Date(r.ended_at).getTime(), ...open(r.summary_enc) }));
   const { rows: g } = await pool.query(
@@ -244,6 +244,8 @@ const behavior = {
       trips: d.trips.length,
       drivingKm: d.trips.length ? +(d.trips.reduce((t, x) => t + (x.distanceM || 0), 0) / 1000).toFixed(1) : 0,
       hardBrakes: d.trips.reduce((t, x) => t + (x.hardBrakes || 0), 0),
+      photosShared: d.media.filter(m => m.kind === 'photo' || m.kind === 'gallery_photo').length,
+      videosShared: d.media.filter(m => m.kind === 'video' || m.kind === 'gallery_video').length,
     };
     const span = active.length ? Math.max(...active) - Math.min(...active) : 0;
     out.finding('daily_summary', summary, d.events.length ? Math.min(1, 0.4 + span / DAY) : 0.2);
@@ -367,6 +369,7 @@ const language = {
     const texts = [
       ...d.answers.filter(a => a.kind === 'text' && !a.skipped && typeof a.answer === 'string').map(a => a.answer),
       ...d.media.filter(m => m.status === 'clean' && m.transcript).map(m => m.transcript),
+      ...d.media.filter(m => m.status === 'clean' && m.description?.caption).map(m => `[photo] ${m.description.caption}${m.description.tags?.length ? ' (' + m.description.tags.join(', ') + ')' : ''}`),
     ];
     if (!texts.length) {
       out.flag('no_text', 'What does this person write or talk about?', 'No written answers or recordings with speech arrived this day.');

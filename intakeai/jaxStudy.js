@@ -18,7 +18,7 @@ export const JAX_TOPICS = ['religion', 'sexual_orientation_gender', 'health', 'p
 // Data kinds that are always asked about before sale, on top of the topics.
 export const SENSITIVE_DATA = ['route', 'precise_location'];
 const SALE_TOPICS = [...JAX_TOPICS, ...SENSITIVE_DATA];
-export const DATA_TYPES = ['standard', 'questions', 'sensors', 'microphone', 'camera', 'wearable', 'sleep_sounds', 'car', 'groups'];
+export const DATA_TYPES = ['standard', 'questions', 'sensors', 'microphone', 'camera', 'wearable', 'sleep_sounds', 'car', 'groups', 'gallery'];
 const KINDS = new Set(['true_false', 'multiple_choice', 'text']);
 // A normal data point counts 1. Tick-box answers count 5, written answers 20.
 const WEIGHT = { true_false: 5, multiple_choice: 5, text: 20 };
@@ -28,7 +28,7 @@ const SALE_DEFAULT_HOURS = 72;
 // are known after the test group; change them here. The app labels every
 // amount as an estimate.
 const ESTIMATED_CENTS = {
-  dataType: { standard: 100, questions: 25, sensors: 75, microphone: 50, camera: 50, wearable: 200, sleep_sounds: 100, car: 150, groups: 25 },
+  dataType: { standard: 100, questions: 25, sensors: 75, microphone: 50, camera: 50, wearable: 200, sleep_sounds: 100, car: 150, groups: 25, gallery: 75 },
   topicOn: 50,
   profileAnswer: { true_false: 10, multiple_choice: 10, text: 40 },
   popupAnswer30d: { true_false: 2, multiple_choice: 2, text: 8 },
