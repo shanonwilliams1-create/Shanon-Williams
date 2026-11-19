@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; media-src 'self' blob: mediastream:" />
+    <title>Brantvale Jax — Record</title>
+    <style>
+      :root { color-scheme: light; }
+      [hidden] { display: none !important; }
+      body { font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #0f172a; }
+      .wrap { max-width: 560px; margin: 0 auto; padding: 24px; }
+      h1 { font-size: 20px; margin: 0 0 14px; }
+      .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+      .tabs button { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; font-size: 15px; cursor: pointer; }
+      .tabs button.on { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+      video { width: 100%; border-radius: 12px; background: #0f172a; aspect-ratio: 4 / 3; }
+      .mic { height: 120px; border-radius: 12px; background: #fff; border: 1px solid #e5e7eb; display: flex; align-items: center; justify-content: center; font-size: 15px; color: #64748b; }
+      .status { display: flex; align-items: center; gap: 8px; margin: 14px 0; font-size: 18px; font-weight: 600; }
+      .dot { width: 14px; height: 14px; border-radius: 50%; background: #b42318; animation: blink 1s infinite; }
+      @keyframes blink { 50% { opacity: .25; } }
+      .big { width: 100%; padding: 14px; font-size: 16px; font-weight: 600; border-radius: 10px; border: none; cursor: pointer; }
+      .start { background: #b42318; color: #fff; }
+      .stop { background: #0f172a; color: #fff; }
+      .note { color: #64748b; font-size: 13px; line-height: 1.5; margin-top: 14px; }
+      .msg { margin-top: 10px; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>Record</h1>
+      <div class="tabs">
+        <button id="tabAudio">Sound</button>
+        <button id="tabVideo">Video</button>
+      </div>
+      <video id="preview" muted playsinline hidden></video>
+      <div class="mic" id="micBox">Microphone ready</div>
+      <div class="status" id="status" hidden><span class="dot"></span><span id="time">0:00</span> recording</div>
+      <p></p>
+      <button class="big start" id="start">Start recording</button>
+      <button class="big stop" id="stop" hidden>Stop and send</button>
+      <div class="msg" id="msg"></div>
+      <p class="note">Up to 10 minutes per recording. Only record where the people around you have agreed. Before anything is used, AI removes recordings with children or other people in them.</p>
+    </div>
+    <script src="recorder.js"></script>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      let type = 'audio', rec = null, started = 0, tick = null, info = null, previewStream = null;
+
+      async function showPreview() {
+        previewStream?.getTracks().forEach((t) => t.stop());
+        previewStream = null;
+        $('preview').hidden = type !== 'video';
+        $('micBox').hidden = type === 'video';
+        if (type === 'video') {
+          try {
+            previewStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+            $('preview').srcObject = previewStream;
+            await $('preview').play();
+          } catch { $('msg').textContent = 'The camera could not be opened. Check that no other app is using it.'; }
+        }
+      }
+      function pick(t) {
+        if (rec) return;
+        type = t;
+        $('tabAudio').classList.toggle('on', t === 'audio');
+        $('tabVideo').classList.toggle('on', t === 'video');
+        $('msg').textContent = '';
+        showPreview();
+      }
+      $('tabAudio').onclick = () => pick('audio');
+      $('tabVideo').onclick = () => pick('video');
+
+      $('start').onclick = async () => {
+        $('msg').textContent = '';
+        try {
+          previewStream?.getTracks().forEach((t) => t.stop());
+          rec = await window.makeRecorder(type, info);
+          if (type === 'video') { $('preview').srcObject = rec.stream; $('preview').play(); }
+          rec.start();
+        } catch (e) {
+          rec = null;
+          $('msg').textContent = 'Could not start: ' + (e.message || e);
+          return;
+        }
+        started = Date.now();
+        window.jaxRec.recording(true);
+        $('start').hidden = true; $('stop').hidden = false; $('status').hidden = false;
+        tick = setInterval(() => {
+          const s = Math.floor((Date.now() - started) / 1000);
+          $('time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+          if (Date.now() - started >= info.maxMs) stop();
+        }, 500);
+      };
+
+      async function stop() {
+        if (!rec) return;
+        clearInterval(tick);
+        const r = rec; rec = null;
+        r.stop();
+        const buf = await r.done;
+        window.jaxRec.recording(false);
+        $('stop').hidden = true; $('status').hidden = true; $('start').hidden = false;
+        await window.jaxRec.save(type, buf, started, false);
+        $('msg').textContent = 'Saved. It will be sent and checked by the AI filter.';
+        showPreview();
+      }
+      $('stop').onclick = stop;
+
+      window.jaxRec.info().then((i) => {
+        info = i;
+        $('tabAudio').hidden = !i.settings.microphone;
+        $('tabVideo').hidden = !i.settings.camera;
+        pick(i.settings.microphone ? 'audio' : 'video');
+      });
+    </script>
+  </body>
+</html>

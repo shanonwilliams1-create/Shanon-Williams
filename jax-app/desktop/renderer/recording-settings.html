@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <title>Brantvale Jax — Recording settings</title>
+    <style>
+      :root { color-scheme: light; }
+      [hidden] { display: none !important; }
+      body { font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #0f172a; }
+      .wrap { max-width: 600px; margin: 0 auto; padding: 24px; }
+      h1 { font-size: 20px; margin: 0 0 6px; }
+      .lead { color: #475569; margin: 0 0 16px; line-height: 1.5; }
+      .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
+      h2 { font-size: 15px; margin: 0 0 6px; }
+      p { margin: 6px 0; line-height: 1.5; font-size: 14px; }
+      label { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; font-size: 15px; cursor: pointer; }
+      input { margin-top: 4px; width: 18px; height: 18px; }
+      .warn { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 10px; padding: 10px 12px; margin-top: 8px; }
+      .row { display: flex; gap: 12px; }
+      button { flex: 1; border-radius: 10px; padding: 13px; font-size: 15px; font-weight: 600; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; }
+      .save { background: #1d4ed8; color: #fff; border: none; }
+      .save:disabled { background: #94a3b8; cursor: default; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>Recording settings</h1>
+      <p class="lead">Everything here is off until you turn it on. You can turn it off again at any time.</p>
+
+      <div class="card">
+        <h2>Recordings you start yourself</h2>
+        <p>You press Start and Stop. Up to 10 minutes each.</p>
+        <label><input type="checkbox" id="mic" /> Let me record sound (microphone)</label>
+        <label><input type="checkbox" id="cam" /> Let me record video (camera and microphone)</label>
+      </div>
+
+      <div class="card">
+        <h2>Background clips</h2>
+        <p>Jax records a <b>1-minute clip</b> on its own, <b>at most once every 30 minutes</b>, and only while you are at the keyboard. Never when the computer is locked, asleep, or you are away.</p>
+        <p>While a clip records, the tray icon turns <b>red</b>, Windows shows its camera or microphone light, and a notice appears. You can stop any clip from the tray icon, and that clip is thrown away.</p>
+        <label><input type="radio" name="bg" value="off" /> Off</label>
+        <label><input type="radio" name="bg" value="audio" /> Sound only</label>
+        <label><input type="radio" name="bg" value="video" /> Sound and video</label>
+        <div class="warn" id="bgWarn" hidden>
+          <p>Background clips can pick up other people near your computer, such as family or visitors. They have not agreed to take part. The AI filter deletes any clip with a child, more than one person, or more than one voice, but please only turn this on where others know about it.</p>
+          <label><input type="checkbox" id="ack" /> I understand, and the people around my computer know about it.</label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Where it goes</h2>
+        <p>Recordings are sent to the Brantvale research platform, encrypted. Nobody at Brantvale watches or listens to them. An AI filter checks each one first and deletes it if it shows a child, more than one person, or more than one voice.</p>
+      </div>
+
+      <div class="row">
+        <button id="cancel">Cancel</button>
+        <button class="save" id="save">Save</button>
+      </div>
+    </div>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const bg = () => document.querySelector('input[name=bg]:checked')?.value || 'off';
+      let was = 'off';
+      const LEVEL = { off: 0, audio: 1, video: 2 };
+      function update() {
+        $('bgWarn').hidden = bg() === 'off';
+        // Turning background clips on, or from sound to sound-and-video, needs a fresh tick.
+        $('save').disabled = LEVEL[bg()] > LEVEL[was] && !$('ack').checked;
+      }
+      document.querySelectorAll('input').forEach((i) => (i.onchange = update));
+      window.jaxRec.info().then(({ settings }) => {
+        $('mic').checked = settings.microphone;
+        $('cam').checked = settings.camera;
+        was = settings.background;
+        document.querySelector(`input[name=bg][value=${settings.background}]`).checked = true;
+        update();
+      });
+      $('cancel').onclick = () => window.jaxRec.close();
+      $('save').onclick = async () => {
+        await window.jaxRec.setSettings({ microphone: $('mic').checked, camera: $('cam').checked, background: bg() });
+        window.jaxRec.close();
+      };
+    </script>
+  </body>
+</html>

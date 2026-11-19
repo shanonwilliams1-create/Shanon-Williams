@@ -1,0 +1,213 @@
+// Brantvale Jax desktop collector — Electron main process.
+// First launch shows a consent window. With consent, it runs in the tray,
+// collects the non-invasive signals in collectors.js, and syncs to the same
+// backend as the phone every 15 minutes.
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, dialog, shell } = require('electron');
+const path = require('path');
+const { SYNC_INTERVAL_MS, CONSENT_VERSION } = require('./config');
+const store = require('./store');
+const collectors = require('./collectors');
+const { sync } = require('./sync');
+const foreground = require('./foreground');
+const recording = require('./recording');
+const media = require('./media');
+
+let tray = null;
+let consentWin = null;
+let sessionWin = null;
+let syncTimer = null;
+let quitting = false;
+
+app.setAppUserModelId('com.brantvale.jax.desktop');
+// Local testing only: keep test data out of the real data folder.
+if (process.env.JAX_USER_DATA) app.setPath('userData', process.env.JAX_USER_DATA);
+// Local testing only: a fake camera and microphone (test pattern + tone), so
+// tests never open the real ones.
+if (process.env.JAX_FAKE_MEDIA) {
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+  app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
+}
+
+// Single instance only: a second launch opens the info window instead of
+// double-collecting.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => showConsent());
+  app.whenReady().then(init);
+}
+
+const hasConsent = () => {
+  const c = store.getConsent();
+  return !!(c && c.granted && c.version === CONSENT_VERSION);
+};
+
+function init() {
+  buildTray();
+  recording.init({ hasConsent, isPaused: () => store.getPaused(), onChange: refreshTray });
+  if (hasConsent()) void media.sendSettings(); // keep the server's record of what is on up to date
+  if (process.env.JAX_TEST_UI) require('./testhooks')();
+  if (process.env.JAX_TEST_STOPCLIP) require('./testhooks').stopClipTest();
+  watchSessionEnd();
+  if (hasConsent()) {
+    setStartWithWindows(true);
+    if (!store.getPaused()) startCollecting();
+  } else {
+    showConsent();
+  }
+  refreshTray();
+}
+
+// Keep running in the tray when windows close.
+app.on('window-all-closed', () => {});
+
+function setStartWithWindows(on) {
+  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: on });
+}
+
+// Windows tells top-level windows when the user signs out or shuts down.
+// A hidden window lets us record the shutdown time exactly.
+function watchSessionEnd() {
+  sessionWin = new BrowserWindow({ show: false, skipTaskbar: true, width: 1, height: 1 });
+  sessionWin.on('session-end', () => {
+    if (collectors.isRunning()) collectors.stop('shutdown');
+  });
+}
+
+function showConsent() {
+  if (consentWin) return consentWin.focus();
+  consentWin = new BrowserWindow({
+    width: 680, height: 800, resizable: false, title: 'Brantvale Jax',
+    icon: path.join(__dirname, '..', 'assets', 'tray.png'),
+    webPreferences: { preload: path.join(__dirname, '..', 'renderer', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  consentWin.setMenuBarVisibility(false);
+  consentWin.loadFile(path.join(__dirname, '..', 'renderer', 'consent.html'));
+  consentWin.on('closed', () => {
+    consentWin = null;
+    // Closed without answering on first launch counts as "not now".
+    if (!hasConsent() && !quitting) app.quit();
+  });
+}
+
+ipcMain.handle('get-info', () => ({ id: store.getParticipantId(), consented: hasConsent() }));
+ipcMain.on('consent-result', (_e, granted) => {
+  const already = hasConsent();
+  if (granted && !already) {
+    store.setConsent(true, CONSENT_VERSION);
+    store.setPaused(false);
+    setStartWithWindows(true);
+    startCollecting();
+  }
+  if (!granted && !already) {
+    store.setConsent(false, CONSENT_VERSION);
+    setStartWithWindows(false);
+  }
+  refreshTray();
+  if (consentWin) consentWin.close();
+});
+
+function startCollecting() {
+  if (collectors.isRunning()) return;
+  collectors.start();
+  void runSync();
+  clearInterval(syncTimer);
+  syncTimer = setInterval(runSync, SYNC_INTERVAL_MS);
+  refreshTray();
+}
+
+function stopCollecting(tag) {
+  if (collectors.isRunning()) collectors.stop(tag);
+  clearInterval(syncTimer);
+  syncTimer = null;
+}
+
+async function runSync() {
+  if (!hasConsent()) return;
+  await sync();
+  await media.uploadMedia().catch(() => {});
+  refreshTray();
+}
+
+function trayIcon(red = false) {
+  const img = nativeImage.createFromPath(path.join(__dirname, '..', 'assets', red ? 'tray-rec.png' : 'tray.png'));
+  return img.isEmpty() ? nativeImage.createEmpty() : img.resize({ width: 16, height: 16 });
+}
+
+function buildTray() {
+  tray = new Tray(trayIcon());
+  tray.setToolTip('Brantvale Jax');
+  tray.on('click', () => tray.popUpContextMenu());
+}
+
+function refreshTray() {
+  if (!tray) return;
+  const consented = hasConsent();
+  const paused = store.getPaused();
+  const last = store.getLastSync();
+  const status = !consented ? 'not taking part' : paused ? 'paused' : 'collecting';
+  const rec = recording.isRecording();
+  const bg = recording.background();
+  tray.setImage(trayIcon(rec));
+  tray.setToolTip(rec ? 'Brantvale Jax — RECORDING' : `Brantvale Jax — ${status}`);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    ...(recording.clipRunning() ? [{ label: '● Recording a background clip — Stop this clip', click: () => recording.stopClip() }, { type: 'separator' }] : []),
+    { label: `This computer's ID: ${store.getParticipantId()}`, enabled: false },
+    { label: `Status: ${status}`, enabled: false },
+    { label: last ? `Last sync: ${new Date(last.at).toLocaleString()} (${last.ok ? 'OK' : last.message})` : 'Last sync: not yet', enabled: false },
+    { type: 'separator' },
+    consented
+      ? { label: paused ? 'Resume collecting' : 'Pause collecting', click: togglePause }
+      : { label: 'Review and consent…', click: showConsent },
+    { label: 'Sync now', enabled: consented, click: runSync },
+    { type: 'separator' },
+    { label: 'Record sound or video…', enabled: consented && !paused && recording.canRecord(), click: () => recording.openRecord() },
+    { label: `Recording settings… (background clips: ${bg === 'off' ? 'off' : bg === 'audio' ? 'sound' : 'sound and video'})`, enabled: consented, click: () => recording.openSettings() },
+    { type: 'separator' },
+    { label: 'What this collects…', click: showConsent },
+    { label: 'Open data folder', click: () => shell.openPath(store.dir()) },
+    { type: 'separator' },
+    { label: 'Withdraw consent…', enabled: consented, click: withdraw },
+    { label: 'Quit', click: () => app.quit() },
+  ]));
+}
+
+function togglePause() {
+  const paused = !store.getPaused();
+  store.setPaused(paused);
+  if (paused) { recording.stopAll(); stopCollecting('collector_stop'); }
+  else startCollecting();
+  refreshTray();
+}
+
+async function withdraw() {
+  const { response } = await dialog.showMessageBox({
+    type: 'warning',
+    buttons: ['Cancel', 'Withdraw'],
+    defaultId: 0,
+    cancelId: 0,
+    title: 'Withdraw consent',
+    message: 'Stop collecting and delete data not yet sent?',
+    detail: 'Collection and any recording stop on this computer, and anything not yet sent (including recordings) is deleted. You can consent again later from the tray icon.',
+  });
+  if (response !== 1) return;
+  recording.withdraw();
+  stopCollecting(null);
+  store.clearAll();
+  store.setConsent(false, CONSENT_VERSION);
+  store.setPaused(false);
+  setStartWithWindows(false);
+  refreshTray();
+}
+
+// On quit: record the stop, try one last sync (max 4 seconds), then exit.
+app.on('before-quit', (e) => {
+  if (quitting) return;
+  quitting = true;
+  recording.stopAll();
+  stopCollecting('collector_stop');
+  foreground.stop();
+  if (!hasConsent()) return;
+  e.preventDefault();
+  Promise.race([sync(), new Promise((r) => setTimeout(r, 4000))]).finally(() => app.exit(0));
+});

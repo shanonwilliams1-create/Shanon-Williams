@@ -1,0 +1,86 @@
+{
+  "expo": {
+    "name": "Brantvale Jax",
+    "slug": "brantvale-jax",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.brantvale.jax",
+      "permissions": [
+        "android.permission.PACKAGE_USAGE_STATS",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "POST_NOTIFICATIONS",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "ACTIVITY_RECOGNITION",
+        "RECORD_AUDIO",
+        "CAMERA",
+        "android.permission.health.READ_HEART_RATE",
+        "android.permission.health.READ_STEPS",
+        "android.permission.health.READ_SLEEP",
+        "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-background-task",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "# WorkManager (used by expo-background-task) creates its Room database by reflection\n# at process start; R8 strips the generated no-arg constructor and the app crashes.\n-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class androidx.work.impl.WorkDatabase_Impl { <init>(...); }",
+            "minSdkVersion": 26
+          }
+        }
+      ],
+      "expo-notifications",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Brantvale Jax records sound only when you turn on Microphone or Sleep sounds.",
+          "enableBackgroundRecording": true
+        }
+      ],
+      "react-native-health-connect",
+      [
+        "expo-location",
+        {
+          "isAndroidBackgroundLocationEnabled": true,
+          "locationAlwaysAndWhenInUsePermission": "Brantvale Jax records your location in the background only if you turn on Sensors."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Brantvale Jax uses the camera only when you take a photo or video in the app.",
+          "photosPermission": "Brantvale Jax lets you pick photos and videos from your gallery to share. You choose each one."
+        }
+      ],
+      "expo-asset"
+    ],
+    "scheme": "brantvalejax",
+    "extra": {
+      "eas": {
+        "projectId": "0b566701-6601-40a4-9c32-90978aebe70c"
+      }
+    },
+    "owner": "shanonglenwilliams"
+  }
+}

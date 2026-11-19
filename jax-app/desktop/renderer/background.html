@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; media-src 'self' blob: mediastream:" />
+    <title>Brantvale Jax background clips</title>
+  </head>
+  <body>
+    <script src="recorder.js"></script>
+    <script>
+      // Hidden window. Records one clip when asked; the tray icon is red the whole time.
+      let current = null, cancelled = false;
+      window.jaxRec.onClip(async ({ type, ms, videoBits, audioBits }) => {
+        if (current) return;
+        cancelled = false;
+        const startedAt = Date.now();
+        try {
+          current = await window.makeRecorder(type, { videoBits, audioBits });
+          current.start();
+          const timer = setTimeout(() => current?.stop(), ms);
+          const buf = await current.done;
+          clearTimeout(timer);
+          current = null;
+          if (cancelled) return window.jaxRec.clipDone({ ok: false, reason: 'stopped by person' });
+          await window.jaxRec.save(type, buf, startedAt, true);
+          window.jaxRec.clipDone({ ok: true });
+        } catch (e) {
+          current = null;
+          window.jaxRec.clipDone({ ok: false, reason: String(e && e.message || e) });
+        }
+      });
+      // "Stop this clip" from the tray: stop now and throw the clip away.
+      window.jaxRec.onStopClip(() => { cancelled = true; current?.stop(); });
+    </script>
+  </body>
+</html>

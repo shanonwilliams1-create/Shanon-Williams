@@ -1,0 +1,59 @@
+{
+  "name": "brantvale-jax-desktop",
+  "version": "1.2.0",
+  "description": "Brantvale Jax desktop data collector (Windows)",
+  "author": "Brantvale",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "make-icon": "node build/make-icon.js",
+    "make-helper": "C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe -nologo -optimize+ -target:exe -out:native/jax-fg.exe native/jax-fg.cs",
+    "dist": "npm run make-icon && electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.brantvale.jax.desktop",
+    "productName": "Brantvale Jax",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "!src/testhooks.js",
+      "renderer/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/tray.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "BrantvaleJax-Setup-${version}.${ext}",
+      "shortcutName": "Brantvale Jax",
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": true
+    },
+    "extraResources": [
+      {
+        "from": "native/jax-fg.exe",
+        "to": "jax-fg.exe"
+      }
+    ]
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.0",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  }
+}

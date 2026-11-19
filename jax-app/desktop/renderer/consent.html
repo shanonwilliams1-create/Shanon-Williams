@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <title>Brantvale Jax</title>
+    <style>
+      :root { color-scheme: light; }
+      [hidden] { display: none !important; }
+      body { font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #0f172a; }
+      .wrap { max-width: 640px; margin: 0 auto; padding: 28px 28px 36px; }
+      h1 { font-size: 22px; margin: 0 0 4px; }
+      .id { color: #64748b; font-size: 13px; margin-bottom: 18px; }
+      .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px 18px; margin-bottom: 16px; }
+      h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .5px; color: #64748b; margin: 0 0 8px; }
+      ul { margin: 6px 0; padding-left: 20px; line-height: 1.6; }
+      .good li::marker { color: #1a7f37; }
+      .never { color: #b42318; }
+      p { line-height: 1.6; }
+      .row { display: flex; gap: 12px; margin-top: 8px; }
+      button { flex: 1; border-radius: 10px; padding: 13px; font-size: 15px; font-weight: 600; cursor: pointer; border: 1px solid #cbd5e1; }
+      .agree { background: #1d4ed8; color: #fff; border: none; }
+      .decline { background: #fff; color: #0f172a; }
+      .small { color: #64748b; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>Brantvale Jax for Windows</h1>
+      <div class="id">This computer's ID: <b id="deviceId">…</b></div>
+
+      <div class="card">
+        <h2>What this collects</h2>
+        <ul class="good">
+          <li>Which app is in front, and for how long. Only the app's name, such as "chrome" or "WINWORD".</li>
+          <li>Time spent in a web browser. Only which browser, never which websites.</li>
+          <li>Whether you are at the keyboard or away (no input for 5 minutes counts as away).</li>
+          <li>When the computer starts up, shuts down, sleeps, wakes, locks and unlocks.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2 class="never">What it never collects</h2>
+        <ul>
+          <li>Anything you type (it only checks <i>when</i> you last used the keyboard or mouse)</li>
+          <li>Pictures of your screen, or window titles</li>
+          <li>Files, documents, or their contents</li>
+          <li>Which websites you visit or page titles (browser time only)</li>
+          <li>Passwords</li>
+          <li>Your location</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2>Optional: camera and microphone</h2>
+        <ul>
+          <li>Off unless you turn them on in <b>Recording settings</b> (tray icon).</li>
+          <li>You can make sound or video recordings yourself, up to 10 minutes each.</li>
+          <li>You can also choose background clips: 1 minute, at most every 30 minutes, only while you are at the keyboard. The tray icon turns red and a notice appears each time.</li>
+          <li>An AI filter deletes any recording with a child, more than one person, or more than one voice.</li>
+        </ul>
+      </div>
+
+      <p>It runs quietly in the background with a tray icon, and sends this data to the Brantvale research platform about every 15 minutes. You can pause it or withdraw at any time from the tray icon. Withdrawing stops collection and deletes anything on this computer not yet sent.</p>
+      <p class="small" id="agreeNote">By choosing "I consent" you agree to take part on this computer.</p>
+
+      <div class="row" id="ask">
+        <button class="decline" id="no">Not now</button>
+        <button class="agree" id="yes">I consent</button>
+      </div>
+      <div class="row" id="done" hidden>
+        <button class="agree" id="close">Close</button>
+      </div>
+    </div>
+    <script>
+      window.jax.getInfo().then(({ id, consented }) => {
+        document.getElementById('deviceId').textContent = id;
+        if (consented) {
+          document.getElementById('ask').hidden = true;
+          document.getElementById('done').hidden = false;
+          document.getElementById('agreeNote').textContent = 'You are taking part on this computer. Use the tray icon to pause or withdraw.';
+        }
+      });
+      document.getElementById('no').onclick = () => window.jax.answer(false);
+      document.getElementById('yes').onclick = () => window.jax.answer(true);
+      document.getElementById('close').onclick = () => window.jax.answer(true);
+    </script>
+  </body>
+</html>

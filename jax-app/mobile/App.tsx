@@ -1,0 +1,434 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import {
+  hasUsageAccess,
+  isUsageStatsAvailable,
+  openUsageAccessSettings,
+} from './modules/usage-stats';
+import { API_URL } from './src/config';
+import { grantConsent, withdrawConsent } from './src/consent';
+import { collectEvents } from './src/collector';
+import { syncEvents } from './src/sync';
+import { collectSensors } from './src/sensors';
+import { collectWearable } from './src/wearable';
+import { syncSamples, uploadMedia } from './src/samples';
+import {
+  getConsent,
+  getLastSync,
+  getParticipant,
+  resetDeviceId,
+  getQueuedEvents,
+  hasActiveConsent,
+} from './src/storage';
+import { isBackgroundCollectionRegistered, registerBackgroundCollection } from './src/backgroundTask';
+import type { ConsentRecord, Participant } from './src/types';
+import { ErrorBoundary, ErrorScreen, useFatalError } from './src/ErrorScreen';
+import * as Notifications from 'expo-notifications';
+import { setupNotifications, type Screen } from './src/nudges';
+import { LiveScreen } from './src/screens/LiveScreen';
+import { QuestionScreen } from './src/screens/QuestionScreen';
+import { SensitiveScreen } from './src/screens/SensitiveScreen';
+import { SaleScreen } from './src/screens/SaleScreen';
+import { RecordScreen } from './src/screens/RecordScreen';
+import { CameraScreen } from './src/screens/CameraScreen';
+import { SleepScreen } from './src/screens/SleepScreen';
+import { ProfileScreen } from './src/screens/ProfileScreen';
+import { GalleryScreen } from './src/screens/GalleryScreen';
+import { allOn, onDataTypeChange } from './src/prefs';
+import { dollars, fetchValue, syncSettings, type DataValue } from './src/study';
+import { setCarEnabled } from './modules/usage-stats';
+import * as Application from 'expo-application';
+import { Linking } from 'react-native';
+import { ensureOn } from './src/optin';
+import { API_BASE } from './src/config';
+import type { DataType } from './src/prefs';
+
+type Snapshot = {
+  update: { build: number; url: string } | null;
+  value: DataValue | null;
+  participant: Participant;
+  consent: ConsentRecord | null;
+  consentActive: boolean;
+  usageAccess: boolean;
+  backgroundRegistered: boolean;
+  queued: number;
+  lastSync: { at: number; ok: boolean; message: string } | null;
+};
+
+async function loadSnapshot(): Promise<Snapshot> {
+  const [participant, consent, consentActive, queue, lastSync, backgroundRegistered] =
+    await Promise.all([
+      getParticipant(),
+      getConsent(),
+      hasActiveConsent(),
+      getQueuedEvents(),
+      getLastSync(),
+      isBackgroundCollectionRegistered(),
+    ]);
+  const value = consentActive ? await fetchValue().catch(() => null) : null;
+  return {
+    update: await checkForUpdate(),
+    value,
+    participant,
+    consent,
+    consentActive,
+    usageAccess: hasUsageAccess(),
+    backgroundRegistered,
+    queued: queue.length,
+    lastSync,
+  };
+}
+
+const fmt = (ms: number) => new Date(ms).toLocaleString();
+
+// Asks the server for the newest app build; returns it if this phone is behind.
+async function checkForUpdate(): Promise<{ build: number; url: string } | null> {
+  try {
+    if (!API_BASE) return null;
+    const res = await fetch(`${API_BASE}/app-latest`);
+    if (!res.ok) return null;
+    const latest = (await res.json()) as { build: number; url: string };
+    const mine = Number(Application.nativeBuildVersion);
+    return Number.isFinite(mine) && latest.build > mine ? latest : null;
+  } catch {
+    return null;
+  }
+}
+
+const SCREENS: Screen[] = ['home', 'live', 'question', 'sensitive', 'sale', 'record', 'camera', 'sleep', 'profile', 'gallery'];
+
+// Every on/off change is sent to the server (logged with a date there), and the
+// Car switch is passed to the native trip recorder.
+onDataTypeChange((t, on) => {
+  if (t === 'car') setCarEnabled(on);
+  void syncSettings({ [t]: on }).catch(() => {});
+});
+async function syncAllSettings() {
+  const all = await allOn();
+  setCarEnabled(all.car);
+  await syncSettings(all).catch(() => {});
+}
+
+export default function App() {
+  const fatal = useFatalError();
+  const [screen, setScreen] = useState<Screen>('home');
+
+  // Tapping a Jax notification opens its screen (also when it launched the app).
+  useEffect(() => {
+    const open = (r: Notifications.NotificationResponse | null) => {
+      const target = r?.notification.request.content.data?.screen as Screen | undefined;
+      if (target && SCREENS.includes(target)) setScreen(target);
+    };
+    void Notifications.getLastNotificationResponseAsync().then(open);
+    const sub = Notifications.addNotificationResponseReceivedListener(open);
+    return () => sub.remove();
+  }, []);
+
+  if (fatal) return <ErrorScreen error={fatal.error} where={fatal.where} />;
+  const home = () => setScreen('home');
+  return (
+    <ErrorBoundary>
+      {screen === 'live' && <LiveScreen onBack={home} onOpen={setScreen} />}
+      {screen === 'record' && <RecordScreen onBack={home} />}
+      {screen === 'camera' && <CameraScreen onBack={home} />}
+      {screen === 'sleep' && <SleepScreen onBack={home} />}
+      {screen === 'profile' && <ProfileScreen onBack={home} />}
+      {screen === 'gallery' && <GalleryScreen onBack={home} />}
+      {screen === 'question' && <QuestionScreen onDone={home} />}
+      {screen === 'sensitive' && <SensitiveScreen onBack={home} />}
+      {screen === 'sale' && <SaleScreen onBack={home} />}
+      {screen === 'home' && <Home onOpen={setScreen} />}
+    </ErrorBoundary>
+  );
+}
+
+function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
+  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setSnap(await loadSnapshot());
+    } catch (err) {
+      setLoadError(err);
+    }
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        // Re-register if consent is active but the OS dropped the task (e.g. after reinstall).
+        if (await hasActiveConsent()) {
+          await registerBackgroundCollection();
+          await setupNotifications();
+          await syncAllSettings();
+        }
+      } catch (err) {
+        console.warn('[bvjax] background registration failed', err);
+      }
+      await refresh();
+    })();
+    // Usage access is granted in system Settings; re-check when the user returns.
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') void refresh();
+    });
+    return () => sub.remove();
+  }, [refresh]);
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (err) {
+      Alert.alert('Error', String(err));
+    } finally {
+      await refresh();
+      setBusy(false);
+    }
+  };
+
+  const onConsent = () =>
+    Alert.alert(
+      'Consent to data collection',
+      'Brantvale Jax will record when your screen turns on/off, when your phone is locked/unlocked, ' +
+        'and which apps are opened and for how long. This data is linked to your participant ID and ' +
+        'sent to the Brantvale research server. You can withdraw at any time, which stops collection ' +
+        'and deletes any data not yet sent.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'I consent',
+          onPress: () =>
+            run(async () => {
+              await grantConsent();
+              await setupNotifications();
+            }),
+        },
+      ]
+    );
+
+  const onWithdraw = () =>
+    Alert.alert('Withdraw consent?', 'Collection stops and unsent data on this phone is deleted.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Withdraw', style: 'destructive', onPress: () => run(withdrawConsent) },
+    ]);
+
+  const onCollectAndSync = () =>
+    run(async () => {
+      const c = await collectEvents();
+      await collectSensors().catch(() => 0);
+      await collectWearable().catch(() => 0);
+      const s = await syncEvents();
+      await syncSamples().catch(() => 0);
+      await uploadMedia().catch(() => 0);
+      const collectMsg = c.status === 'collected' ? `Collected ${c.added} new events.` : c.reason;
+      Alert.alert('Collect & sync', `${collectMsg}\n${s.message}`);
+    });
+
+  if (loadError) return <ErrorScreen error={loadError} where="loading" />;
+
+  if (!snap) {
+    return (
+      <View style={[styles.screen, styles.center]}>
+        <ActivityIndicator />
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <StatusBar style="dark" />
+      <Text style={styles.brand}>Brantvale Jax</Text>
+      {snap.update && (
+        <Pressable style={[styles.card, { backgroundColor: '#fef3c7', borderColor: '#f59e0b' }]} onPress={() => Linking.openURL(snap.update!.url)}>
+          <Text style={[styles.status, { color: '#92400e' }]}>A new version of Jax is ready</Text>
+          <Text style={{ color: '#92400e' }}>Tap to download and install it over this one. Your ID and settings are kept.</Text>
+        </Pressable>
+      )}
+
+      <View style={styles.card}>
+        <Text style={styles.label}>Your device ID</Text>
+        <Text selectable style={styles.name}>{snap.participant.id}</Text>
+        <Text style={styles.muted}>
+          This ID is unique to this phone. Give it to Brantvale so your data and payments are matched to you.
+        </Text>
+        <Pressable
+          onPress={() =>
+            Alert.alert(
+              'Give this phone its own ID?',
+              'Use this only if this phone shares an ID with another phone. This phone gets a new ID and starts its own record; the other phone keeps the old ID and its history. This cannot be undone.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'New ID for this phone',
+                  style: 'destructive',
+                  onPress: () =>
+                    run(async () => {
+                      const p = await resetDeviceId();
+                      Alert.alert('New ID set', `This phone is now ${p.id}.`);
+                    }),
+                },
+              ]
+            )
+          }
+        >
+          <Text style={[styles.muted, { color: '#1d4ed8', fontWeight: '600', marginTop: 4 }]}>This is a second phone — give it its own ID</Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>Consent</Text>
+        <View style={styles.row}>
+          <View style={[styles.dot, { backgroundColor: snap.consentActive ? '#1a7f37' : '#b42318' }]} />
+          <Text style={styles.status}>{snap.consentActive ? 'Consent given' : 'Not consented'}</Text>
+        </View>
+        {snap.consent && (
+          <Text style={styles.muted}>
+            {snap.consent.granted ? 'Given' : 'Withdrawn'} {fmt(snap.consent.updatedAt)} · v
+            {snap.consent.version}
+          </Text>
+        )}
+        <Pressable
+          style={[styles.button, snap.consentActive && styles.buttonSecondary]}
+          onPress={snap.consentActive ? onWithdraw : onConsent}
+          disabled={busy}
+        >
+          <Text style={[styles.buttonText, snap.consentActive && styles.buttonTextSecondary]}>
+            {snap.consentActive ? 'Withdraw consent' : 'Review & give consent'}
+          </Text>
+        </Pressable>
+      </View>
+
+      {snap.consentActive && (
+        <View style={styles.card}>
+          <Text style={styles.label}>Collection</Text>
+          <Line k="Usage access" v={!isUsageStatsAvailable ? 'Unavailable in this build' : snap.usageAccess ? 'Granted' : 'Not granted'} />
+          <Line k="Background task" v={snap.backgroundRegistered ? 'Scheduled (~15 min)' : 'Not scheduled'} />
+          <Line k="Events waiting to send" v={String(snap.queued)} />
+          <Line
+            k="Last sync"
+            v={snap.lastSync ? `${fmt(snap.lastSync.at)} · ${snap.lastSync.message}` : 'Never'}
+          />
+          {!API_URL && <Text style={styles.warn}>EXPO_PUBLIC_API_URL is not set, so sync is disabled.</Text>}
+
+          {isUsageStatsAvailable && !snap.usageAccess && (
+            <Pressable style={styles.button} onPress={openUsageAccessSettings}>
+              <Text style={styles.buttonText}>Grant usage access</Text>
+            </Pressable>
+          )}
+          <Pressable style={[styles.button, styles.buttonSecondary]} onPress={onCollectAndSync} disabled={busy}>
+            <Text style={[styles.buttonText, styles.buttonTextSecondary]}>
+              {busy ? 'Working…' : 'Collect & sync now'}
+            </Text>
+          </Pressable>
+        </View>
+      )}
+
+      {snap.value && (
+        <View style={styles.card}>
+          <Text style={styles.label}>Your data value (estimate)</Text>
+          <Text style={[styles.name, { color: '#1a7f37' }]}>About {dollars(snap.value.monthlyNowCents)} a month</Text>
+          {snap.value.monthlyIfAllAnsweredCents > snap.value.monthlyNowCents && (
+            <Text style={styles.muted}>Up to about {dollars(snap.value.monthlyIfAllAnsweredCents)} if you answer your profile questions.</Text>
+          )}
+          <Text style={styles.muted}>Estimates until real sale prices are in.</Text>
+        </View>
+      )}
+
+      {snap.consentActive && (
+        <View style={styles.card}>
+          <Text style={styles.label}>Record</Text>
+          <Text style={styles.muted}>Optional. Each one asks for your OK the first time.</Text>
+          {(
+            [
+              ['microphone', 'record', 'Record sound'],
+              ['camera', 'camera', 'Take a photo or video'],
+              ['sleep_sounds', 'sleep', 'Sleep sounds (tonight)'],
+              ['gallery', 'gallery', 'Share photos & videos'],
+            ] as const
+          ).map(([type, target, title]) => (
+            <Pressable
+              key={type}
+              style={styles.navRow}
+              onPress={async () => {
+                if (await ensureOn(type as DataType)) onOpen(target);
+              }}
+            >
+              <Text style={[styles.status, { flex: 1 }]}>{title}</Text>
+              <Text style={styles.chev}>›</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+
+      {snap.consentActive && (
+        <View style={styles.card}>
+          <Text style={styles.label}>More</Text>
+          {(
+            [
+              ['live', 'Live view & pause', 'See what Jax collects and turn things off'],
+              ['profile', 'Your profile', 'Optional questions. Each one raises your data value'],
+              ['question', 'Answer a question', 'Quick questions add to your payout'],
+              ['sensitive', 'Sensitive topics', 'Optional. Off unless you turn them on'],
+              ['sale', 'Buyer requests', 'Say Yes or No before your sensitive data is sold'],
+            ] as const
+          ).map(([target, title, sub]) => (
+            <Pressable key={target} style={styles.navRow} onPress={() => onOpen(target)}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.status}>{title}</Text>
+                <Text style={styles.muted}>{sub}</Text>
+              </View>
+              <Text style={styles.chev}>›</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      <Text style={[styles.muted, { textAlign: 'center' }]}>
+        Jax {Application.nativeApplicationVersion} (build {Application.nativeBuildVersion})
+      </Text>
+    </ScrollView>
+  );
+}
+
+function Line({ k, v }: { k: string; v: string }) {
+  return (
+    <View style={styles.line}>
+      <Text style={styles.muted}>{k}</Text>
+      <Text style={styles.value}>{v}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: '#f6f7f9' },
+  center: { alignItems: 'center', justifyContent: 'center' },
+  content: { padding: 20, paddingTop: 64, gap: 16 },
+  brand: { fontSize: 28, fontWeight: '700', color: '#0f172a' },
+  card: { backgroundColor: '#fff', borderRadius: 14, padding: 16, gap: 8, borderWidth: 1, borderColor: '#e5e7eb' },
+  label: { fontSize: 12, fontWeight: '600', color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.6 },
+  name: { fontSize: 22, fontWeight: '600', color: '#0f172a' },
+  status: { fontSize: 18, fontWeight: '600', color: '#0f172a' },
+  muted: { color: '#64748b', fontSize: 14 },
+  value: { color: '#0f172a', fontSize: 14, flexShrink: 1, textAlign: 'right' },
+  warn: { color: '#b45309', fontSize: 13 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  line: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  button: { marginTop: 8, backgroundColor: '#1d4ed8', borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
+  buttonSecondary: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#cbd5e1' },
+  buttonText: { color: '#fff', fontWeight: '600', fontSize: 15 },
+  buttonTextSecondary: { color: '#0f172a' },
+  navRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderTopWidth: 1, borderTopColor: '#e5e7eb' },
+  chev: { fontSize: 28, color: '#94a3b8' },
+});
