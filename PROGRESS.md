@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-20 — phone build 6 live; observer/cheap-Claude changes merged._
+_Last updated: 2026-11-20 — Jax computer v1.5.0 built and installed on the Windows PC._
 
 This repo holds several projects. Status below is per project.
 
@@ -23,7 +23,7 @@ This repo holds several projects. Status below is per project.
 - `desktop/` — Windows computer app (Electron tray app)
 
 **Jax computer version (Windows)**
-- v1.3.1 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.3.1.exe`). Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
+- v1.5.0 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.5.0.exe`); installed app reports 1.5.0. Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
 - Syncs to the same Railway backend as the phone every 15 minutes
 - Owner collection view shows the device platform (android/windows)
 - v1.3.0 code (includes the unreleased 1.2.0 camera/mic recording) adds **family recording**:
@@ -41,7 +41,7 @@ This repo holds several projects. Status below is per project.
 - Server: `intakeai/jaxNotes.js` (`GET /api/jax/notes`, device-authenticated, returns only that device's notes; health reads audited). Desktop: `src/notes.js`, `renderer/notes.html`.
 - Tested against Postgres with sample data (other devices' notes excluded) and rendered in Electron.
 
-**Jax observer agents + AI questions (v1.5.0 computer, new phone build needed)** — first version, expect many rewrites
+**Jax observer agents + AI questions (v1.5.0 computer installed on the PC; phone build 6 live)** — first version, expect many rewrites
 - Server `intakeai/jaxObserver.js` + question lists `intakeai/jaxQuestionBank.js`. Every 10 min, for each KEPT video clip from a family computer: a **scene agent** answers 40 scene questions and matches people to the family's own descriptions (no face matching); a **person agent per family member** answers 100 questions about that one person (clothes, skin, hair, eating, movement, mood…), compares with that person's last observation and marks each answer same / changed (+ why) / ? (+ why); a **question agent** turns changes and ?s into up to 3 "why" questions per person per day. Questions go to the person's linked Jax phone, else to the family computer ("For Nita"). Children/immigration/crime/etc. questions are refused.
 - Cost guard: `JAX_OBS_CLIPS_PER_DAY` (default 8 clips per computer per day), 12 frames per clip (1 every 5 s). Needs `ANTHROPIC_API_KEY` and ffmpeg on Railway (same as the clip filter). `POST /api/jax/observe-now` runs it on demand for a family computer.
 - Every answer can now carry a **write-in** (`note`, stored encrypted in `jax_answers.note_enc`): +20 weight on top of the tick. Write-in-only answers allowed. Included in agent input and the export.
@@ -96,6 +96,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Built and installed Jax computer v1.5.0 on the Windows PC from `jax-app/desktop` on main (includes v1.4.0 notes window and the v1.3.1 Family window fix). Installed app reports 1.5.0; family of 3 kept.
 - 2026-11-20 — Added notes: kids' money in custodial accounts via a partner; path to money and investor list.
 - 2026-11-20 — Merged PR #23 (observer agents, AI questions, write-ins, cheap Claude). Built phone app build 6 on EAS from the cloud session and pointed `/download/jax-android`, `/get` and `/api/jax/app-latest` at it (JAX_APK_BUILD default 6). Computer v1.5.0 still needs installing on the PC.
 - 2026-11-20 — Cost cut: safety filter now one Opus check per clip via half-price Message Batches; observer agents on Claude Haiku 5.5. Est. ~$25/month instead of ~$300+.
