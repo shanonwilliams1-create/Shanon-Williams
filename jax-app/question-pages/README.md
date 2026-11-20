@@ -22,7 +22,7 @@ Example: instead of "?" → "Probably a memory (about 60% sure). He said 'rememb
 ## Pages
 
 - Good mood — 3 pages Jax rotates between: [A](good-mood.md) (100, draft 2), [B: small signals](good-mood-b.md) (draft 1), [C: relationships & bigger picture](good-mood-c.md) (draft 1)
-- Bad mood / tension — to write
+- Bad mood / tension — 3 pages Jax rotates between: [A: basics](bad-mood.md), [B: small signals](bad-mood-b.md), [C: relationships & bigger picture](bad-mood-c.md) (draft 1, 102 each). Page C has a Safety section (describe only) — **owner decision needed:** what Jax does when a clip shows someone being hurt or threatened.
 - Commotion / high energy — to write
 - Calm / quiet — to write
 - Meal — to write
