@@ -171,6 +171,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — **Bug fix, computer v1.8.1:** real iPhone videos failed in the "Jax videos" folder (newer iPhones add a 3D "apac" sound track ffmpeg can't read) → now picks the normal AAC track; HDR (iPhone default) colors converted to normal. Tested on the owner's two real iPhone videos. Frame-by-frame test tool (MediaPipe: ~1,100 numbers per frame) run on them — scratchpad only, not in the repo yet.
 - 2026-11-20 — Investor notes: check the science (measured + AI + published sources + person, agreement rule), carry earlier mood/events into each moment, narrow mental-health guesswork.
 - 2026-11-20 — Phone build 7 built on EAS (questions button + 30-min reminders); download link /get now points to build 7 (after merge).
 - 2026-11-20 — Built and installed Jax computer v1.8.0 on the Windows PC from branch `claude/charming-tesla-nlk74q` (questions every 30 min, 9am–9pm defaults). Installed app reports 1.8.0; ffmpeg included; family kept. Old test copy's Windows startup entry removed.
