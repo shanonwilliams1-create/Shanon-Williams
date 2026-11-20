@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <title>Brantvale Jax is recording</title>
+    <style>
+      html, body { margin: 0; height: 100%; }
+      body { font-family: 'Segoe UI', system-ui, sans-serif; background: #b91c1c; color: #fff; display: flex; flex-direction: column; justify-content: center; padding: 0 18px; box-sizing: border-box; user-select: none; -webkit-app-region: drag; }
+      .top { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 800; letter-spacing: .5px; }
+      .dot { width: 16px; height: 16px; border-radius: 50%; background: #fff; animation: blink 1.2s infinite; }
+      @keyframes blink { 50% { opacity: .25; } }
+      .what { font-size: 15px; margin: 4px 0 10px 26px; opacity: .95; }
+      button { -webkit-app-region: no-drag; background: #fff; color: #b91c1c; border: none; border-radius: 10px; padding: 12px; font-size: 20px; font-weight: 800; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <div class="top"><span class="dot"></span> RECORDING</div>
+    <div class="what" id="what">Sound and video</div>
+    <button id="stop">■ Stop</button>
+    <script>
+      document.getElementById('what').textContent = location.hash === '#audio' ? 'Sound only' : 'Sound and video';
+      document.getElementById('stop').onclick = () => { window.jaxRec.stopClip(); document.getElementById('stop').textContent = 'Stopped — deleting'; };
+    </script>
+  </body>
+</html>

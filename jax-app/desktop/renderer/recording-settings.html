@@ -37,20 +37,21 @@
 
       <div class="card">
         <h2>Background clips</h2>
-        <p>Jax records a <b>1-minute clip</b> on its own, <b>at most once every 30 minutes</b>, and only while you are at the keyboard. Never when the computer is locked, asleep, or you are away.</p>
-        <p>While a clip records, the tray icon turns <b>red</b>, Windows shows its camera or microphone light, and a notice appears. You can stop any clip from the tray icon, and that clip is thrown away.</p>
+        <p>Jax records a <b>1-minute clip</b> on its own, <b>at most once every 30 minutes</b>, and only while you are at the keyboard. Never when the computer is locked, asleep, or you are away. (With a <b>Family</b> set up, clips can also run when nobody is at the keyboard, but never when locked or asleep.)</p>
+        <p>While a clip records, a red <b>Recording</b> sign with a <b>Stop</b> button shows on screen, the tray icon turns <b>red</b>, and Windows shows its camera or microphone light. Anyone can press Stop, and that clip is thrown away.</p>
         <label><input type="radio" name="bg" value="off" /> Off</label>
         <label><input type="radio" name="bg" value="audio" /> Sound only</label>
         <label><input type="radio" name="bg" value="video" /> Sound and video</label>
         <div class="warn" id="bgWarn" hidden>
           <p>Background clips can pick up other people near your computer, such as family or visitors. They have not agreed to take part. The AI filter deletes any clip with a child, more than one person, or more than one voice, but please only turn this on where others know about it.</p>
+          <p>To record your family together, open <b>Family…</b> from the tray icon. Each adult says yes on their own phone.</p>
           <label><input type="checkbox" id="ack" /> I understand, and the people around my computer know about it.</label>
         </div>
       </div>
 
       <div class="card">
         <h2>Where it goes</h2>
-        <p>Recordings are sent to the Brantvale research platform, encrypted. Nobody at Brantvale watches or listens to them. An AI filter checks each one first and deletes it if it shows a child, more than one person, or more than one voice.</p>
+        <p>Recordings are sent to the Brantvale research platform, encrypted. Nobody at Brantvale watches or listens to them. An AI filter checks each one first and deletes it if it shows a child, more than one person, or more than one voice (with a Family set up: more people than the family).</p>
       </div>
 
       <div class="row">

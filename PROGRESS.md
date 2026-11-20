@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-19 — added Jax app code (`jax-app/`) and computer version status._
+_Last updated: 2026-11-20 — Jax computer v1.3.0: family recording, on-screen Recording sign._
 
 This repo holds several projects. Status below is per project.
 
@@ -26,6 +26,13 @@ This repo holds several projects. Status below is per project.
 - v1.1.0 installer built and working: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
 - Syncs to the same Railway backend as the phone every 15 minutes
 - Owner collection view shows the device platform (android/windows)
+- v1.3.0 code (includes the unreleased 1.2.0 camera/mic recording) adds **family recording**:
+  - Tray → **Family…**: the owner agrees on the computer; each other adult joins on their own phone at `/jax/family` with a one-time 6-digit code (24 h) and agrees for themselves. Owner can remove people or end the family; members can leave from the page.
+  - With a family set up, background clips can run when nobody is at the keyboard (never locked/asleep).
+  - Every background clip shows a red **RECORDING** sign on top of the screen with a **Stop** button anyone can press (clip is thrown away).
+  - Server AI filter keeps clips with up to as many people/voices as family members who had agreed at recording time; any child or more people → deleted.
+  - Server: `intakeai/jaxFamily.js` (tables `jax_households`, `jax_household_members`, `jax_household_codes`), filter change in `jaxMedia.js`, page `src/pages/JaxFamilyPage.jsx`.
+  - Tested: server routes against Postgres (join, one-use codes, leave, remove, end, family size over time); desktop app end to end under Electron (start family, member joins, clip with nobody at keyboard, sign shows on top, Stop discards clip).
 
 **Other projects** — `stepguide/` (browser extension MVP + LinkedIn/Gmail guides), `analytics/`, `max/`, `max-extractor/` (Go), `sticker-drop/`
 
@@ -37,7 +44,9 @@ This repo holds several projects. Status below is per project.
 - Scraping engine not connected to the backend in production (backend URL needs checking)
 
 **Jax computer version**
-- v1.2.0 code adds optional camera/microphone recording (Start/Stop and background clips). Code is done, but the 1.2.0 installer was never finished. Only the 1.1.0 installer exists.
+- The v1.3.0 installer has not been built yet (must be built on the Windows PC: `npm run make-helper` then `npm run dist` in `jax-app/desktop`). Only the 1.1.0 installer exists. MP4 recording can only be tested on Windows.
+- Background clips are still 1 minute, at most every 30 minutes (not nonstop).
+- Family sign-up is on the website; the Android app itself doesn't show family yet.
 - Installer is not code-signed, so Windows SmartScreen warns on install
 - The 5 agents now read desktop detail (startup, sleep, browser) from `className`, but this is not tested on live data yet.
 - **Mac version: not started.** No Mac code exists yet.
@@ -50,7 +59,7 @@ This repo holds several projects. Status below is per project.
 2. LeadForge: wire up Stripe for tier upgrades
 3. LeadForge: hook scraping pipeline to the live backend `/api/leads`
 4. StepGuide: real-browser verification pass
-5. Jax computer: finish and test the v1.2.0 Windows installer
+5. Jax computer: build the v1.3.0 installer on the PC, install it, set up the family, and check a real clip passes the filter
 6. Jax computer: start the Mac version
 7. Jax computer: code-sign the Windows installer
 
@@ -58,3 +67,4 @@ This repo holds several projects. Status below is per project.
 - 2026-11-19 — Created PROGRESS.md.
 - 2026-11-19 — Added "Progress Tracking" rule to CLAUDE.md so every Claude Code session (phone, web, computer) reads, updates, commits and pushes PROGRESS.md.
 - 2026-11-19 — Added `jax-app/` (mobile + Windows desktop code) and Jax computer version status.
+- 2026-11-20 — Jax computer v1.3.0: family recording (computer + `/jax/family` page + server), red on-screen Recording sign with Stop, filter allows family-size groups.

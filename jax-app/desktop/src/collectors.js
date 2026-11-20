@@ -173,5 +173,7 @@ function stop(tag = 'collector_stop') {
 const isRunning = () => !!appTimer;
 // At the keyboard right now: awake, unlocked, used in the last 5 minutes.
 const isActive = () => isRunning() && active && !locked && !asleep;
+// Awake and unlocked, whether or not anyone is at the keyboard (family room mode).
+const isAwake = () => isRunning() && !locked && !asleep;
 
-module.exports = { start, stop, isRunning, isActive, isBrowser };
+module.exports = { start, stop, isRunning, isActive, isAwake, isBrowser };

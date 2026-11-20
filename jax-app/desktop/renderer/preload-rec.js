@@ -9,4 +9,5 @@ contextBridge.exposeInMainWorld('jaxRec', {
   onClip: (cb) => ipcRenderer.on('clip-start', (_e, a) => cb(a)),
   onStopClip: (cb) => ipcRenderer.on('clip-stop', () => cb()),
   clipDone: (r) => ipcRenderer.send('clip-done', r),
+  stopClip: () => ipcRenderer.send('rec-stop-clip'),
 });
