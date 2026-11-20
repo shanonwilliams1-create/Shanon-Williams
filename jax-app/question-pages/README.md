@@ -25,5 +25,7 @@ Example: instead of "?" → "Probably a memory (about 60% sure). He said 'rememb
 - Bad mood / tension — 3 pages Jax rotates between: [A: basics](bad-mood.md), [B: small signals](bad-mood-b.md), [C: relationships & bigger picture](bad-mood-c.md) (draft 1, 102 each). Page C has a Safety section (describe only) — **owner decision needed:** what Jax does when a clip shows someone being hurt or threatened.
 - Commotion / high energy — to write
 - Calm / quiet — to write
-- Meal — to write
+- Breakfast — to write
+- Lunch — to write
+- Dinner — to write
 - Someone alone — to write
