@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-20 — cheap Claude: batched one-call safety filter, Haiku observer._
+_Last updated: 2026-11-20 — phone build 6 live; observer/cheap-Claude changes merged._
 
 This repo holds several projects. Status below is per project.
 
@@ -14,7 +14,7 @@ This repo holds several projects. Status below is per project.
 
 **Brantvale / IntakeAI** (`intakeai/`, Railway)
 - Law-firm intake chat widget (`widget.js`) and Bot Fleet
-- Jax department: `/jax` page, APK download (build 5), short `/get` link
+- Jax department: `/jax` page, APK download (build 6), short `/get` link
 - Jax APIs: event ingest, study API, sensor/media uploads, AI filter, five analysis agents, camera-roll sharing filter, metadata stripping, owner collection view with device platform
 - Book Covers page (`/covers` static images)
 
@@ -47,7 +47,7 @@ This repo holds several projects. Status below is per project.
 - Every answer can now carry a **write-in** (`note`, stored encrypted in `jax_answers.note_enc`): +20 weight on top of the tick. Write-in-only answers allowed. Included in agent input and the export.
 - Family members get a "how to tell them apart" description (`look`), set by the owner in the Family window.
 - Computer: tray **Questions…** window (choices + write-in), notice when Jax asks; Family window description boxes; "What the AI noted" shows observations (changed / ? first, all 100 on demand) and the AI's questions with answers.
-- Phone: question screen has a write-in box under every question, shows "what Jax noticed", and a notification when Jax asks something. **Needs a new phone build.**
+- Phone: question screen has a write-in box under every question, shows "what Jax noticed", and a notification when Jax asks something. Built as **phone build 6** (EAS, from this cloud session using the saved Expo token).
 - Tested: server chain against Postgres with a stand-in for Claude (clip → scene → 2 people → questions routed to mom's phone and the PC → answer with write-in → notes); computer windows in Electron; phone app type-checks.
 
 **Jax AI cost cut (cheap Claude)**
@@ -94,6 +94,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Merged PR #23 (observer agents, AI questions, write-ins, cheap Claude). Built phone app build 6 on EAS from the cloud session and pointed `/download/jax-android`, `/get` and `/api/jax/app-latest` at it (JAX_APK_BUILD default 6). Computer v1.5.0 still needs installing on the PC.
 - 2026-11-20 — Cost cut: safety filter now one Opus check per clip via half-price Message Batches; observer agents on Claude Haiku 5.5. Est. ~$25/month instead of ~$300+.
 - 2026-11-20 — Jax observer agents (scene + one per family member, 100 questions), AI "why" questions with write-ins, computer v1.5.0 (Questions window, family descriptions, notes), phone question screen write-in. Needs merge, Railway deploy, PC rebuild and a new phone build.
 - 2026-11-20 — Jax computer v1.4.0: "What the AI noted" window + `/api/jax/notes` (own device only, no clips or transcripts). Needs merge to main, Railway deploy, and a rebuild on the PC.
