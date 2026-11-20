@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-20 — Jax computer v1.7.0 built and installed on the Windows PC._
+_Last updated: 2026-11-20 — Jax computer v1.8.0 built and installed on the Windows PC (branch, not yet on main)._
 
 This repo holds several projects. Status below is per project.
 
@@ -23,7 +23,7 @@ This repo holds several projects. Status below is per project.
 - `desktop/` — Windows computer app (Electron tray app)
 
 **Jax computer version (Windows)**
-- v1.7.0 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.7.0.exe`); installed app reports 1.7.0. Merged to main 2026-11-20. Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
+- v1.8.0 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.8.0.exe`); installed app reports 1.8.0. Built from branch `claude/charming-tesla-nlk74q`; its server changes (question pool, settings) are not on main or Railway yet. Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
 - Syncs to the same Railway backend as the phone every 15 minutes
 - Owner collection view shows the device platform (android/windows)
 - v1.3.0 code (includes the unreleased 1.2.0 camera/mic recording) adds **family recording**:
@@ -170,7 +170,11 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+<<<<<<< HEAD
 - 2026-11-20 — Phone build 7 built on EAS (questions button + 30-min reminders); download link /get now points to build 7 (after merge).
+=======
+- 2026-11-20 — Built and installed Jax computer v1.8.0 on the Windows PC from branch `claude/charming-tesla-nlk74q` (questions every 30 min, 9am–9pm defaults). Installed app reports 1.8.0; ffmpeg included; family kept. Old test copy's Windows startup entry removed.
+>>>>>>> 5a4f7e66e8121732a79827fe049472b7e3d7638b
 - 2026-11-20 — Questions every 30 min, 314-question pool that never runs out, AI questions 10/day, settings changeable from the server; computer v1.8.0, phone build 7.
 - 2026-11-20 — Computer v1.7.1 = 1.7.0 + "Did the AI get it wrong?" box in Held clips. Merged into main.
 - 2026-11-20 — Held clips: "Did the AI get it wrong?" note + re-check (AI still decides, notes saved for improving the filter); filter stops counting people on TVs/photos and double-counting reflections. Server live after merge; computer part ships in **v1.7.1** (PC has 1.7.0 without it).
