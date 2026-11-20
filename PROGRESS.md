@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-20 — Jax computer v1.3.0 installer built and installed on the Windows PC._
+_Last updated: 2026-11-20 — Jax computer v1.3.1: Family window now comes to the front and fits the screen._
 
 This repo holds several projects. Status below is per project.
 
@@ -23,7 +23,7 @@ This repo holds several projects. Status below is per project.
 - `desktop/` — Windows computer app (Electron tray app)
 
 **Jax computer version (Windows)**
-- v1.3.0 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.3.0.exe`). Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
+- v1.3.1 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.3.1.exe`). Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
 - Syncs to the same Railway backend as the phone every 15 minutes
 - Owner collection view shows the device platform (android/windows)
 - v1.3.0 code (includes the unreleased 1.2.0 camera/mic recording) adds **family recording**:
@@ -44,7 +44,7 @@ This repo holds several projects. Status below is per project.
 - Scraping engine not connected to the backend in production (backend URL needs checking)
 
 **Jax computer version**
-- v1.3.0 is installed but not tested yet: family setup, a real clip passing the filter, and MP4 recording still need checking.
+- Not checked yet: whether the real family clip passed the server's AI filter.
 - Building on the PC: the electron-builder NSIS cache folder is corrupted and cannot be deleted. Build with `ELECTRON_BUILDER_CACHE=%LOCALAPPDATA%\electron-builder-cache2`.
 - Background clips are still 1 minute, at most every 30 minutes (not nonstop).
 - Family sign-up is on the website; the Android app itself doesn't show family yet.
@@ -60,7 +60,7 @@ This repo holds several projects. Status below is per project.
 2. LeadForge: wire up Stripe for tier upgrades
 3. LeadForge: hook scraping pipeline to the live backend `/api/leads`
 4. StepGuide: real-browser verification pass
-5. Jax computer: set up the family on v1.3.0 and check a real clip passes the filter
+5. Jax computer: check the first real family clip passed the AI filter
 6. Jax computer: start the Mac version
 7. Jax computer: code-sign the Windows installer
 
@@ -70,3 +70,4 @@ This repo holds several projects. Status below is per project.
 - 2026-11-19 — Added `jax-app/` (mobile + Windows desktop code) and Jax computer version status.
 - 2026-11-20 — Jax computer v1.3.0: family recording (computer + `/jax/family` page + server), red on-screen Recording sign with Stop, filter allows family-size groups.
 - 2026-11-20 — Built and installed the Jax computer v1.3.0 installer on the Windows PC.
+- 2026-11-20 — Jax computer v1.3.1: the Family window opened behind other windows and was taller than a laptop screen (Start button hidden), so the tray button looked like it did nothing. It now pops to the front and fits the screen. Built and installed on the PC.

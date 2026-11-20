@@ -6,7 +6,7 @@
 // clips with up to as many people as there are family members. Any child, or
 // more people than that, and the clip is still deleted.
 const path = require('path');
-const { BrowserWindow, ipcMain, shell } = require('electron');
+const { BrowserWindow, ipcMain, shell, screen } = require('electron');
 const { API_BASE, FAMILY_PAGE_URL } = require('./config');
 const store = require('./store');
 const { headers } = require('./media');
@@ -45,15 +45,32 @@ async function end() {
 
 function open() {
   if (!hooks.hasConsent()) return;
-  if (win) return win.focus();
+  if (win) return bringToFront(win);
+  // Fit the screen: 880 tall is more than many laptop screens have, which hid
+  // the Start button. The page scrolls if the window is shorter.
+  const area = screen.getPrimaryDisplay().workArea;
   win = new BrowserWindow({
-    width: 640, height: 880, resizable: false, title: 'Brantvale Jax — Family',
+    width: Math.min(640, area.width), height: Math.min(880, area.height), resizable: false, title: 'Brantvale Jax — Family',
+    center: true, show: false,
     icon: path.join(__dirname, '..', 'assets', 'tray.png'),
     webPreferences: { preload: path.join(__dirname, '..', 'renderer', 'preload-family.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.setMenuBarVisibility(false);
   win.loadFile(path.join(__dirname, '..', 'renderer', 'family.html'));
+  win.once('ready-to-show', () => bringToFront(win));
   win.on('closed', () => (win = null));
+}
+
+// Windows often opens a window from the tray BEHIND whatever is in front, so
+// it looked like the Family button did nothing. Pop it on top for a moment,
+// then let it behave like a normal window again.
+function bringToFront(w) {
+  if (w.isMinimized()) w.restore();
+  w.show();
+  w.setAlwaysOnTop(true);
+  w.focus();
+  w.moveTop();
+  setTimeout(() => { if (!w.isDestroyed()) w.setAlwaysOnTop(false); }, 300);
 }
 
 function init(h) {
