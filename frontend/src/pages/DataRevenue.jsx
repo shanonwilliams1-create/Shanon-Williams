@@ -17,7 +17,6 @@ const TIERS = [
   { name: 'Kit', price: '$11,700', desc: 'Multi-session data with behavioral continuity across a week.' },
   { name: 'Prosumer', price: '$34,200', desc: 'High-frequency interaction data across multiple devices and contexts.' },
   { name: 'Production', price: '$100,000', desc: 'Full interaction dataset — clean, labeled, rare. What AI companies actually need.' },
-  { name: 'Production + Degraded Input', price: '$125,000', desc: 'Paired dataset: clean plus degraded input. Trains models to handle noise. 25% premium over Production.' },
 ];
 
 export default function DataRevenue() {
@@ -152,7 +151,7 @@ export default function DataRevenue() {
                 $149,900 ÷ 9 participants = <span style={{ color: '#00C2FF', fontWeight: 700 }}>$16,656 / person / hour</span>
               </div>
               <div style={{ marginTop: 16, fontSize: 14, color: '#475569', lineHeight: 1.65 }}>
-                Average hourly value per participant across all four base tiers over nine people. The degraded input premium ($125K) adds value for paired dataset buyers — 25% above Production price.
+                Average hourly value per participant across all four base tiers over nine people.
               </div>
             </div>
           </div>

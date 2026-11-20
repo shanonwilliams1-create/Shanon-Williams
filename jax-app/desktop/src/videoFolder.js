@@ -60,17 +60,36 @@ async function filmedAt(file, st) {
 
 // Shrink and cut into pieces. Longest side at most 1280 px, H.264 + AAC MP4,
 // phone rotation applied, all hidden data (GPS etc.) removed.
+// Newer iPhones add a 3D sound track ("apac") ffmpeg can't read, next to a
+// normal AAC track. Pick the first sound track that can be read. Also notice
+// HDR video (iPhone default) so its colors can be turned into normal ones.
+async function probe(file) {
+  const { err } = await run(['-hide_banner', '-i', file]);
+  const audio = [...err.matchAll(/Stream #0:(\d+)[^\n]*Audio: (\w+)/g)].find((m) => m[2] !== 'none');
+  const hdr = /Video:[^\n]*(arib-std-b67|smpte2084|bt2020)/.test(err);
+  return { audio: audio ? audio[1] : null, hdr };
+}
+
 async function shrink(file, outDir) {
+  const { audio, hdr } = await probe(file);
   const scale = "scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))'";
-  const { code, err } = await run(['-hide_banner', '-loglevel', 'error', '-y', '-i', file,
-    '-map', '0:v:0', '-map', '0:a:0?', '-vf', scale,
-    '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '1000k', '-maxrate', '1200k', '-bufsize', '2400k', '-pix_fmt', 'yuv420p',
-    '-force_key_frames', `expr:gte(t,n_forced*${PIECE_SEC})`,
-    '-c:a', 'aac', '-b:a', '64k', '-map_metadata', '-1',
-    '-f', 'segment', '-segment_time', String(PIECE_SEC), '-segment_time_delta', '0.05', '-reset_timestamps', '1',
-    path.join(outDir, 'piece%03d.mp4')]);
+  const toSdr = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,';
+  const attempt = (vf) => {
+    for (const f of fs.readdirSync(outDir)) fs.rmSync(path.join(outDir, f), { force: true });
+    return run(['-hide_banner', '-loglevel', 'error', '-y', '-i', file,
+      '-map', '0:v:0', ...(audio ? ['-map', `0:${audio}`] : []), '-vf', vf,
+      '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '1000k', '-maxrate', '1200k', '-bufsize', '2400k', '-pix_fmt', 'yuv420p',
+      '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
+      '-force_key_frames', `expr:gte(t,n_forced*${PIECE_SEC})`,
+      ...(audio ? ['-c:a', 'aac', '-b:a', '64k'] : ['-an']), '-map_metadata', '-1',
+      '-f', 'segment', '-segment_time', String(PIECE_SEC), '-segment_time_delta', '0.05', '-reset_timestamps', '1',
+      path.join(outDir, 'piece%03d.mp4')]);
+  };
+  // HDR: convert the colors; if this ffmpeg can't, send it as it is.
+  let r = await attempt(hdr ? toSdr + scale : scale);
+  if (r.code !== 0 && hdr) r = await attempt(scale);
   const pieces = fs.readdirSync(outDir).filter((f) => /^piece\d+\.mp4$/.test(f)).sort();
-  if (code !== 0 || !pieces.length) throw new Error((err || `ffmpeg exit ${code}`).trim().split('\n').pop());
+  if (r.code !== 0 || !pieces.length) throw new Error((r.err || `ffmpeg exit ${r.code}`).trim().split('\n').pop());
   return pieces.map((f) => path.join(outDir, f));
 }
 
