@@ -28,4 +28,9 @@ Example: instead of "?" → "Probably a memory (about 60% sure). He said 'rememb
 - Breakfast — to write
 - Lunch — to write
 - Dinner — to write
+- **Must be on all three meal pages (owner):**
+  - Are meals eaten at the same time each day? If not, when are people eating?
+  - How much is each person eating?
+  - Does the person look overweight, skinny, or about right? (describe what you see; no judging)
+  - What does the AI think: are they eating healthy? Could they eat healthier? How?
 - Someone alone — to write

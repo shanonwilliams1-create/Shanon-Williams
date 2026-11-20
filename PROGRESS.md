@@ -150,6 +150,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Meal pages: owner's must-have questions added (meal times, how much, body size, healthy eating).
 - 2026-11-20 — Question pages: Meal split into Breakfast, Lunch and Dinner pages (to write).
 - 2026-11-20 — Investor notes: bundle camera picks (color, optical zoom, tracking), three install options (family hires + reimbursed, screened install companies, contractors/franchise later), installer theft protections.
 - 2026-11-20 — Safety review: 5 minutes each way (rolling buffer); flag only signs of real injury, not ordinary discipline; clips of a child being hit never sold.
