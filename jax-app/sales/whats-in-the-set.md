@@ -3,16 +3,12 @@
 **Set ID:** ____________  **Date:** ____________  **Version:** ______
 
 ## 1. What this is
-Consented, real-life behavior data recorded at home by families: **video, sound, and labels.**
+Consented, real-life behavior data: **video, sound, and labels.**
 
 ## 2. How much
 | | |
 |---|---|
 | Hours of video | ________ |
-| Families | ________ |
-| People | ________ |
-| Recorded between | ________ and ________ |
-| Labeled items | ________ |
 
 ## 3. People and consent
 - Every person in the set **signed a consent** (version ______, dates on file). It covers: ________________________.
