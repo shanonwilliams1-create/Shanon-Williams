@@ -37326,13 +37326,13 @@ const JAX_MAX_EVENTS = 1000;
 // Android APK download for the /jax page. Points at the current build so the
 // page never needs editing; set JAX_APK_URL to switch to a newer build.
 const JAX_APK_URL = process.env.JAX_APK_URL
-  || 'https://expo.dev/artifacts/eas/HuUbcsM0d78BpOzQ6A1sd--1SS75EsSL8kHmJrhKON8.apk'; // build 6
+  || 'https://expo.dev/artifacts/eas/D2oePSlvxiggKwWE-zC4UUWajAgOg1ggSWKJpCDCk9k.apk'; // build 7
 app.get('/download/jax-android', (_req, res) => res.redirect(302, JAX_APK_URL));
 // Short, textable link: opening it on a phone goes straight to the APK download.
 app.get('/get', (_req, res) => res.redirect(302, JAX_APK_URL));
 // Newest app build, so the app can tell people when to update. Bump both with
 // each new APK (or set JAX_APK_BUILD).
-const JAX_APK_BUILD = Number(process.env.JAX_APK_BUILD || 6);
+const JAX_APK_BUILD = Number(process.env.JAX_APK_BUILD || 7);
 app.get('/api/jax/app-latest', (_req, res) => res.json({ build: JAX_APK_BUILD, url: 'https://intakeai-production.up.railway.app/download/jax-android' }));
 
 async function ensureJaxTables() {
