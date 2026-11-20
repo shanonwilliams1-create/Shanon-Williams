@@ -182,6 +182,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Phone build 8 built on EAS (Wearable fix); /get download link points to build 8 once merged.
 - 2026-11-20 — **Bug fix, phone build 8:** the Wearable switch could never turn on — the Health Connect permission window wasn't hooked into the app (`plugins/withHealthConnectDelegate.js` now registers it in MainActivity). Also no more double message when Health Connect is missing. Devices still need Health Connect installed/updated from the Play Store.
 - 2026-11-20 — "A Note from Shanon" (owner's opinion page shown BEFORE the consent, labeled not part of the agreement): `jax-app/consent/note-from-shanon.html`. Draft; owner sharing with Mom and Dad for feedback; lawyer should review.
 - 2026-11-20 — Read-through consent: owner dropped the 3 questions at the end; tick box per section instead.
