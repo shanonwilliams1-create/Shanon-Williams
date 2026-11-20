@@ -14,17 +14,21 @@
 //      box, or write-in only. Questions go to that person's own Jax phone if
 //      they linked one, otherwise to the family computer, addressed to them.
 //
-// Cost guard: at most JAX_OBS_CLIPS_PER_DAY clips per computer per day
-// (default 8). Off unless ANTHROPIC_API_KEY is set. Never names or identifies
+// Runs on Claude's small model (Haiku). Cost guard: at most
+// JAX_OBS_CLIPS_PER_DAY clips per computer per day (default 8). Off unless ANTHROPIC_API_KEY is set. Never names or identifies
 // anyone, never diagnoses. Everything stored is encrypted.
 
 import { randomUUID } from 'crypto';
-import { claude, FILTER_MODEL, splitVideo } from './jaxMedia.js';
+import { claude, splitVideo } from './jaxMedia.js';
 import { familyRoster } from './jaxFamily.js';
 import { isForbiddenQuestion } from './jaxStudy.js';
 import { open, openBytes, seal } from './jaxSecure.js';
 import { PERSON_QUESTIONS, SCENE_QUESTIONS } from './jaxQuestionBank.js';
 
+// Claude's small model: about 1/40th the price of the top model, good enough for
+// describing what is visible. (The child/stranger safety filter in jaxMedia.js
+// stays on the top model.) JAX_OBS_MODEL overrides it.
+const OBSERVER_MODEL = () => process.env.JAX_OBS_MODEL || 'claude-haiku-5-5';
 const CLIPS_PER_DAY = () => Number(process.env.JAX_OBS_CLIPS_PER_DAY) || 8;
 const QUESTIONS_PER_PERSON_PER_DAY = 3;
 const FRAMES = { everySec: 5, max: 12 }; // a 1-minute clip -> 12 pictures
@@ -153,11 +157,11 @@ const RULES =
   'If something cannot be told from the clip, answer "?" and say why. Be specific and concrete: counts, colors, durations.';
 
 async function ask(client, { system, content, schema }) {
-  const response = await client.beta.messages.create({
-    model: FILTER_MODEL,
-    max_tokens: 32000,
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
+  // Claude Haiku 5.5 has no server-side refusal fallback; a refusal just
+  // skips that clip (it is marked failed and not retried).
+  const response = await client.messages.create({
+    model: OBSERVER_MODEL(),
+    max_tokens: 16000,
     output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
     system,
     messages: [{ role: 'user', content }],

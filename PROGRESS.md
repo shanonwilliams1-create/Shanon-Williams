@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-20 — Jax observer agents, AI "why" questions, write-ins (computer v1.5.0)._
+_Last updated: 2026-11-20 — cheap Claude: batched one-call safety filter, Haiku observer._
 
 This repo holds several projects. Status below is per project.
 
@@ -50,6 +50,12 @@ This repo holds several projects. Status below is per project.
 - Phone: question screen has a write-in box under every question, shows "what Jax noticed", and a notification when Jax asks something. **Needs a new phone build.**
 - Tested: server chain against Postgres with a stand-in for Claude (clip → scene → 2 people → questions routed to mom's phone and the PC → answer with write-in → notes); computer windows in Electron; phone app type-checks.
 
+**Jax AI cost cut (cheap Claude)**
+- Safety filter (`intakeai/jaxMedia.js`): ONE check per clip (all its pictures + transcript together) instead of one per picture plus a separate transcript check. Still the top model (`claude-opus-5-5`) because it guards against children and strangers. Sent through the **Message Batches API (half price)** by default; items stay pending until the batch finishes (usually minutes, max 24 h). Errored/expired → retried (max 5 tries). `JAX_FILTER_BATCH=off` = send immediately at full price with refusal fallback. Batches are sent through the SDK client's request helpers because SDK 0.30's batch helpers use an old beta header (upgrading the SDK would touch 20+ calls in server.js).
+- Observer agents (`intakeai/jaxObserver.js`): **Claude Haiku 5.5** (`JAX_OBS_MODEL` to change), not batched (it's already cheap and batching would delay questions by hours).
+- Rough estimate for one family PC recording every 30 min: filter ~$15/month, observer (8 clips/day) ~$5/month, Deepgram ~$4/month. Was roughly $300+/month. Not yet measured against real bills.
+- Tested with stand-ins for Claude and Deepgram: one request per clip with 4 pictures + transcript, kept / child removed / 2 voices removed without Claude / family of 3 kept / 4 people removed / errored batch retried / immediate mode / refusal removed. **Not yet run against the real Anthropic API.**
+
 ## ⚠️ Broken or incomplete
 
 **LeadForge**
@@ -88,6 +94,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Cost cut: safety filter now one Opus check per clip via half-price Message Batches; observer agents on Claude Haiku 5.5. Est. ~$25/month instead of ~$300+.
 - 2026-11-20 — Jax observer agents (scene + one per family member, 100 questions), AI "why" questions with write-ins, computer v1.5.0 (Questions window, family descriptions, notes), phone question screen write-in. Needs merge, Railway deploy, PC rebuild and a new phone build.
 - 2026-11-20 — Jax computer v1.4.0: "What the AI noted" window + `/api/jax/notes` (own device only, no clips or transcripts). Needs merge to main, Railway deploy, and a rebuild on the PC.
 - 2026-11-19 — Created PROGRESS.md.
