@@ -72,6 +72,12 @@ This repo holds several projects. Status below is per project.
 - Uses `ffmpeg-static` (bundled, unpacked from the installer's asar). Tested on Linux with a fake server: sideways phone video → 720x1280, exact pieces, broken file → Not sent, upload queue empties.
 - **To install:** on the PC, pull, `npm install` in `jax-app/desktop`, `npm run dist`, run `BrantvaleJax-Setup-1.7.0.exe`.
 
+**Jax "The AI got it wrong" note on held clips (server + computer v1.7.0 — tested here; server goes live when merged)**
+- Held clips window now has **"Did the AI get it wrong?"**: the family writes what the AI missed (e.g. "Nobody else was there, that was the TV") and taps **Send my note and check again**. The clip is checked again with the note; **the AI still decides** — if it still sees someone, it stays held ("held again after your note … (AI: its reason)"). Max 3 notes per clip. Server: `POST /api/jax/held/:id/wrong`.
+- Every note is kept (encrypted) in `jax_filter_feedback` with the old reason and the outcome, to improve the filter later.
+- Filter fixed: it no longer counts **people on a TV/phone/computer screen, photos, posters or paintings**, and counts someone in a mirror only once (it used to be told to count reflections). New field `voices_from_media`: on a family-requested re-check, extra voices the AI says come from a TV/radio/phone don't hold the clip if no extra person is seen.
+- Tests: 7-step server test (note reaches the AI, kept / held again, 3-note limit, TV voices, other device blocked) + existing held/kids test pass; window screenshot checked.
+
 **Jax kids with a parent's yes (computer v1.6.1)**
 - Rule now: a child whose **parent agreed and was verified** is kept (like child actors). Any other child (e.g. a friend sleeping over) is **held** like a visitor (7 days) → parent signs up → kept; otherwise blacked out + sound removed, then **checked again** — if a child who didn't agree is still visible, deleted. Nudity/documents still deleted. The filter now reports `child_count`.
 - Sign-up page: after joining (also on someone else's phone — several sign-ups kept per phone, "Done — someone else can sign up on this phone"), a parent can **add their children** (name, age, description), tick "I am the parent or legal guardian", choose the child's money (all saved / half now, half saved), and prove they're the parent: **ID photo** (shrunk, encrypted, deleted on decision) or **phone call**; $1 card check and mailed form shown as coming soon.
@@ -157,6 +163,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Held clips: "Did the AI get it wrong?" note + re-check (AI still decides, notes saved for improving the filter); filter stops counting people on TVs/photos and double-counting reflections. Server needs merge to go live; computer part ships in v1.7.0.
 - 2026-11-20 — Built and installed Jax computer v1.7.0 on the Windows PC (from branch `claude/charming-tesla-nlk74q`; ran `npm install` for ffmpeg-static). Installed app reports 1.7.0; ffmpeg included; `iCloudDrive\Jax videos` folder (with Sent / Not sent) created; family kept.
 - 2026-11-20 — Built computer v1.7.0: "Jax videos" folder + Add videos button (iPhone videos via iCloud → shrunk → sent through the normal AI filter). Tested here; needs building/installing on the PC.
 - 2026-11-20 — Upgrade list: "Add videos" folder on the PC app so iPhone videos (via iCloud) go into Jax.

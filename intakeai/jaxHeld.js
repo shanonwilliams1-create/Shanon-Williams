@@ -20,7 +20,7 @@ import { join } from 'path';
 import { claude, FILTER_MODEL, recheckClean, run } from './jaxMedia.js';
 import { familyCountsAt, familyRoster } from './jaxFamily.js';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
-import { openBytes, sealBytes } from './jaxSecure.js';
+import { openBytes, seal, sealBytes } from './jaxSecure.js';
 
 const MAX_BLACKED_SHARE = 0.6; // more than this blacked out: nothing useful left, delete
 const VIDEO_KINDS = new Set(['video', 'gallery_video']);
@@ -235,6 +235,26 @@ export function registerJaxHeldRoutes(app, { getPool, ingestKey, codeMatches }) 
     await d.pool.query(
       `UPDATE jax_media SET status='pending', hold_until=NULL, filter_tries=0, consent_override_size=$3, consent_override_kids=$4, filter_note='released: checking again'
        WHERE device_id=$1 AND media_id=$2`, [d.id, item.media_id, now.total, now.kids]);
+    res.json({ ok: true });
+  }));
+
+  // POST /api/jax/held/:id/wrong { note } — "The AI got it wrong": the family
+  // writes what the AI missed (e.g. "nobody else was there, that was the TV").
+  // The clip is checked again with the note; the AI still decides. Every note is
+  // kept (jax_filter_feedback) to improve the filter. At most 3 per clip.
+  app.post('/api/jax/held/:id/wrong', wrap(async (req, res) => {
+    const d = await device(req, res); if (!d) return;
+    const note = String(req.body?.note || '').trim().slice(0, 1000);
+    if (note.length < 3) return res.status(400).json({ error: 'Write a few words about what the AI got wrong.' });
+    const item = await getItem(d, req.params.id);
+    if (!item) return res.status(404).json({ error: 'Not found' });
+    const { rows } = await d.pool.query(`SELECT COUNT(*)::int AS n FROM jax_filter_feedback WHERE device_id=$1 AND media_id=$2`, [d.id, item.media_id]);
+    if (rows[0].n >= 3) return res.status(400).json({ error: 'This clip has been checked again 3 times already. Invite the person or black them out.' });
+    await d.pool.query(`INSERT INTO jax_filter_feedback (device_id, media_id, before_note, note_enc) VALUES ($1,$2,$3,$4)`,
+      [d.id, item.media_id, item.filter_note, seal(note)]);
+    await d.pool.query(
+      `UPDATE jax_media SET status='pending', hold_until=NULL, filter_tries=0, owner_note_enc=$3, filter_note='your note was sent: checking again'
+       WHERE device_id=$1 AND media_id=$2`, [d.id, item.media_id, seal(note)]);
     res.json({ ok: true });
   }));
 

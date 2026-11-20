@@ -72,6 +72,7 @@ function init(h) {
     return { held, invite };
   }));
   ipcMain.handle('held-release', guard((id) => api(`/held/${encodeURIComponent(String(id))}/release`, 'POST')));
+  ipcMain.handle('held-wrong', guard((id, note) => api(`/held/${encodeURIComponent(String(id))}/wrong`, 'POST', { note: String(note || '').slice(0, 1000) })));
   ipcMain.handle('held-redact', guard((id) => api(`/held/${encodeURIComponent(String(id))}/redact`, 'POST')));
   ipcMain.handle('held-copy', guard((text) => { clipboard.writeText(String(text || '')); return { ok: true }; }));
   ipcMain.on('held-open-family', (e) => { if (win && e.sender === win.webContents) require('./family').open(); });
