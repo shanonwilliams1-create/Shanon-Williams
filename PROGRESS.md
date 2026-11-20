@@ -180,6 +180,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — "What's in the Set" data sheet for buyers (`jax-app/sales/whats-in-the-set.md`; PDF/Word sent to owner): contents with blanks, what each moment includes, consent, what's NOT in it, privacy, license summary, delivery, known limits. Says WHAT is in the set, never HOW it's made.
 - 2026-11-20 — Investor notes: first set price target $25–50K; owner handles the attorney.
 - 2026-11-20 — Investor notes: first set as a proof-of-value trial (pay if it works) with protections; how members' shares are tracked and paid.
 - 2026-11-20 — Owner-requested cleanup: deleted 10 license & directive artifacts, edited the Behavioral Data Platform artifact, removed one price tier from `frontend/src/pages/DataRevenue.jsx`.
