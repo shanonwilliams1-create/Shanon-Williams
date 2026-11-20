@@ -28,6 +28,7 @@ const KEYS = {
   recent: 'bvjax:recentEvents',
   lastQuestionAt: 'bvjax:lastQuestionAt',
   notifiedSales: 'bvjax:notifiedSales',
+  notifiedAiQuestions: 'bvjax:notifiedAiQuestions',
   galleryNudgedAt: 'bvjax:galleryNudgedAt',
 } as const;
 
@@ -102,10 +103,12 @@ export const getLastQuestionAt = async () => Number((await AsyncStorage.getItem(
 export const setLastQuestionAt = (ms: number) => AsyncStorage.setItem(KEYS.lastQuestionAt, String(ms));
 export const getNotifiedSales = () => getJson<string[]>(KEYS.notifiedSales, []);
 export const setNotifiedSales = (ids: string[]) => setJson(KEYS.notifiedSales, ids.slice(-200));
+export const getNotifiedAiQuestions = () => getJson<string[]>(KEYS.notifiedAiQuestions, []);
+export const setNotifiedAiQuestions = (ids: string[]) => setJson(KEYS.notifiedAiQuestions, ids.slice(-200));
 
 export const getGalleryNudgedAt = async () => Number((await AsyncStorage.getItem(KEYS.galleryNudgedAt)) ?? 0);
 export const setGalleryNudgedAt = (ms: number) => AsyncStorage.setItem(KEYS.galleryNudgedAt, String(ms));
 
 export async function clearStudyPrefs(): Promise<void> {
-  await AsyncStorage.multiRemove([KEYS.paused, KEYS.remindedAt, KEYS.recent, KEYS.lastQuestionAt, KEYS.notifiedSales, KEYS.galleryNudgedAt]);
+  await AsyncStorage.multiRemove([KEYS.paused, KEYS.remindedAt, KEYS.recent, KEYS.lastQuestionAt, KEYS.notifiedSales, KEYS.notifiedAiQuestions, KEYS.galleryNudgedAt]);
 }

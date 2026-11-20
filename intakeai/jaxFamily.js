@@ -46,6 +46,7 @@ export async function ensureJaxFamilyTables(pool) {
         left_at          TIMESTAMPTZ,
         left_reason      TEXT
       );
+      ALTER TABLE jax_household_members ADD COLUMN IF NOT EXISTS look TEXT;
       CREATE INDEX IF NOT EXISTS idx_jax_household_members ON jax_household_members(household_id);
       CREATE TABLE IF NOT EXISTS jax_household_codes (
         code          TEXT PRIMARY KEY,
@@ -78,11 +79,22 @@ async function activeHousehold(pool, deviceId) {
 
 async function members(pool, householdId) {
   const { rows } = await pool.query(
-    `SELECT member_id, name, role, phone_device_id, joined_at FROM jax_household_members
+    `SELECT member_id, name, role, phone_device_id, joined_at, look FROM jax_household_members
      WHERE household_id=$1 AND left_at IS NULL ORDER BY joined_at`,
     [householdId]
   );
-  return rows.map(r => ({ id: r.member_id, name: r.name, role: r.role, phoneLinked: !!r.phone_device_id, joinedAt: r.joined_at }));
+  return rows.map(r => ({ id: r.member_id, name: r.name, role: r.role, phoneLinked: !!r.phone_device_id, joinedAt: r.joined_at, look: r.look || '' }));
+}
+
+// Who is in the family on this computer right now, for the observer agents:
+// [{ id, name, role, look, phoneDeviceId }]. Empty when there's no family.
+export async function familyRoster(pool, ownerDevice) {
+  const { rows } = await pool.query(
+    `SELECT m.member_id, m.name, m.role, m.look, m.phone_device_id FROM jax_household_members m JOIN jax_households h USING (household_id)
+     WHERE h.owner_device=$1 AND h.ended_at IS NULL AND m.left_at IS NULL ORDER BY m.joined_at`,
+    [ownerDevice]
+  );
+  return rows.map(r => ({ id: r.member_id, name: r.name, role: r.role, look: r.look || '', phoneDeviceId: r.phone_device_id || null }));
 }
 
 // Simple per-IP limit for the public join/leave routes (guessing codes).
@@ -161,6 +173,18 @@ export function registerJaxFamilyRoutes(app, { getPool, ingestKey, codeMatches }
       [h.household_id, String(req.params.id)]
     );
     if (r.rowCount) await audit(d.pool, { actor: `device:${d.id}`, action: 'write', dataKind: 'family', deviceId: d.id, detail: 'member removed by owner' });
+    res.json(await view(d.pool, h));
+  }));
+
+  // PUT /api/jax/family/members/:id/look { look } — the owner describes how to
+  // tell this person apart in the room ("older woman, short gray hair"), so the
+  // AI can follow the right person without any face matching.
+  app.put('/api/jax/family/members/:id/look', wrap(async (req, res) => {
+    const d = await device(req, res); if (!d) return;
+    const h = await activeHousehold(d.pool, d.id);
+    if (!h) return res.status(404).json({ error: 'No family' });
+    const look = String(req.body?.look ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 200);
+    await d.pool.query(`UPDATE jax_household_members SET look=$3 WHERE household_id=$1 AND member_id::text=$2 AND left_at IS NULL`, [h.household_id, String(req.params.id), look || null]);
     res.json(await view(d.pool, h));
   }));
 

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <title>Brantvale Jax — What the AI noted</title>
+    <style>
+      :root { color-scheme: light; }
+      body { font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #0f172a; }
+      .wrap { max-width: 700px; margin: 0 auto; padding: 22px; }
+      h1 { font-size: 24px; margin: 0 0 4px; }
+      h2 { font-size: 19px; margin: 22px 0 8px; }
+      .lead { color: #475569; font-size: 16px; margin: 0 0 8px; line-height: 1.5; }
+      .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px 16px; margin-bottom: 10px; }
+      .top { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; color: #64748b; }
+      .caption { font-size: 17px; margin: 6px 0; line-height: 1.45; }
+      .tags span { display: inline-block; background: #eef2ff; color: #3730a3; border-radius: 99px; padding: 2px 10px; margin: 2px 4px 2px 0; font-size: 13px; }
+      .pill { font-weight: 700; border-radius: 99px; padding: 1px 10px; font-size: 13px; }
+      .clean { background: #dcfce7; color: #166534; } .removed { background: #fee2e2; color: #991b1b; } .pending { background: #fef9c3; color: #854d0e; }
+      .why { font-size: 14px; color: #475569; }
+      dl { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; font-size: 14px; }
+      dt { color: #64748b; } dd { margin: 0; word-break: break-word; }
+      .q { font-size: 16px; font-weight: 600; } .empty { color: #64748b; }
+      .who { font-size: 18px; font-weight: 700; margin: 4px 0; }
+      .ans { font-size: 14px; padding: 4px 0; border-top: 1px solid #f1f5f9; }
+      .ans b { color: #334155; } .chg { color: #b45309; font-weight: 700; } .unk { color: #6d28d9; font-weight: 700; }
+      details summary { cursor: pointer; color: #1d4ed8; font-size: 14px; margin-top: 6px; }
+      button { border-radius: 10px; padding: 10px 16px; font-size: 15px; font-weight: 700; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>What the AI noted</h1>
+      <p class="lead">The AI's notes about this computer's data. Never the clips themselves. Use this to see what it picks up, and what you want it to look for.</p>
+      <button id="refresh">Refresh</button>
+      <p id="msg" class="empty">Loading…</p>
+      <h2>What the observer agents saw</h2>
+      <div id="obs"></div>
+      <h2>Questions Jax asked on this computer</h2>
+      <div id="aiq"></div>
+      <h2>Clips</h2>
+      <div id="clips"></div>
+      <h2>What the agents worked out (last 7 days)</h2>
+      <div id="findings"></div>
+      <h2>Questions the agents couldn't answer</h2>
+      <div id="flags"></div>
+    </div>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+      const when = (t) => (t ? new Date(t).toLocaleString() : '');
+      const words = (s) => String(s).replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+      const LABEL = { clean: 'Kept', removed: 'Deleted', pending: 'Waiting for check' };
+      function show(v) {
+        if (v == null) return '';
+        if (typeof v === 'number') return String(Math.round(v * 100) / 100);
+        if (Array.isArray(v)) return v.map((x) => (typeof x === 'object' ? Object.values(x).map(show).join(' · ') : show(x))).join(', ');
+        if (typeof v === 'object') return Object.entries(v).map(([k, x]) => `${words(k)}: ${show(x)}`).join('; ');
+        return String(v);
+      }
+      const Q = (id) => words(id);
+      function answerRow(a) {
+        const d = el('div', 'ans');
+        d.appendChild(el('b', null, `${Q(a.id)}: `));
+        d.appendChild(document.createTextNode(`${a.answer} `));
+        if (a.change === 'changed') d.appendChild(el('span', 'chg', `changed — ${a.why}`));
+        else if (a.change === '?' || a.answer === '?') d.appendChild(el('span', 'unk', `? — ${a.why}`));
+        return d;
+      }
+      function renderObs(list) {
+        const box = $('obs'); box.textContent = '';
+        if (!list || !list.length) return box.appendChild(el('p', 'empty', 'Nothing yet. The observer looks at kept video clips from the family computer.'));
+        const byClip = new Map();
+        for (const o of list) { if (!byClip.has(o.mediaId)) byClip.set(o.mediaId, []); byClip.get(o.mediaId).push(o); }
+        for (const items of byClip.values()) {
+          const c = el('div', 'card');
+          c.appendChild(el('div', 'top', when(items[0].recordedAt)));
+          const scene = items.find((o) => o.subject === 'scene');
+          const story = scene?.value?.answers?.find((a) => a.id === 'story');
+          if (story) c.appendChild(el('div', 'caption', story.answer));
+          for (const o of [...items].sort((a, b) => (a.subject === 'scene') - (b.subject === 'scene'))) {
+            const answers = o.value?.answers || [];
+            const flagged = answers.filter((a) => a.change === 'changed' || a.change === '?' || a.answer === '?');
+            c.appendChild(el('div', 'who', o.subject === 'scene' ? 'The scene' : o.name));
+            if (o.value?.where) c.appendChild(el('div', 'why', `Found at: ${o.value.where}`));
+            c.appendChild(el('div', 'why', `${answers.length} answers · ${answers.filter((a) => a.change === 'changed').length} changed · ${answers.filter((a) => a.change === '?' || a.answer === '?').length} unsure`));
+            flagged.slice(0, 12).forEach((a) => c.appendChild(answerRow(a)));
+            const det = el('details'); det.appendChild(el('summary', null, `Show all ${answers.length} answers`));
+            answers.forEach((a) => det.appendChild(answerRow(a)));
+            c.appendChild(det);
+          }
+          box.appendChild(c);
+        }
+      }
+      function renderAiQ(list) {
+        const box = $('aiq'); box.textContent = '';
+        if (!list || !list.length) return box.appendChild(el('p', 'empty', 'None yet.'));
+        for (const q of list) {
+          const c = el('div', 'card');
+          c.appendChild(el('div', 'top', `${when(q.askedAt)}${q.forName ? ` · for ${q.forName}` : ''}`));
+          if (q.about) c.appendChild(el('div', 'why', q.about));
+          c.appendChild(el('div', 'q', q.prompt));
+          const ans = q.skipped ? 'Skipped' : q.answeredAt ? `Answer: ${q.answer == null ? '—' : q.answer === true ? 'Yes' : q.answer === false ? 'No' : q.answer}${q.note ? ` · "${q.note}"` : ''}` : 'Not answered yet';
+          c.appendChild(el('div', 'caption', ans));
+          box.appendChild(c);
+        }
+      }
+      function render(r) {
+        $('msg').textContent = '';
+        renderObs(r.observations);
+        renderAiQ(r.questions);
+        const clips = $('clips'); clips.textContent = '';
+        if (!r.media.length) clips.appendChild(el('p', 'empty', 'No clips yet.'));
+        for (const m of r.media) {
+          const c = el('div', 'card');
+          const top = el('div', 'top');
+          top.appendChild(el('span', null, `${when(m.recordedAt)} · ${m.kind === 'video' ? 'video' : 'sound'}`));
+          top.appendChild(el('span', `pill ${m.status}`, LABEL[m.status] || m.status));
+          c.appendChild(top);
+          if (m.caption) c.appendChild(el('div', 'caption', m.caption));
+          if (m.tags.length) { const t = el('div', 'tags'); m.tags.forEach((x) => t.appendChild(el('span', null, x))); c.appendChild(t); }
+          if (m.verdict) c.appendChild(el('div', 'why', `Check: ${m.verdict}`));
+          clips.appendChild(c);
+        }
+        const fs = $('findings'); fs.textContent = '';
+        if (!r.findings.length) fs.appendChild(el('p', 'empty', 'Nothing yet. The agents work through each finished day.'));
+        for (const f of r.findings) {
+          const c = el('div', 'card');
+          const top = el('div', 'top');
+          top.appendChild(el('span', null, `${String(f.day).slice(0, 10)} · ${f.agent} agent`));
+          if (f.confidence != null) top.appendChild(el('span', null, `sure: ${Math.round(f.confidence * 100)}%`));
+          c.appendChild(top);
+          c.appendChild(el('div', 'caption', words(f.type)));
+          if (f.value && typeof f.value === 'object') {
+            const dl = el('dl');
+            for (const [k, v] of Object.entries(f.value)) { if (v == null || v === '') continue; dl.appendChild(el('dt', null, words(k))); dl.appendChild(el('dd', null, show(v))); }
+            c.appendChild(dl);
+          } else if (f.value != null) c.appendChild(el('div', 'why', show(f.value)));
+          fs.appendChild(c);
+        }
+        const fl = $('flags'); fl.textContent = '';
+        if (!r.flags.length) fl.appendChild(el('p', 'empty', 'None right now.'));
+        for (const q of r.flags) {
+          const c = el('div', 'card');
+          c.appendChild(el('div', 'top', `${String(q.day).slice(0, 10)} · ${q.agent} agent`));
+          c.appendChild(el('div', 'q', q.question));
+          c.appendChild(el('div', 'why', q.reason));
+          fl.appendChild(c);
+        }
+      }
+      async function load() {
+        $('msg').textContent = 'Loading…';
+        const r = await window.jaxNotes.get();
+        if (r.error) { $('msg').textContent = `Could not load: ${r.error}`; return; }
+        render(r);
+      }
+      $('refresh').onclick = load;
+      load();
+    </script>
+  </body>
+</html>

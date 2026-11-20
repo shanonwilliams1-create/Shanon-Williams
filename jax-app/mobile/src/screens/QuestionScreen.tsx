@@ -1,13 +1,19 @@
-// A pop-up question. True/false, multiple choice or a written answer, always with Skip.
+// A pop-up question: true/false, multiple choice or a written answer, always
+// with Skip. Under every tick-box question there is a write-in box: the person
+// can add their own words (worth more), or answer with words only.
+// Questions from the observer agents come first and show what Jax noticed.
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, TextInput } from 'react-native';
 import { answerQuestion, fetchQuestions, skipQuestion, type Question } from '../study';
 import { isDriving } from '../../modules/usage-stats';
 import { Button, Card, Page, colors, s } from '../ui';
 
+const box = { borderWidth: 1, borderColor: colors.line, borderRadius: 10, padding: 12, minHeight: 100, fontSize: 16, textAlignVertical: 'top' as const };
+
 export function QuestionScreen({ onDone }: { onDone: () => void }) {
   const [q, setQ] = useState<Question | null | undefined>(undefined);
   const [text, setText] = useState('');
+  const [picked, setPicked] = useState<boolean | string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [thanks, setThanks] = useState<string | null>(null);
@@ -38,11 +44,18 @@ export function QuestionScreen({ onDone }: { onDone: () => void }) {
       setBusy(false);
     }
   };
-  const answer = (a: boolean | string) => q && send(() => answerQuestion(q.id, a), 'Thanks! Your answer was saved.');
+  const submit = () => {
+    if (!q) return;
+    if (q.kind === 'text') return send(() => answerQuestion(q.id, text), 'Thanks! Your answer was saved.');
+    return send(() => answerQuestion(q.id, picked, text), text.trim() ? 'Thanks! Your words were saved too.' : 'Thanks! Your answer was saved.');
+  };
   const skip = () => (q ? send(() => skipQuestion(q.id), 'Skipped.') : onDone());
+  const choices: [string, boolean | string][] =
+    q?.kind === 'true_false' ? [['Yes', true], ['No', false]] : q?.kind === 'multiple_choice' ? (q.choices ?? []).map((c) => [c, c]) : [];
+  const canSend = q?.kind === 'text' ? !!text.trim() : picked !== null || !!text.trim();
 
   return (
-    <Page title="Quick question" onBack={onDone}>
+    <Page title={q?.category === 'ai' ? 'Jax has a question' : 'Quick question'} onBack={onDone}>
       {q === undefined && <ActivityIndicator />}
       {q === null && (
         <Card>
@@ -52,36 +65,32 @@ export function QuestionScreen({ onDone }: { onDone: () => void }) {
       )}
       {q && (
         <Card>
+          {q.forName && <Text style={[s.body, { color: colors.red, fontWeight: '700' }]}>For {q.forName}</Text>}
+          {q.about && <Text style={s.muted}>{q.about}</Text>}
           <Text style={[s.h, { fontSize: 20, lineHeight: 28 }]}>{q.prompt}</Text>
           {thanks ? (
             <Text style={[s.body, { color: colors.green, fontWeight: '600' }]}>{thanks}</Text>
           ) : (
             <>
-              {q.kind === 'true_false' && (
-                <>
-                  <Button label="Yes" onPress={() => answer(true)} disabled={busy} />
-                  <Button label="No" onPress={() => answer(false)} disabled={busy} />
-                </>
-              )}
-              {q.kind === 'multiple_choice' &&
-                (q.choices ?? []).map((c) => <Button key={c} label={c} kind="secondary" onPress={() => answer(c)} disabled={busy} />)}
-              {q.kind === 'text' && (
-                <>
-                  <TextInput
-                    value={text}
-                    onChangeText={setText}
-                    placeholder="Type your answer"
-                    multiline
-                    maxLength={2000}
-                    style={{ borderWidth: 1, borderColor: colors.line, borderRadius: 10, padding: 12, minHeight: 100, fontSize: 16, textAlignVertical: 'top' }}
-                  />
-                  <Button label="Send" onPress={() => answer(text)} disabled={busy || !text.trim()} />
-                </>
-              )}
+              {choices.map(([label, value]) => (
+                <Button key={label} label={picked === value ? `✓ ${label}` : label} kind={picked === value ? 'primary' : 'secondary'} onPress={() => setPicked(value)} disabled={busy} />
+              ))}
+              {q.kind !== 'text' && <Text style={[s.body, { fontWeight: '600' }]}>Add your own words (optional). Written answers earn more.</Text>}
+              <TextInput
+                value={text}
+                onChangeText={setText}
+                placeholder={q.kind === 'text' ? 'Type your answer' : 'Tell us more…'}
+                multiline
+                maxLength={5000}
+                style={box}
+              />
+              <Button label="Send" onPress={submit} disabled={busy || !canSend} />
               <Button label="Skip" kind="secondary" onPress={skip} disabled={busy} />
               {error && <Text style={{ color: colors.red }}>{error}</Text>}
               <Text style={s.muted}>
-                {q.kind === 'text' ? 'A written answer counts 20 times a normal data point.' : 'This answer counts 5 times a normal data point.'}
+                {q.kind === 'text'
+                  ? 'A written answer counts 20 times a normal data point.'
+                  : 'A tick counts 5 times a normal data point. Your own words add 20 more.'}
               </Text>
             </>
           )}

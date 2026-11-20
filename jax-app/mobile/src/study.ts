@@ -10,6 +10,12 @@ export type Question = {
   kind: 'true_false' | 'multiple_choice' | 'text';
   prompt: string;
   choices: string[] | null;
+  /** 'ai' for questions the observer agents asked about something they noticed. */
+  category?: string | null;
+  /** What Jax noticed that made it ask (AI questions only). */
+  about?: string | null;
+  /** Set when a shared device asks for one family member. */
+  forName?: string | null;
 };
 
 export type SaleRequest = {
@@ -61,8 +67,15 @@ async function call<T>(method: string, path: string, body?: unknown, retried = f
 
 export const fetchQuestions = async () => (await call<{ questions: Question[] }>('GET', '/questions')).questions;
 
-export const answerQuestion = (questionId: string, answer: boolean | string) =>
-  call<{ ok: boolean; weight: number }>('POST', '/answers', { questionId, answer, answeredAt: Date.now() });
+// answer: the ticked choice (or null for a write-in only); note: optional
+// write-in under any answer, worth more.
+export const answerQuestion = (questionId: string, answer: boolean | string | null, note?: string) =>
+  call<{ ok: boolean; weight: number }>('POST', '/answers', {
+    questionId,
+    ...(answer === null ? {} : { answer }),
+    ...(note && note.trim() ? { note: note.trim() } : {}),
+    answeredAt: Date.now(),
+  });
 
 export const skipQuestion = (questionId: string) =>
   call('POST', '/answers', { questionId, skipped: true, answeredAt: Date.now() });

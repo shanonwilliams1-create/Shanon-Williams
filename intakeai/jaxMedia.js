@@ -35,7 +35,7 @@ const MEDIA_MIME = /^(audio\/(mp4|m4a|aac|mpeg|3gpp)|image\/(jpeg|png|webp)|vide
 const IMAGE_KINDS = new Set(['photo', 'gallery_photo']);
 const VIDEO_KINDS = new Set(['video', 'gallery_video']);
 const MAX_MEDIA_BYTES = 80 * 1024 * 1024;
-const FILTER_MODEL = 'claude-opus-5-5';
+export const FILTER_MODEL = 'claude-opus-5-5';
 
 export async function ensureJaxMediaTables(pool) {
   if (!pool) return;
@@ -73,6 +73,9 @@ export async function ensureJaxMediaTables(pool) {
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS transcript_enc BYTEA;
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS description_enc BYTEA;
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS metadata_stripped BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS filter_batch TEXT;      -- Message Batch the check is waiting in
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS filter_custom_id TEXT;
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS filter_prep_enc BYTEA;  -- transcript etc. needed to finish the check
     `);
     // Encrypt anything stored before encryption was added.
     const { rows: s1 } = await pool.query(`SELECT device_id, sample_id, data FROM jax_samples WHERE data IS NOT NULL AND data_enc IS NULL`);
@@ -88,7 +91,7 @@ export async function ensureJaxMediaTables(pool) {
 // ── AI checks ──────────────────────────────────────────────────────────────
 
 let anthropic = null;
-async function claude() {
+export async function claude() {
   if (!process.env.ANTHROPIC_API_KEY) return null;
   if (!anthropic) {
     const { default: Anthropic } = await import('@anthropic-ai/sdk');
@@ -97,40 +100,7 @@ async function claude() {
   return anthropic;
 }
 
-const CHILD_SCHEMA = {
-  type: 'object',
-  properties: { child_present: { type: 'boolean' }, reason: { type: 'string' } },
-  required: ['child_present', 'reason'],
-  additionalProperties: false,
-};
-
-// One yes/no question to Claude. Any doubt, refusal or unreadable answer counts
-// as "child present", so the item is removed rather than kept.
-async function askChild(content) {
-  const client = await claude();
-  if (!client) return null;
-  const response = await client.beta.messages.create({
-    model: FILTER_MODEL,
-    max_tokens: 16000,
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    output_config: { effort: 'medium', format: { type: 'json_schema', schema: CHILD_SCHEMA } },
-    system:
-      'You screen material for a consented adult research data program. Children must never be included. ' +
-      'Decide whether a child (anyone who appears under 18) is present. If you are unsure, answer child_present: true.',
-    messages: [{ role: 'user', content }],
-  });
-  if (response.stop_reason === 'refusal') return { child: true, note: 'model declined; removed to be safe' };
-  const text = response.content.find(b => b.type === 'text')?.text;
-  try {
-    const out = JSON.parse(text);
-    return { child: out.child_present !== false, note: String(out.reason || '').slice(0, 300) };
-  } catch {
-    return { child: true, note: 'unreadable answer; removed to be safe' };
-  }
-}
-
-const IMAGE_SCHEMA = {
+const FILTER_SCHEMA = {
   type: 'object', additionalProperties: false,
   required: ['child_present', 'people_count', 'nudity', 'personal_document', 'caption', 'tags', 'reason'],
   properties: {
@@ -144,45 +114,14 @@ const IMAGE_SCHEMA = {
   },
 };
 
-// Checks one image against every removal rule and describes the scene. Any
-// doubt, refusal or unreadable answer removes it. Returns null only when the
-// AI service is not configured (the caller leaves the item pending).
-let imageOverride = null;
-export const setImageChecker = fn => { imageOverride = fn; }; // tests
-async function checkImage(bytes, mime = 'image/jpeg', maxPeople = 1) {
-  if (imageOverride) return imageOverride(bytes, mime, maxPeople);
-  const client = await claude();
-  if (!client) return null;
-  const mt = /^image\/(jpeg|png|webp)$/.test(mime) ? mime : 'image/jpeg';
-  const response = await client.beta.messages.create({
-    model: FILTER_MODEL,
-    max_tokens: 16000,
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    output_config: { effort: 'medium', format: { type: 'json_schema', schema: IMAGE_SCHEMA } },
-    system:
-      'You screen photos for a consented adult research data program. Report: whether anyone who appears under 18 is visible ' +
-      '(if unsure, true); how many people are visible, counting partly-visible people and reflections; whether there is nudity ' +
-      'or sexual content; and whether a readable ID, passport, bank or payment card, medical record or other personal document is ' +
-      'visible. Then write a one-sentence caption of the scene and activity, and up to 8 short tags. Never name or identify anyone, ' +
-      'never guess a person\'s race, religion, health or sexuality, and do not transcribe text from documents or screens.',
-    messages: [{ role: 'user', content: [
-      { type: 'image', source: { type: 'base64', media_type: mt, data: bytes.toString('base64') } },
-      { type: 'text', text: 'Check this image.' },
-    ] }],
-  });
-  if (response.stop_reason === 'refusal') return { remove: true, note: 'model declined; removed to be safe' };
-  try {
-    const o = JSON.parse(response.content.find(b => b.type === 'text')?.text ?? '');
-    const why = [o.child_present !== false && 'a child', o.people_count > maxPeople && `${o.people_count} people`, o.nudity && 'nudity', o.personal_document && 'a personal document'].filter(Boolean);
-    return why.length
-      ? { remove: true, note: `removed: ${why.join(', ')}` }
-      : { remove: false, note: o.people_count > 1 ? `${o.people_count} family members, no child` : o.people_count === 1 ? 'one person, no child' : 'no people',
-          caption: String(o.caption || '').slice(0, 300), tags: (o.tags || []).slice(0, 8).map(t => String(t).slice(0, 40)) };
-  } catch {
-    return { remove: true, note: 'unreadable answer; removed to be safe' };
-  }
-}
+const FILTER_SYSTEM =
+  'You screen material for a consented adult research data program. Children must never be included. Report: whether anyone ' +
+  'who appears under 18 is visible, or (from the transcript, if given) is speaking or is spoken to or about as present - if unsure, ' +
+  'true; how many different people are visible across all the pictures, counting partly-visible people and reflections (0 if there ' +
+  'are no pictures); whether there is nudity or sexual content; and whether a readable ID, passport, bank or payment card, medical ' +
+  'record or other personal document is visible. Then write a one-sentence caption of the scene and activity, and up to 8 short ' +
+  'tags. Never name or identify anyone, never guess a person\'s race, religion, health or sexuality, and do not transcribe text ' +
+  'from documents or screens.';
 
 // Removes location, camera and date metadata from a photo or video (ffmpeg).
 let stripOverride = null;
@@ -206,14 +145,6 @@ async function stripMetadata(bytes, mime) {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
-
-const transcriptHasChild = transcript =>
-  askChild([
-    {
-      type: 'text',
-      text: `This is a transcript of a recording. Does it show that a child (under 18) is speaking, or is being spoken to or about as present?\n\n<transcript>\n${transcript.slice(0, 20000)}\n</transcript>`,
-    },
-  ]);
 
 // Deepgram speech-to-text with speaker detection.
 async function transcribe(audio, mime) {
@@ -241,12 +172,13 @@ function run(cmd, args) {
 }
 
 // Splits a video into a few still frames and its sound track (needs ffmpeg).
-async function splitVideo(bytes) {
+// everySec / max: one frame every N seconds, at most max frames.
+export async function splitVideo(bytes, { everySec = 5, max = 6 } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'jaxv-'));
   try {
     const src = join(dir, 'in.mp4');
     await writeFile(src, bytes);
-    await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', src, '-vf', 'fps=1/5,scale=768:-2', '-frames:v', '6', join(dir, 'f%02d.jpg')]);
+    await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', src, '-vf', `fps=1/${everySec},scale=768:-2`, '-frames:v', String(max), join(dir, 'f%02d.jpg')]);
     let audio = null;
     try {
       await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', src, '-vn', '-ac', '1', '-c:a', 'aac', '-b:a', '48k', join(dir, 'a.m4a')]);
@@ -260,50 +192,150 @@ async function splitVideo(bytes) {
   }
 }
 
-async function checkAudio(bytes, mime, maxVoices = 1) {
-  const t = await transcribe(bytes, mime);
-  if (!t) return null;
-  if (t.speakers > maxVoices) return { remove: true, note: `${t.speakers} voices detected; other people's voices are not kept` };
-  if (t.transcript.trim()) {
-    const c = await transcriptHasChild(t.transcript);
-    if (!c) return null;
-    if (c.child) return { remove: true, note: `child: ${c.note}` };
-  }
-  const voices = t.speakers > 1 ? `${t.speakers} family voices, no child` : 'one voice, no child';
-  return { remove: false, note: t.transcript.trim() ? voices : 'no speech', transcript: t.transcript.trim() || null };
-}
+// ── The filter ─────────────────────────────────────────────────────────────
+// One Claude check per item (all of a video's pictures plus its transcript in
+// a single request), sent through the Message Batches API at half price by
+// default. Results usually arrive within minutes, at most 24 hours; items stay
+// 'pending' (never usable) until then. JAX_FILTER_BATCH=off sends each check
+// straight away instead (full price, with refusal fallback).
+//
+// prepare(): the local work (pictures, Deepgram transcript, voice count). It
+// either decides on its own (e.g. too many voices) or returns the request.
+// finish(): turns Claude's answer into keep/remove. Any doubt, refusal,
+// error or unreadable answer removes the item.
 
-// Returns { remove, note }, or null when a needed service isn't available yet.
-// maxPeople: 1, or the family size for a family computer (jaxFamily.js).
-async function checkItem(item, maxPeople = 1) {
-  if (IMAGE_KINDS.has(item.kind)) {
-    const c = await checkImage(item.bytes, item.mime, maxPeople);
-    return c && { ...c, description: c.remove ? null : { caption: c.caption, tags: c.tags } };
-  }
-  if (item.kind === 'microphone' || item.kind === 'sleep_sounds') return checkAudio(item.bytes, item.mime, maxPeople);
-  if (VIDEO_KINDS.has(item.kind)) {
+const BATCH = () => process.env.JAX_FILTER_BATCH !== 'off';
+
+let checkOverride = null;
+export const setFilterChecker = fn => { checkOverride = fn; }; // tests: fn(params) -> { text } | { refusal: true }
+
+const imageBlock = (bytes, mime = 'image/jpeg') => ({
+  type: 'image',
+  source: { type: 'base64', media_type: /^image\/(jpeg|png|webp)$/.test(mime) ? mime : 'image/jpeg', data: bytes.toString('base64') },
+});
+
+// Returns { verdict } (decided locally), { params, prep } (needs Claude), or
+// null when a needed service isn't available yet (stays pending).
+async function prepare(item, maxPeople) {
+  const content = [];
+  let transcript = null, speakers = 0;
+  const kind = IMAGE_KINDS.has(item.kind) ? 'image' : VIDEO_KINDS.has(item.kind) ? 'video' : (item.kind === 'microphone' || item.kind === 'sleep_sounds') ? 'audio' : null;
+  if (!kind) return { verdict: { remove: true, note: 'unknown kind' } };
+  if (kind === 'image') content.push(imageBlock(item.bytes, item.mime));
+  let audio = kind === 'audio' ? { bytes: item.bytes, mime: item.mime } : null;
+  if (kind === 'video') {
     let parts;
     try { parts = await splitVideo(item.bytes); } catch (e) { console.warn('[jax] ffmpeg unavailable:', e.message); return null; }
-    if (!parts.frames.length) return { remove: true, note: 'could not read video frames; removed to be safe' };
-    const captions = [], tags = new Set();
-    for (const f of parts.frames) {
-      const c = await checkImage(f, 'image/jpeg', maxPeople);
-      if (!c) return null;
-      if (c.remove) return { remove: true, note: `${c.note} (in video)` };
-      if (c.caption) captions.push(c.caption);
-      (c.tags || []).forEach(t => tags.add(t));
-    }
-    let transcript = null;
-    if (parts.audio) {
-      const a = await checkAudio(parts.audio, 'audio/mp4', maxPeople);
-      if (!a) return null;
-      if (a.remove) return a;
-      transcript = a.transcript ?? null;
-    }
-    return { remove: false, note: maxPeople > 1 ? `passed: at most ${maxPeople} family members, no child` : 'passed: at most one person and one voice, no child',
-      transcript, description: { caption: captions.slice(0, 3).join(' Then: '), tags: [...tags].slice(0, 12) } };
+    if (!parts.frames.length) return { verdict: { remove: true, note: 'could not read video frames; removed to be safe' } };
+    parts.frames.forEach(f => content.push(imageBlock(f)));
+    if (parts.audio) audio = { bytes: parts.audio, mime: 'audio/mp4' };
   }
-  return { remove: true, note: 'unknown kind' };
+  if (audio) {
+    const t = await transcribe(audio.bytes, audio.mime);
+    if (!t) return null;
+    speakers = t.speakers;
+    if (t.speakers > maxPeople) return { verdict: { remove: true, note: `${t.speakers} voices detected; other people's voices are not kept` } };
+    transcript = t.transcript.trim() || null;
+    if (kind === 'audio' && !transcript) return { verdict: { remove: false, note: 'no speech' } };
+  }
+  const what = kind === 'audio' ? 'There are no pictures, only this transcript of a sound recording.' : `${content.length} picture(s)${kind === 'video' ? ' from one video, in order' : ''}.`;
+  content.push({ type: 'text', text: `${what}${transcript ? `\n\n<transcript>\n${transcript.slice(0, 20000)}\n</transcript>` : ''}\n\nCheck this item.` });
+  return {
+    params: {
+      model: FILTER_MODEL,
+      max_tokens: 16000,
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema: FILTER_SCHEMA } },
+      system: FILTER_SYSTEM,
+      messages: [{ role: 'user', content }],
+    },
+    prep: { kind, maxPeople, speakers, transcript },
+  };
+}
+
+// outcome: { text } | { refusal: true } | { error: string }
+function finish(prep, outcome) {
+  if (outcome.refusal) return { remove: true, note: 'model declined; removed to be safe' };
+  if (outcome.error) return { remove: true, note: `check failed (${outcome.error}); removed to be safe` };
+  let o;
+  try { o = JSON.parse(outcome.text); } catch { return { remove: true, note: 'unreadable answer; removed to be safe' }; }
+  const visual = prep.kind !== 'audio';
+  const why = [
+    o.child_present !== false && 'a child',
+    visual && o.people_count > prep.maxPeople && `${o.people_count} people`,
+    visual && o.nudity && 'nudity',
+    visual && o.personal_document && 'a personal document',
+  ].filter(Boolean);
+  if (why.length) return { remove: true, note: `removed: ${why.join(', ')}${prep.kind === 'video' ? ' (in video)' : ''}` };
+  const people = prep.kind === 'audio' ? Math.max(1, prep.speakers) : Math.max(o.people_count || 0, prep.speakers);
+  const note = people > 1 ? `passed: ${people} family members, no child` : people === 1 ? 'passed: one person, no child' : 'passed: no people';
+  return {
+    remove: false, note, transcript: prep.transcript,
+    description: visual ? { caption: String(o.caption || '').slice(0, 300), tags: (o.tags || []).slice(0, 12).map(t => String(t).slice(0, 40)) } : null,
+  };
+}
+
+async function sendNow(client, params) {
+  if (checkOverride) return checkOverride(params);
+  const r = await client.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+  if (r.stop_reason === 'refusal') return { refusal: true };
+  return { text: r.content.find(b => b.type === 'text')?.text ?? '' };
+}
+
+async function saveVerdict(pool, item, verdict) {
+  await pool.query(
+    `UPDATE jax_media SET status=$3, filter_note=$4, filtered_at=NOW(), bytes = CASE WHEN $3 = 'removed' THEN NULL ELSE bytes END,
+       transcript_enc = $5, description_enc = $6, filter_batch = NULL, filter_custom_id = NULL, filter_prep_enc = NULL
+     WHERE device_id=$1 AND media_id=$2`,
+    [item.device_id, item.media_id, verdict.remove ? 'removed' : 'clean', verdict.note.slice(0, 500),
+     !verdict.remove && verdict.transcript ? seal(verdict.transcript) : null,
+     !verdict.remove && verdict.description ? seal(verdict.description) : null]
+  );
+}
+
+const failTry = (pool, item, msg) => pool.query(
+  `UPDATE jax_media SET filter_tries=filter_tries+1, filter_note=$3, filter_batch=NULL, filter_custom_id=NULL, filter_prep_enc=NULL WHERE device_id=$1 AND media_id=$2`,
+  [item.device_id, item.media_id, `error: ${msg}`.slice(0, 300)]
+);
+
+// Batches: submitted and read through the SDK client's own request helpers
+// (this SDK version's batch helpers send an outdated beta header).
+let batchOverride = null;
+export const setBatchApi = api => { batchOverride = api; }; // tests: { create(requests) -> id, get(id) -> { status, results? } }
+function batchApi(client) {
+  if (batchOverride) return batchOverride;
+  return {
+    async create(requests) {
+      return (await client.post('/v1/messages/batches', { body: { requests } })).id;
+    },
+    async get(id) {
+      const b = await client.get(`/v1/messages/batches/${id}`);
+      if (b.processing_status !== 'ended') return { status: b.processing_status };
+      const res = await client.get(b.results_url, { __binaryResponse: true });
+      const lines = (await res.text()).split('\n').filter(Boolean).map(l => JSON.parse(l));
+      return { status: 'ended', results: lines };
+    },
+  };
+}
+
+// Reads finished batches and saves their verdicts.
+async function collectBatches(pool, client) {
+  const { rows: batches } = await pool.query(`SELECT DISTINCT filter_batch FROM jax_media WHERE status='pending' AND filter_batch IS NOT NULL`);
+  const api = batchApi(client);
+  for (const { filter_batch: id } of batches) {
+    let b;
+    try { b = await api.get(id); } catch (e) { console.warn('[jax] batch check', id, e.message); continue; }
+    if (b.status !== 'ended') continue;
+    const byId = new Map(b.results.map(r => [r.custom_id, r.result]));
+    const { rows: items } = await pool.query(`SELECT device_id, media_id, filter_custom_id, filter_prep_enc FROM jax_media WHERE filter_batch=$1 AND status='pending'`, [id]);
+    for (const item of items) {
+      const r = byId.get(item.filter_custom_id);
+      if (!r || r.type === 'canceled' || r.type === 'expired') { await failTry(pool, item, `batch ${r ? r.type : 'missing'}`); continue; }
+      if (r.type === 'errored') { await failTry(pool, item, `batch errored: ${r.error?.error?.type || r.error?.type || 'unknown'}`); continue; }
+      const m = r.message;
+      const outcome = m.stop_reason === 'refusal' ? { refusal: true } : { text: m.content.find(c => c.type === 'text')?.text ?? '' };
+      await saveVerdict(pool, item, finish(open(item.filter_prep_enc), outcome));
+    }
+  }
 }
 
 let filtering = false;
@@ -311,12 +343,15 @@ async function filterPending(pool) {
   if (filtering || !pool) return;
   filtering = true;
   try {
+    const client = checkOverride || batchOverride ? {} : await claude();
+    if (!client) return; // not configured: everything stays pending, never used
+    if (BATCH()) await collectBatches(pool, client);
     const { rows } = await pool.query(
       `SELECT device_id, media_id, kind, mime, bytes, encrypted, metadata_stripped, recorded_at FROM jax_media
-       WHERE status='pending' AND filter_tries < 5 ORDER BY received_at LIMIT 3`
+       WHERE status='pending' AND filter_batch IS NULL AND filter_tries < 5 ORDER BY received_at LIMIT ${BATCH() ? 20 : 3}`
     );
+    const toBatch = [];
     for (const item of rows) {
-      let verdict = null;
       if (item.bytes && item.encrypted) item.bytes = openBytes(item.bytes);
       if (isHealthMedia(item.kind)) await audit(pool, { actor: 'filter', action: 'read', dataKind: item.kind, deviceId: item.device_id, detail: `AI filter check of ${item.media_id}` });
       if ((IMAGE_KINDS.has(item.kind) || VIDEO_KINDS.has(item.kind)) && !item.metadata_stripped && item.bytes) {
@@ -329,21 +364,28 @@ async function filterPending(pool) {
       try {
         // Family computers: as many people as family members who had agreed when it was recorded.
         const family = await familySizeAt(pool, item.device_id, item.recorded_at).catch(() => 0);
-        verdict = await checkItem(item, Math.max(1, family));
+        const p = await prepare(item, Math.max(1, family));
+        if (!p) continue; // e.g. no Deepgram key yet: stays pending
+        if (p.verdict) { await saveVerdict(pool, item, p.verdict); continue; }
+        if (BATCH()) { toBatch.push({ item, ...p }); continue; }
+        await saveVerdict(pool, item, finish(p.prep, await sendNow(client, p.params)));
       } catch (e) {
         console.warn('[jax] filter error', item.media_id, e.message);
-        await pool.query(`UPDATE jax_media SET filter_tries=filter_tries+1, filter_note=$3 WHERE device_id=$1 AND media_id=$2`, [item.device_id, item.media_id, `error: ${e.message}`.slice(0, 300)]);
-        continue;
+        await failTry(pool, item, e.message);
       }
-      if (!verdict) continue; // services not configured: stays pending, never used
-      await pool.query(
-        `UPDATE jax_media SET status=$3, filter_note=$4, filtered_at=NOW(), bytes = CASE WHEN $3 = 'removed' THEN NULL ELSE bytes END,
-           transcript_enc = $5, description_enc = $6
-         WHERE device_id=$1 AND media_id=$2`,
-        [item.device_id, item.media_id, verdict.remove ? 'removed' : 'clean', verdict.note.slice(0, 500),
-         !verdict.remove && verdict.transcript ? seal(verdict.transcript) : null,
-         !verdict.remove && verdict.description ? seal(verdict.description) : null]
-      );
+    }
+    if (toBatch.length) {
+      const requests = toBatch.map((x, i) => ({ custom_id: `item-${i}`, params: x.params }));
+      try {
+        const id = await batchApi(client).create(requests);
+        for (const [i, x] of toBatch.entries()) {
+          await pool.query(`UPDATE jax_media SET filter_batch=$3, filter_custom_id=$4, filter_prep_enc=$5 WHERE device_id=$1 AND media_id=$2`,
+            [x.item.device_id, x.item.media_id, id, `item-${i}`, seal(x.prep)]);
+        }
+      } catch (e) {
+        console.warn('[jax] batch submit failed', e.message);
+        for (const x of toBatch) await failTry(pool, x.item, `batch submit: ${e.message}`);
+      }
     }
   } finally {
     filtering = false;
@@ -412,3 +454,5 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
   // Keep working through anything still waiting (e.g. after keys are added).
   setInterval(() => filterPending(getPool()).catch(e => console.error('[jax] filter', e.message)), 2 * 60 * 1000).unref();
 }
+
+export const runFilterOnce = filterPending; // tests and manual runs

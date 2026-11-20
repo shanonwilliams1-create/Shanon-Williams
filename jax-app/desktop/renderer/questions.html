@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <title>Brantvale Jax — Questions</title>
+    <style>
+      :root { color-scheme: light; }
+      body { font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #0f172a; }
+      .wrap { max-width: 580px; margin: 0 auto; padding: 22px; }
+      h1 { font-size: 24px; margin: 0 0 6px; }
+      .lead { color: #475569; font-size: 16px; margin: 0 0 14px; line-height: 1.5; }
+      .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; }
+      .for { display: inline-block; background: #fef3c7; color: #92400e; font-weight: 700; border-radius: 99px; padding: 2px 12px; font-size: 14px; margin-bottom: 8px; }
+      .about { color: #475569; font-size: 15px; margin: 0 0 6px; }
+      .prompt { font-size: 20px; font-weight: 700; line-height: 1.35; margin: 0 0 12px; }
+      .choice { display: block; width: 100%; text-align: left; border: 2px solid #cbd5e1; background: #fff; border-radius: 10px; padding: 12px 14px; font-size: 17px; margin: 0 0 8px; cursor: pointer; }
+      .choice.on { border-color: #1d4ed8; background: #eff6ff; font-weight: 700; }
+      label { display: block; font-size: 16px; font-weight: 600; margin: 10px 0 6px; }
+      .worth { color: #15803d; font-weight: 700; }
+      textarea { width: 100%; box-sizing: border-box; min-height: 90px; font-size: 17px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-family: inherit; }
+      .row { display: flex; gap: 10px; margin-top: 10px; }
+      button.send, button.skip { flex: 1; border-radius: 10px; padding: 13px; font-size: 17px; font-weight: 700; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; }
+      button.send { background: #1d4ed8; color: #fff; border: none; } button.send:disabled { background: #94a3b8; cursor: default; }
+      .done { color: #15803d; font-weight: 700; font-size: 17px; }
+      .err { color: #b42318; } .empty { color: #64748b; font-size: 17px; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>Questions</h1>
+      <p class="lead">Pick an answer, and add your own words if you want. <span class="worth">Written answers earn more.</span></p>
+      <div id="list"><p class="empty">Loading…</p></div>
+    </div>
+    <script>
+      const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+      function card(q) {
+        const c = el('div', 'card');
+        if (q.forName) c.appendChild(el('div', 'for', `For ${q.forName} — only ${q.forName} should answer`));
+        if (q.about) c.appendChild(el('p', 'about', q.about));
+        c.appendChild(el('p', 'prompt', q.prompt));
+        let picked = null;
+        const choices = q.kind === 'true_false' ? [['Yes', true], ['No', false]] : q.kind === 'multiple_choice' ? (q.choices || []).map((x) => [x, x]) : [];
+        const btns = choices.map(([label, value]) => {
+          const b = el('button', 'choice', label);
+          b.onclick = () => { picked = value; btns.forEach((x) => x.classList.toggle('on', x === b)); check(); };
+          c.appendChild(b);
+          return b;
+        });
+        const lab = el('label', null, q.kind === 'text' ? 'Your answer' : 'Add your own words (optional)');
+        const ta = el('textarea'); ta.maxLength = 5000; ta.oninput = check;
+        c.appendChild(lab); c.appendChild(ta);
+        const row = el('div', 'row');
+        const send = el('button', 'send', 'Send'); const skip = el('button', 'skip', 'Skip');
+        row.appendChild(skip); row.appendChild(send); c.appendChild(row);
+        const msg = el('p', 'err'); c.appendChild(msg);
+        function check() { send.disabled = q.kind === 'text' ? !ta.value.trim() : picked === null && !ta.value.trim(); }
+        check();
+        async function go(v, doneText) {
+          send.disabled = true; skip.disabled = true;
+          const r = await window.jaxQuestions.answer({ id: q.id, ...v });
+          if (r.error) { msg.textContent = r.error; skip.disabled = false; check(); return; }
+          c.textContent = ''; c.appendChild(el('p', 'done', doneText));
+        }
+        send.onclick = () => go(q.kind === 'text' ? { answer: ta.value } : { answer: picked, note: ta.value }, 'Thanks! Saved.');
+        skip.onclick = () => go({ skip: true }, 'Skipped.');
+        return c;
+      }
+      window.jaxQuestions.get().then((r) => {
+        const list = document.getElementById('list'); list.textContent = '';
+        if (r.error) return list.appendChild(el('p', 'err', `Could not load questions: ${r.error}`));
+        if (!r.questions.length) return list.appendChild(el('p', 'empty', 'No questions right now. Thanks!'));
+        r.questions.forEach((q) => list.appendChild(card(q)));
+      });
+    </script>
+  </body>
+</html>

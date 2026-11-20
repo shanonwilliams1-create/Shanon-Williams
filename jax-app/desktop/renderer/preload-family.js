@@ -6,5 +6,6 @@ contextBridge.exposeInMainWorld('jaxFamily', {
   code: () => ipcRenderer.invoke('family-code'),
   remove: (id) => ipcRenderer.invoke('family-remove', id),
   end: () => ipcRenderer.invoke('family-end'),
+  look: (id, look) => ipcRenderer.invoke('family-look', id, look),
   openPage: () => ipcRenderer.send('family-open-page'),
 });

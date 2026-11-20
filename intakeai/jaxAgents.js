@@ -157,10 +157,11 @@ async function loadDay(pool, deviceId, day, actor) {
   const { rows: s } = await pool.query(`SELECT kind, sampled_at, data_enc FROM jax_samples WHERE device_id=$1 AND sampled_at >= $2 AND sampled_at < $3 ORDER BY sampled_at`, [deviceId, from, to]);
   const samples = s.map(r => ({ kind: r.kind, at: new Date(r.sampled_at).getTime(), data: open(r.data_enc) }));
   const { rows: a } = await pool.query(
-    `SELECT a.question_id, a.topic, a.kind, a.answer_enc, a.skipped, a.answered_at, q.prompt, q.section, q.category
-     FROM jax_answers a LEFT JOIN jax_questions q USING (question_id)
+    `SELECT a.question_id, a.topic, a.kind, a.answer_enc, a.note_enc, a.skipped, a.answered_at,
+            COALESCE(q.prompt, aq.prompt) AS prompt, COALESCE(q.section, CASE WHEN aq.question_id IS NOT NULL THEN 'ai' END) AS section, q.category
+     FROM jax_answers a LEFT JOIN jax_questions q USING (question_id) LEFT JOIN jax_ai_questions aq ON aq.question_id = a.question_id
      WHERE a.device_id=$1 AND a.answered_at >= $2 AND a.answered_at < $3 ORDER BY a.answered_at`, [deviceId, from, to]);
-  const answers = a.map(r => ({ questionId: r.question_id, topic: r.topic, kind: r.kind, prompt: r.prompt, section: r.section, category: r.category, skipped: r.skipped, at: new Date(r.answered_at).getTime(), answer: r.answer_enc ? open(r.answer_enc) : null }));
+  const answers = a.map(r => ({ questionId: r.question_id, topic: r.topic, kind: r.kind, prompt: r.prompt, section: r.section, category: r.category, skipped: r.skipped, at: new Date(r.answered_at).getTime(), answer: r.answer_enc ? open(r.answer_enc) : null, note: r.note_enc ? open(r.note_enc) : null }));
   const { rows: m } = await pool.query(
     `SELECT media_id, kind, status, filter_note, transcript_enc, description_enc, recorded_at, received_at FROM jax_media WHERE device_id=$1 AND recorded_at >= $2 AND recorded_at < $3`, [deviceId, from, to]);
   const media = m.map(r => ({ id: r.media_id, kind: r.kind, status: r.status, note: r.filter_note, transcript: r.transcript_enc ? open(r.transcript_enc) : null, description: r.description_enc ? open(r.description_enc) : null, recordedAt: new Date(r.recorded_at).getTime(), receivedAt: new Date(r.received_at).getTime() }));

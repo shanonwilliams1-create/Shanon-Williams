@@ -21,7 +21,11 @@
       .main { background: #1d4ed8; color: #fff; border: none; }
       .main:disabled { background: #94a3b8; cursor: default; }
       .danger { color: #b42318; }
-      .person { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid #e5e7eb; font-size: 17px; }
+      .person { display: flex; justify-content: space-between; align-items: center; padding: 10px 0 4px; border-top: 1px solid #e5e7eb; font-size: 17px; }
+      .look { display: flex; gap: 8px; align-items: center; padding: 0 0 10px; }
+      .look input { flex: 1; font-size: 15px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; }
+      .look button { width: auto; margin: 0; padding: 8px 14px; font-size: 14px; }
+      .lookhelp { color: #64748b; font-size: 14px; margin: 0 0 8px; }
       .person:first-child { border-top: none; }
       .person button { width: auto; margin: 0; padding: 8px 14px; font-size: 14px; }
       .code { font-size: 46px; font-weight: 800; letter-spacing: 10px; text-align: center; margin: 8px 0; }
@@ -63,6 +67,7 @@
       <div id="fam" hidden>
         <div class="card">
           <h2>Who has said yes</h2>
+          <p class="lookhelp">Under each name, describe how to tell that person apart in the room (for example "older woman, short gray hair"). The AI uses these words to follow the right person. No face scanning.</p>
           <div id="people"></div>
         </div>
         <div class="card">
@@ -85,6 +90,7 @@
     </div>
     <script>
       const $ = (id) => document.getElementById(id);
+      let editing = false; // don't redraw the list while someone is typing a description
       const err = (m) => { $('err').hidden = !m; $('err').textContent = m || ''; };
       function show(h) {
         $('loading').hidden = true;
@@ -111,6 +117,21 @@
             row.appendChild(b);
           }
           box.appendChild(row);
+          const lk = document.createElement('div');
+          lk.className = 'look';
+          const inp = document.createElement('input');
+          inp.type = 'text'; inp.maxLength = 200; inp.placeholder = 'How to tell them apart…'; inp.value = m.look || '';
+          const save = document.createElement('button');
+          save.textContent = 'Save';
+          save.onclick = async () => {
+            save.disabled = true;
+            const r = await window.jaxFamily.look(m.id, inp.value);
+            if (r.error) { save.disabled = false; return err(r.error); }
+            err(''); editing = false; show(r.household);
+          };
+          inp.oninput = () => { editing = true; };
+          lk.appendChild(inp); lk.appendChild(save);
+          box.appendChild(lk);
         }
       }
       const check = () => ($('startBtn').disabled = !($('name').value.trim() && $('adult').checked && $('agree').checked));
@@ -136,7 +157,7 @@
       };
       $('pageBtn').onclick = () => window.jaxFamily.openPage();
       // Refresh the list every 10 seconds so new people show up while the window is open.
-      setInterval(async () => { const r = await window.jaxFamily.get(); if (!r.error && !$('fam').hidden) show(r.household); }, 10000);
+      setInterval(async () => { if (editing) return; const r = await window.jaxFamily.get(); if (!r.error && !$('fam').hidden) show(r.household); }, 10000);
       $('endBtn').onclick = async () => {
         if (!confirm('End the family? Everyone is removed, and clips with more than one person are deleted again.')) return;
         const r = await window.jaxFamily.end();

@@ -169,7 +169,7 @@ export function registerJaxDataRoutes(app, { getPool, ingestKey, codeMatches }) 
 
     if (kind === 'answers') {
       const { rows } = await pool.query(
-        `SELECT a.device_id, a.question_id, a.topic, a.kind, a.answer_enc, a.answered_at FROM jax_answers a
+        `SELECT a.device_id, a.question_id, a.topic, a.kind, a.answer_enc, a.note_enc, a.answered_at FROM jax_answers a
          WHERE NOT a.skipped AND a.answered_at >= $1 ORDER BY a.answered_at LIMIT $2`, [since, EXPORT_MAX]);
       const yes = {};
       for (const r of rows) {
@@ -178,7 +178,7 @@ export function registerJaxDataRoutes(app, { getPool, ingestKey, codeMatches }) 
           yes[r.topic] ||= await yesFor(r.topic);
           if (!yes[r.topic].has(r.device_id)) continue;
         }
-        out.push({ deviceId: r.device_id, questionId: r.question_id, topic: r.topic, answer: open(r.answer_enc), answeredAt: r.answered_at });
+        out.push({ deviceId: r.device_id, questionId: r.question_id, topic: r.topic, answer: open(r.answer_enc), note: r.note_enc ? open(r.note_enc) : null, answeredAt: r.answered_at });
       }
       const health = out.filter(o => isHealthTopic(o.topic)).length;
       if (health) await audit(pool, { actor, action: 'export', dataKind: 'health_answers', records: health });
