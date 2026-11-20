@@ -26,6 +26,9 @@ module.exports = {
   VIDEO_BITS: 700_000, // ~55 MB for 10 minutes, under the server's 80 MB limit
   AUDIO_BITS: 64_000,
 
+  // Family members open this page on their own phone to join and agree.
+  FAMILY_PAGE_URL: process.env.JAX_FAMILY_PAGE_URL || 'https://intakeai-production.up.railway.app/jax/family',
+
   // Event types — exactly the set the server accepts and the agents understand.
   //   APP_FOREGROUND / APP_BACKGROUND  -> which app is in focus, and for how long
   //   SCREEN_ON / SCREEN_OFF           -> at the keyboard vs away/asleep

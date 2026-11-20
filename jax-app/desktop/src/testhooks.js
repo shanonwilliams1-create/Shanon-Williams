@@ -54,3 +54,49 @@ module.exports.stopClipTest = async function () {
   await wait(2000);
   log('after stop, still recording:', recording.isRecording());
 };
+
+// JAX_TEST_FAMILY: start a family in the Family window, have "Mama" join with
+// a code (as her phone would), then check a background clip runs while nobody
+// is at the keyboard, shows the red sign, and that its Stop button throws the
+// clip away. The next clip is left to finish and upload.
+module.exports.familyTest = async function () {
+  if (process.env.JAX_TEST_PRELOAD) require('electron').session.defaultSession.setPreloads([process.env.JAX_TEST_PRELOAD]);
+  const family = require('./family');
+  const { API_BASE } = require('./config');
+  const js = (win, code) => win.webContents.executeJavaScript(code);
+  const find = (t) => BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.getTitle().includes(t));
+  await wait(1500);
+  family.open();
+  await wait(2000);
+  const w = find('Family');
+  log('start screen shown (want true):', await js(w, `!document.getElementById('start').hidden`));
+  log('start disabled before ticks (want true):', await js(w, `document.getElementById('startBtn').disabled`));
+  await js(w, `const n=document.getElementById('name'); n.value='Shanon'; n.oninput(); document.getElementById('adult').click(); document.getElementById('agree').click(); document.getElementById('startBtn').click()`);
+  await wait(1500);
+  log('family shown (want true):', await js(w, `!document.getElementById('fam').hidden`), '| people:', await js(w, `document.getElementById('people').innerText`));
+  await js(w, `document.getElementById('codeBtn').click()`);
+  await wait(1000);
+  const code = await js(w, `document.getElementById('code').textContent`);
+  log('code:', code);
+  const r = await fetch(`${API_BASE}/family/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name: 'Mama', adult: true, agree: true }) });
+  log('Mama joined:', r.status);
+  await wait(11000);
+  log('people after refresh:', JSON.stringify(await js(w, `document.getElementById('people').innerText`)));
+  await w.capturePage().then((img) => require('fs').writeFileSync(process.env.JAX_TEST_SHOTS + '/family.png', img.toPNG()));
+  w.close();
+  log('family on (want true):', family.isOn());
+
+  require('electron').ipcMain.on('clip-done', (_e, r) => log('clip-done:', JSON.stringify(r)));
+  while (!recording.clipRunning()) await wait(200);
+  log('clip started with nobody at keyboard; tray red:', recording.isRecording());
+  await wait(1500);
+  log('still recording:', recording.isRecording());
+  log('windows:', JSON.stringify(BrowserWindow.getAllWindows().map((x) => [x.getTitle(), x.isVisible(), x.webContents.getURL().split('/').pop()])));
+  const sign = find('recording');
+  log('red sign shown (want true):', !!sign && sign.isVisible(), '| on top:', sign?.isAlwaysOnTop());
+  await sign.capturePage().then((img) => require('fs').writeFileSync(process.env.JAX_TEST_SHOTS + '/sign.png', img.toPNG()));
+  await js(sign, `document.getElementById('stop').click()`);
+  await wait(2000);
+  log('after Stop: recording (want false):', recording.isRecording(), '| sign gone (want true):', !find('recording'));
+  log('queued uploads after Stop (want 0):', require('./store').getMediaQueue().length);
+};

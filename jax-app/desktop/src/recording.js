@@ -6,6 +6,11 @@
 //     minutes, only while the person is at the keyboard. The tray icon is red
 //     and a notice shows for every clip; the person can stop it (and it is
 //     thrown away) from the tray.
+//   - Family mode (family.js): when a family is set up, background clips may
+//     also run while nobody is at the keyboard (the computer can face the
+//     room), but never while it is locked or asleep.
+//   - Every clip shows a red "Recording" sign on screen, on top of everything,
+//     with a big Stop button anyone in the room can press.
 // Files go through the same upload and AI filter as the phone (media.js).
 const path = require('path');
 const { BrowserWindow, ipcMain, session, Notification, powerMonitor } = require('electron');
@@ -17,8 +22,8 @@ const media = require('./media');
 const page = (name) => path.join(__dirname, '..', 'renderer', name);
 const preload = page('preload-rec.js');
 
-let hooks = null; // { hasConsent, isPaused, onChange }
-let recordWin = null, settingsWin = null, bgWin = null;
+let hooks = null; // { hasConsent, isPaused, onChange, familyOn }
+let recordWin = null, settingsWin = null, bgWin = null, signWin = null;
 let manualRecording = false;
 let clipRunning = false;
 let nextClipAt = 0;
@@ -28,13 +33,14 @@ const isRecording = () => manualRecording || clipRunning;
 const allowed = () => hooks.hasConsent() && !hooks.isPaused();
 
 function win(file, opts) {
+  const [name, hash] = file.split('#');
   const w = new BrowserWindow({
     resizable: false, title: 'Brantvale Jax', icon: page('../assets/tray.png'),
     webPreferences: { preload, contextIsolation: true, nodeIntegration: false, sandbox: true, ...(opts.web || {}) },
     ...opts.win,
   });
   w.setMenuBarVisibility(false);
-  w.loadFile(page(file));
+  w.loadFile(page(name), hash ? { hash } : undefined);
   return w;
 }
 
@@ -72,7 +78,7 @@ function mediaAllowed(wc) {
 function ensureBgWin() {
   if (bgWin) return bgWin;
   bgWin = win('background.html', { win: { show: false, skipTaskbar: true }, web: { backgroundThrottling: false } });
-  bgWin.on('closed', () => { bgWin = null; clipRunning = false; hooks.onChange(); });
+  bgWin.on('closed', () => { bgWin = null; clipRunning = false; hideSign(); hooks.onChange(); });
   return bgWin;
 }
 
@@ -83,7 +89,9 @@ function scheduleFirst() {
 function tick() {
   const s = store.getRecording();
   if (s.background === 'off' || !allowed() || isRecording()) return;
-  if (!collectors.isActive()) return; // only while the person is at the keyboard
+  // Only while the person is at the keyboard; in family mode, whenever the
+  // computer is awake and unlocked.
+  if (!(hooks.familyOn() ? collectors.isAwake() : collectors.isActive())) return;
   if (Date.now() < nextClipAt) return;
   startClip(s.background);
 }
@@ -93,6 +101,7 @@ function startClip(type) {
   const send = () => w.webContents.send('clip-start', { type, ms: cfg.BG_CLIP_MS, videoBits: cfg.VIDEO_BITS, audioBits: cfg.AUDIO_BITS });
   clipRunning = true;
   nextClipAt = Date.now() + cfg.BG_EVERY_MS;
+  showSign(type);
   hooks.onChange();
   if (Notification.isSupported()) {
     new Notification({
@@ -107,6 +116,25 @@ function startClip(type) {
 
 function stopClip() {
   if (clipRunning && bgWin) bgWin.webContents.send('clip-stop');
+}
+
+// Red "Recording" sign with a Stop button, on top of everything, top-right.
+function showSign(type) {
+  if (signWin) return;
+  const { screen } = require('electron');
+  const { workArea } = screen.getPrimaryDisplay();
+  const width = 340, height = 150;
+  signWin = win(`sign.html#${type}`, { win: {
+    width, height, x: workArea.x + workArea.width - width - 16, y: workArea.y + 16,
+    frame: false, alwaysOnTop: true, skipTaskbar: true, focusable: true, show: false,
+  } });
+  signWin.setAlwaysOnTop(true, 'screen-saver');
+  signWin.once('ready-to-show', () => signWin?.showInactive());
+  signWin.on('closed', () => (signWin = null));
+}
+function hideSign() {
+  signWin?.destroy();
+  signWin = null;
 }
 
 // ── Setup ────────────────────────────────────────────────────────────────────
@@ -143,7 +171,8 @@ function init(h) {
   });
   ipcMain.on('rec-active', (e, on) => { if (recordWin && e.sender === recordWin.webContents) setManual(on); });
   ipcMain.on('rec-close', (e) => BrowserWindow.fromWebContents(e.sender)?.close());
-  ipcMain.on('clip-done', () => { clipRunning = false; hooks.onChange(); });
+  ipcMain.on('clip-done', () => { clipRunning = false; hideSign(); hooks.onChange(); });
+  ipcMain.on('rec-stop-clip', (e) => { if (signWin && e.sender === signWin.webContents) stopClip(); });
 
   // Never keep recording through a lock, sleep or shutdown.
   for (const ev of ['lock-screen', 'suspend', 'shutdown']) powerMonitor.on(ev, stopClip);

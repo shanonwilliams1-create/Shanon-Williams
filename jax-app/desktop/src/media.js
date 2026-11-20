@@ -87,4 +87,4 @@ async function sendSettings() {
   } catch {}
 }
 
-module.exports = { saveRecording, uploadMedia, sendSettings };
+module.exports = { saveRecording, uploadMedia, sendSettings, headers };

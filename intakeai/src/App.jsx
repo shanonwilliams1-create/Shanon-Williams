@@ -39,6 +39,7 @@ import ContactPage from './pages/ContactPage.jsx';
 import WorldNewsPage from './pages/WorldNewsPage.jsx';
 import AdvertisePage from './pages/AdvertisePage.jsx';
 import JaxPage from './pages/JaxPage.jsx';
+import JaxFamilyPage from './pages/JaxFamilyPage.jsx';
 
 export default function App() {
   return (
@@ -64,6 +65,7 @@ export default function App() {
         <Route path="/membership"      element={<MembershipPage />} />
         <Route path="/world-news"      element={<WorldNewsPage />} />
         <Route path="/jax"            element={<JaxPage />} />
+        <Route path="/jax/family"     element={<JaxFamilyPage />} />
         <Route path="/advertise"       element={<AdvertisePage />} />
         <Route path="/refer"          element={<ReferralPage />} />
         <Route path="/order-cover"    element={<CoverOrderPage />} />

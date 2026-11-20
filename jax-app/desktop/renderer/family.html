@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <title>Brantvale Jax — Family</title>
+    <style>
+      :root { color-scheme: light; }
+      [hidden] { display: none !important; }
+      body { font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #0f172a; }
+      .wrap { max-width: 580px; margin: 0 auto; padding: 24px; }
+      h1 { font-size: 24px; margin: 0 0 6px; }
+      h2 { font-size: 18px; margin: 0 0 8px; }
+      p, li { font-size: 16px; line-height: 1.55; margin: 6px 0; }
+      .lead { color: #475569; }
+      .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
+      label { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; font-size: 16px; cursor: pointer; }
+      input[type=checkbox] { margin-top: 3px; width: 20px; height: 20px; }
+      input[type=text] { width: 100%; box-sizing: border-box; font-size: 18px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; margin: 4px 0 8px; }
+      button { width: 100%; border-radius: 10px; padding: 14px; font-size: 17px; font-weight: 700; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; margin-top: 8px; }
+      .main { background: #1d4ed8; color: #fff; border: none; }
+      .main:disabled { background: #94a3b8; cursor: default; }
+      .danger { color: #b42318; }
+      .person { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid #e5e7eb; font-size: 17px; }
+      .person:first-child { border-top: none; }
+      .person button { width: auto; margin: 0; padding: 8px 14px; font-size: 14px; }
+      .code { font-size: 46px; font-weight: 800; letter-spacing: 10px; text-align: center; margin: 8px 0; }
+      .err { color: #b42318; font-weight: 600; }
+      .muted { color: #64748b; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>Family</h1>
+      <p class="lead">Record the whole family together. Every adult says yes for themselves.</p>
+      <p class="err" id="err" hidden></p>
+      <p id="loading">Loading…</p>
+
+      <!-- No family yet -->
+      <div id="start" hidden>
+        <div class="card">
+          <h2>How it works</h2>
+          <ul>
+            <li>You say yes here, on this computer.</li>
+            <li>Each other adult says yes on <b>their own phone</b>, with a code from this window.</li>
+            <li>Then background clips can record the room even when nobody is at the keyboard. Never when the computer is locked or asleep.</li>
+            <li>A red <b>Recording</b> sign with a <b>Stop</b> button shows on screen during every clip. Anyone can press Stop.</li>
+            <li>The AI check deletes any clip with a child, or with more people than the family.</li>
+            <li>If a visitor comes over, press Stop, or pause Jax from the tray icon.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h2>You</h2>
+          <p class="muted">Your first name</p>
+          <input type="text" id="name" maxlength="40" />
+          <label><input type="checkbox" id="adult" /> I am 18 or older.</label>
+          <label><input type="checkbox" id="agree" /> I agree to be recorded by this computer, as explained above.</label>
+          <button class="main" id="startBtn" disabled>Start a family</button>
+        </div>
+      </div>
+
+      <!-- Family set up -->
+      <div id="fam" hidden>
+        <div class="card">
+          <h2>Who has said yes</h2>
+          <div id="people"></div>
+        </div>
+        <div class="card">
+          <h2>Add a family member</h2>
+          <p>Each person does this on <b>their own phone</b>:</p>
+          <ol>
+            <li>Open <b id="url"></b></li>
+            <li>Type the code below, their name, and tap <b>I agree</b>.</li>
+          </ol>
+          <div class="code" id="code" hidden></div>
+          <p class="muted" id="codeNote" hidden>One person per code. Works for 24 hours.</p>
+          <button class="main" id="codeBtn">Get a code</button>
+          <button id="pageBtn">Open the page on this computer</button>
+        </div>
+        <div class="card">
+          <p class="muted">Recording settings (tray icon) still control whether background clips are on, and sound or video.</p>
+          <button class="danger" id="endBtn">End the family</button>
+        </div>
+      </div>
+    </div>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const err = (m) => { $('err').hidden = !m; $('err').textContent = m || ''; };
+      function show(h) {
+        $('loading').hidden = true;
+        $('start').hidden = !!h;
+        $('fam').hidden = !h;
+        if (!h) return;
+        const box = $('people');
+        box.textContent = '';
+        for (const m of h.members) {
+          const row = document.createElement('div');
+          row.className = 'person';
+          const n = document.createElement('span');
+          n.textContent = `✅ ${m.name}${m.role === 'owner' ? ' (you, this computer)' : ''}${m.phoneLinked ? ' · phone linked' : ''}`;
+          row.appendChild(n);
+          if (m.role !== 'owner') {
+            const b = document.createElement('button');
+            b.textContent = 'Remove';
+            b.onclick = async () => {
+              if (!confirm(`Remove ${m.name} from the family?`)) return;
+              const r = await window.jaxFamily.remove(m.id);
+              if (r.error) return err(r.error);
+              err(''); show(r.household);
+            };
+            row.appendChild(b);
+          }
+          box.appendChild(row);
+        }
+      }
+      const check = () => ($('startBtn').disabled = !($('name').value.trim() && $('adult').checked && $('agree').checked));
+      ['name', 'adult', 'agree'].forEach((id) => ($(id).oninput = $(id).onchange = check));
+
+      window.jaxFamily.get().then((r) => {
+        if (r.error) { $('loading').textContent = 'Could not reach the server. Check the internet and open this window again.'; return err(r.error); }
+        $('url').textContent = r.pageUrl.replace(/^https?:\/\//, '');
+        show(r.household);
+      });
+      $('startBtn').onclick = async () => {
+        $('startBtn').disabled = true;
+        const r = await window.jaxFamily.start({ name: $('name').value.trim(), adult: $('adult').checked, agree: $('agree').checked });
+        if (r.error) { check(); return err(r.error); }
+        err(''); show(r.household);
+      };
+      $('codeBtn').onclick = async () => {
+        const r = await window.jaxFamily.code();
+        if (r.error) return err(r.error);
+        err('');
+        $('code').textContent = r.code; $('code').hidden = false; $('codeNote').hidden = false;
+        $('codeBtn').textContent = 'Get a new code';
+      };
+      $('pageBtn').onclick = () => window.jaxFamily.openPage();
+      // Refresh the list every 10 seconds so new people show up while the window is open.
+      setInterval(async () => { const r = await window.jaxFamily.get(); if (!r.error && !$('fam').hidden) show(r.household); }, 10000);
+      $('endBtn').onclick = async () => {
+        if (!confirm('End the family? Everyone is removed, and clips with more than one person are deleted again.')) return;
+        const r = await window.jaxFamily.end();
+        if (r.error) return err(r.error);
+        err(''); show(null);
+      };
+    </script>
+  </body>
+</html>

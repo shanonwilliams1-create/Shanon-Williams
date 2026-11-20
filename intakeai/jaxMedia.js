@@ -15,6 +15,9 @@
 //   - any recording with more than one speaker (Deepgram speaker detection), so
 //     other people's voices are never kept
 //   - any recording whose transcript Claude judges to involve a child
+// Family computers (jaxFamily.js): a recording may hold as many people and
+// voices as there were family members who had each agreed at the time. More
+// than that, or any child, and it is still removed.
 // If the filter can't run (no API keys, no ffmpeg), files simply stay pending.
 // Nobody at Brantvale views the files; only these automated checks touch them.
 
@@ -23,6 +26,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
+import { familySizeAt } from './jaxFamily.js';
 import { audit, isHealthMedia, isHealthSample, open, openBytes, seal, sealBytes } from './jaxSecure.js';
 
 const SAMPLE_KINDS = new Set(['location', 'steps', 'motion', 'wearable_heart_rate', 'wearable_steps', 'wearable_sleep']);
@@ -145,8 +149,8 @@ const IMAGE_SCHEMA = {
 // AI service is not configured (the caller leaves the item pending).
 let imageOverride = null;
 export const setImageChecker = fn => { imageOverride = fn; }; // tests
-async function checkImage(bytes, mime = 'image/jpeg') {
-  if (imageOverride) return imageOverride(bytes, mime);
+async function checkImage(bytes, mime = 'image/jpeg', maxPeople = 1) {
+  if (imageOverride) return imageOverride(bytes, mime, maxPeople);
   const client = await claude();
   if (!client) return null;
   const mt = /^image\/(jpeg|png|webp)$/.test(mime) ? mime : 'image/jpeg';
@@ -170,10 +174,10 @@ async function checkImage(bytes, mime = 'image/jpeg') {
   if (response.stop_reason === 'refusal') return { remove: true, note: 'model declined; removed to be safe' };
   try {
     const o = JSON.parse(response.content.find(b => b.type === 'text')?.text ?? '');
-    const why = [o.child_present !== false && 'a child', o.people_count > 1 && `${o.people_count} people`, o.nudity && 'nudity', o.personal_document && 'a personal document'].filter(Boolean);
+    const why = [o.child_present !== false && 'a child', o.people_count > maxPeople && `${o.people_count} people`, o.nudity && 'nudity', o.personal_document && 'a personal document'].filter(Boolean);
     return why.length
       ? { remove: true, note: `removed: ${why.join(', ')}` }
-      : { remove: false, note: o.people_count === 1 ? 'one person, no child' : 'no people',
+      : { remove: false, note: o.people_count > 1 ? `${o.people_count} family members, no child` : o.people_count === 1 ? 'one person, no child' : 'no people',
           caption: String(o.caption || '').slice(0, 300), tags: (o.tags || []).slice(0, 8).map(t => String(t).slice(0, 40)) };
   } catch {
     return { remove: true, note: 'unreadable answer; removed to be safe' };
@@ -256,32 +260,34 @@ async function splitVideo(bytes) {
   }
 }
 
-async function checkAudio(bytes, mime) {
+async function checkAudio(bytes, mime, maxVoices = 1) {
   const t = await transcribe(bytes, mime);
   if (!t) return null;
-  if (t.speakers > 1) return { remove: true, note: `${t.speakers} voices detected; other people's voices are not kept` };
+  if (t.speakers > maxVoices) return { remove: true, note: `${t.speakers} voices detected; other people's voices are not kept` };
   if (t.transcript.trim()) {
     const c = await transcriptHasChild(t.transcript);
     if (!c) return null;
     if (c.child) return { remove: true, note: `child: ${c.note}` };
   }
-  return { remove: false, note: t.transcript.trim() ? 'one voice, no child' : 'no speech', transcript: t.transcript.trim() || null };
+  const voices = t.speakers > 1 ? `${t.speakers} family voices, no child` : 'one voice, no child';
+  return { remove: false, note: t.transcript.trim() ? voices : 'no speech', transcript: t.transcript.trim() || null };
 }
 
 // Returns { remove, note }, or null when a needed service isn't available yet.
-async function checkItem(item) {
+// maxPeople: 1, or the family size for a family computer (jaxFamily.js).
+async function checkItem(item, maxPeople = 1) {
   if (IMAGE_KINDS.has(item.kind)) {
-    const c = await checkImage(item.bytes, item.mime);
+    const c = await checkImage(item.bytes, item.mime, maxPeople);
     return c && { ...c, description: c.remove ? null : { caption: c.caption, tags: c.tags } };
   }
-  if (item.kind === 'microphone' || item.kind === 'sleep_sounds') return checkAudio(item.bytes, item.mime);
+  if (item.kind === 'microphone' || item.kind === 'sleep_sounds') return checkAudio(item.bytes, item.mime, maxPeople);
   if (VIDEO_KINDS.has(item.kind)) {
     let parts;
     try { parts = await splitVideo(item.bytes); } catch (e) { console.warn('[jax] ffmpeg unavailable:', e.message); return null; }
     if (!parts.frames.length) return { remove: true, note: 'could not read video frames; removed to be safe' };
     const captions = [], tags = new Set();
     for (const f of parts.frames) {
-      const c = await checkImage(f);
+      const c = await checkImage(f, 'image/jpeg', maxPeople);
       if (!c) return null;
       if (c.remove) return { remove: true, note: `${c.note} (in video)` };
       if (c.caption) captions.push(c.caption);
@@ -289,12 +295,12 @@ async function checkItem(item) {
     }
     let transcript = null;
     if (parts.audio) {
-      const a = await checkAudio(parts.audio, 'audio/mp4');
+      const a = await checkAudio(parts.audio, 'audio/mp4', maxPeople);
       if (!a) return null;
       if (a.remove) return a;
       transcript = a.transcript ?? null;
     }
-    return { remove: false, note: 'passed: at most one person and one voice, no child',
+    return { remove: false, note: maxPeople > 1 ? `passed: at most ${maxPeople} family members, no child` : 'passed: at most one person and one voice, no child',
       transcript, description: { caption: captions.slice(0, 3).join(' Then: '), tags: [...tags].slice(0, 12) } };
   }
   return { remove: true, note: 'unknown kind' };
@@ -306,7 +312,7 @@ async function filterPending(pool) {
   filtering = true;
   try {
     const { rows } = await pool.query(
-      `SELECT device_id, media_id, kind, mime, bytes, encrypted, metadata_stripped FROM jax_media
+      `SELECT device_id, media_id, kind, mime, bytes, encrypted, metadata_stripped, recorded_at FROM jax_media
        WHERE status='pending' AND filter_tries < 5 ORDER BY received_at LIMIT 3`
     );
     for (const item of rows) {
@@ -321,7 +327,9 @@ async function filterPending(pool) {
           [item.device_id, item.media_id, sealBytes(clean.bytes), clean.mime, clean.bytes.length]);
       }
       try {
-        verdict = await checkItem(item);
+        // Family computers: as many people as family members who had agreed when it was recorded.
+        const family = await familySizeAt(pool, item.device_id, item.recorded_at).catch(() => 0);
+        verdict = await checkItem(item, Math.max(1, family));
       } catch (e) {
         console.warn('[jax] filter error', item.media_id, e.message);
         await pool.query(`UPDATE jax_media SET filter_tries=filter_tries+1, filter_note=$3 WHERE device_id=$1 AND media_id=$2`, [item.device_id, item.media_id, `error: ${e.message}`.slice(0, 300)]);

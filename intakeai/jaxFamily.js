@@ -1,0 +1,236 @@
+// Brantvale Jax: family (household) recording.
+//
+// A Jax computer can set up a family. The computer's owner agrees on the
+// computer. Every other adult joins for themselves: the computer shows a
+// one-time code, and the person enters it on the /jax/family page on their own
+// phone, with their own name and their own "I agree". Nobody can agree for
+// someone else.
+//
+// What it changes: recordings from a family computer may hold as many people
+// (and voices) as there are family members who had agreed at the time of the
+// recording. More people than that, or any child, and the AI filter still
+// deletes the recording. Any member can leave at any time from the same page,
+// and the owner can remove anyone from the computer.
+
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
+import { makeJaxDeviceAuth } from './jaxStudy.js';
+import { audit } from './jaxSecure.js';
+
+export const FAMILY_CONSENT_VERSION = '1';
+const CODE_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_MEMBERS = 8;
+const DEVICE_RE = /^[A-Z0-9-]{3,40}$/;
+const sha = s => createHash('sha256').update(String(s)).digest();
+const cleanName = n => String(n ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40);
+
+export async function ensureJaxFamilyTables(pool) {
+  if (!pool) return;
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS jax_households (
+        household_id  UUID PRIMARY KEY,
+        owner_device  TEXT NOT NULL,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        ended_at      TIMESTAMPTZ
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_jax_households_owner ON jax_households(owner_device) WHERE ended_at IS NULL;
+      CREATE TABLE IF NOT EXISTS jax_household_members (
+        member_id        UUID PRIMARY KEY,
+        household_id     UUID NOT NULL,
+        name             TEXT NOT NULL,
+        role             TEXT NOT NULL,
+        phone_device_id  TEXT,
+        leave_hash       BYTEA,
+        consent_version  TEXT NOT NULL,
+        joined_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        left_at          TIMESTAMPTZ,
+        left_reason      TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_jax_household_members ON jax_household_members(household_id);
+      CREATE TABLE IF NOT EXISTS jax_household_codes (
+        code          TEXT PRIMARY KEY,
+        household_id  UUID NOT NULL,
+        expires_at    TIMESTAMPTZ NOT NULL,
+        used_at       TIMESTAMPTZ
+      );
+    `);
+  } catch (e) {
+    console.error('[jax] family table setup failed:', e.message);
+  }
+}
+
+// How many family members had agreed (and not left) at the time of a recording
+// from this device. 0 when the device has no family: the normal one-person rule applies.
+export async function familySizeAt(pool, deviceId, at) {
+  const { rows } = await pool.query(
+    `SELECT COUNT(*)::int AS n FROM jax_household_members m JOIN jax_households h USING (household_id)
+     WHERE h.owner_device=$1 AND h.created_at <= $2 AND (h.ended_at IS NULL OR h.ended_at > $2)
+       AND m.joined_at <= $2 AND (m.left_at IS NULL OR m.left_at > $2)`,
+    [deviceId, at]
+  );
+  return rows[0]?.n || 0;
+}
+
+async function activeHousehold(pool, deviceId) {
+  const { rows } = await pool.query(`SELECT household_id, created_at FROM jax_households WHERE owner_device=$1 AND ended_at IS NULL`, [deviceId]);
+  return rows[0] || null;
+}
+
+async function members(pool, householdId) {
+  const { rows } = await pool.query(
+    `SELECT member_id, name, role, phone_device_id, joined_at FROM jax_household_members
+     WHERE household_id=$1 AND left_at IS NULL ORDER BY joined_at`,
+    [householdId]
+  );
+  return rows.map(r => ({ id: r.member_id, name: r.name, role: r.role, phoneLinked: !!r.phone_device_id, joinedAt: r.joined_at }));
+}
+
+// Simple per-IP limit for the public join/leave routes (guessing codes).
+const tries = new Map();
+function tooMany(ip) {
+  const now = Date.now();
+  for (const [k, v] of tries) if (now - v.start > 15 * 60 * 1000) tries.delete(k);
+  const t = tries.get(ip) || { start: now, n: 0 };
+  t.n++;
+  tries.set(ip, t);
+  return t.n > 20;
+}
+
+export function registerJaxFamilyRoutes(app, { getPool, ingestKey, codeMatches }) {
+  const device = makeJaxDeviceAuth({ getPool, ingestKey, codeMatches });
+  const wrap = fn => async (req, res) => {
+    try { await fn(req, res); } catch (e) { console.error('[jax] family', e.message); if (!res.headersSent) res.status(500).json({ error: 'Server error' }); }
+  };
+  const view = async (pool, h) => (h ? { household: { id: h.household_id, createdAt: h.created_at, members: await members(pool, h.household_id) } } : { household: null });
+
+  // ── Computer (device-authenticated) ──────────────────────────────────────
+
+  // GET /api/jax/family — this computer's family and who is in it.
+  app.get('/api/jax/family', wrap(async (req, res) => {
+    const d = await device(req, res); if (!d) return;
+    res.json(await view(d.pool, await activeHousehold(d.pool, d.id)));
+  }));
+
+  // POST /api/jax/family { ownerName, adult: true, agree: true } — the owner, at the computer, starts a family.
+  app.post('/api/jax/family', wrap(async (req, res) => {
+    const d = await device(req, res); if (!d) return;
+    const name = cleanName(req.body?.ownerName);
+    if (!name || req.body?.adult !== true || req.body?.agree !== true) return res.status(400).json({ error: 'Your name, age check and agreement are all needed' });
+    const existing = await activeHousehold(d.pool, d.id);
+    if (existing) return res.json(await view(d.pool, existing));
+    const id = randomUUID();
+    await d.pool.query(`INSERT INTO jax_households (household_id, owner_device) VALUES ($1,$2)`, [id, d.id]);
+    await d.pool.query(
+      `INSERT INTO jax_household_members (member_id, household_id, name, role, consent_version) VALUES ($1,$2,$3,'owner',$4)`,
+      [randomUUID(), id, name, FAMILY_CONSENT_VERSION]
+    );
+    await audit(d.pool, { actor: `device:${d.id}`, action: 'write', dataKind: 'family', deviceId: d.id, detail: 'family started; owner agreed' });
+    res.json(await view(d.pool, await activeHousehold(d.pool, d.id)));
+  }));
+
+  // POST /api/jax/family/code — a one-time code (valid 24 hours) for one family member to join.
+  app.post('/api/jax/family/code', wrap(async (req, res) => {
+    const d = await device(req, res); if (!d) return;
+    const h = await activeHousehold(d.pool, d.id);
+    if (!h) return res.status(404).json({ error: 'Start a family first' });
+    if ((await members(d.pool, h.household_id)).length >= MAX_MEMBERS) return res.status(400).json({ error: `A family can have up to ${MAX_MEMBERS} people` });
+    await d.pool.query(`DELETE FROM jax_household_codes WHERE household_id=$1 AND used_at IS NULL`, [h.household_id]);
+    let code;
+    for (let i = 0; i < 5; i++) {
+      code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+      const r = await d.pool.query(
+        `INSERT INTO jax_household_codes (code, household_id, expires_at) VALUES ($1,$2,$3)
+         ON CONFLICT (code) DO UPDATE SET household_id=EXCLUDED.household_id, expires_at=EXCLUDED.expires_at, used_at=NULL
+           WHERE jax_household_codes.used_at IS NOT NULL OR jax_household_codes.expires_at < NOW()
+         RETURNING code`,
+        [code, h.household_id, new Date(Date.now() + CODE_TTL_MS)]
+      );
+      if (r.rows.length) return res.json({ code, expiresAt: Date.now() + CODE_TTL_MS });
+    }
+    res.status(503).json({ error: 'Try again' });
+  }));
+
+  // DELETE /api/jax/family/members/:id — the owner removes someone (not themselves).
+  app.delete('/api/jax/family/members/:id', wrap(async (req, res) => {
+    const d = await device(req, res); if (!d) return;
+    const h = await activeHousehold(d.pool, d.id);
+    if (!h) return res.status(404).json({ error: 'No family' });
+    const r = await d.pool.query(
+      `UPDATE jax_household_members SET left_at=NOW(), left_reason='removed by owner'
+       WHERE household_id=$1 AND member_id::text=$2 AND role<>'owner' AND left_at IS NULL`,
+      [h.household_id, String(req.params.id)]
+    );
+    if (r.rowCount) await audit(d.pool, { actor: `device:${d.id}`, action: 'write', dataKind: 'family', deviceId: d.id, detail: 'member removed by owner' });
+    res.json(await view(d.pool, h));
+  }));
+
+  // DELETE /api/jax/family — the owner ends the family. Everyone is removed.
+  app.delete('/api/jax/family', wrap(async (req, res) => {
+    const d = await device(req, res); if (!d) return;
+    const h = await activeHousehold(d.pool, d.id);
+    if (h) {
+      await d.pool.query(`UPDATE jax_household_members SET left_at=NOW(), left_reason='family ended' WHERE household_id=$1 AND left_at IS NULL`, [h.household_id]);
+      await d.pool.query(`UPDATE jax_households SET ended_at=NOW() WHERE household_id=$1`, [h.household_id]);
+      await d.pool.query(`DELETE FROM jax_household_codes WHERE household_id=$1`, [h.household_id]);
+      await audit(d.pool, { actor: `device:${d.id}`, action: 'write', dataKind: 'family', deviceId: d.id, detail: 'family ended' });
+    }
+    res.json({ household: null });
+  }));
+
+  // ── Family members (public page, on their own phone) ─────────────────────
+
+  // POST /api/jax/family/join { code, name, adult: true, agree: true, phoneDeviceId? }
+  app.post('/api/jax/family/join', wrap(async (req, res) => {
+    const pool = getPool();
+    if (!pool) return res.status(503).json({ error: 'No database' });
+    if (tooMany(req.ip)) return res.status(429).json({ error: 'Too many tries. Wait 15 minutes.' });
+    const code = String(req.body?.code ?? '').replace(/\D/g, '');
+    const name = cleanName(req.body?.name);
+    const phone = String(req.body?.phoneDeviceId ?? '').trim().toUpperCase();
+    if (code.length !== 6 || !name || req.body?.adult !== true || req.body?.agree !== true) {
+      return res.status(400).json({ error: 'The code, your name, the age check and your agreement are all needed' });
+    }
+    if (phone && !DEVICE_RE.test(phone)) return res.status(400).json({ error: 'That phone ID does not look right. Leave it empty if unsure.' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `UPDATE jax_household_codes c SET used_at=NOW() FROM jax_households h
+         WHERE c.code=$1 AND c.used_at IS NULL AND c.expires_at > NOW() AND h.household_id=c.household_id AND h.ended_at IS NULL
+         RETURNING c.household_id, h.owner_device`,
+        [code]
+      );
+      if (!rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'That code is wrong or used up. Ask for a new code on the computer.' }); }
+      const memberId = randomUUID();
+      const leaveToken = randomBytes(24).toString('hex');
+      await client.query(
+        `INSERT INTO jax_household_members (member_id, household_id, name, role, phone_device_id, leave_hash, consent_version)
+         VALUES ($1,$2,$3,'member',$4,$5,$6)`,
+        [memberId, rows[0].household_id, name, phone || null, sha(leaveToken), FAMILY_CONSENT_VERSION]
+      );
+      await client.query('COMMIT');
+      await audit(pool, { actor: 'family-page', action: 'write', dataKind: 'family', deviceId: rows[0].owner_device, detail: 'member joined and agreed' });
+      res.json({ ok: true, memberId, leaveToken });
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw e;
+    } finally {
+      client.release();
+    }
+  }));
+
+  // POST /api/jax/family/leave { memberId, leaveToken } — a member leaves. Takes effect at once.
+  app.post('/api/jax/family/leave', wrap(async (req, res) => {
+    const pool = getPool();
+    if (!pool) return res.status(503).json({ error: 'No database' });
+    if (tooMany(req.ip)) return res.status(429).json({ error: 'Too many tries. Wait 15 minutes.' });
+    const id = String(req.body?.memberId ?? '');
+    const token = String(req.body?.leaveToken ?? '');
+    const { rows } = await pool.query(`SELECT leave_hash FROM jax_household_members WHERE member_id::text=$1 AND left_at IS NULL`, [id]);
+    const want = rows[0]?.leave_hash;
+    if (!want || !token || !timingSafeEqual(want, sha(token))) return res.status(404).json({ error: 'Not found, or you already left' });
+    await pool.query(`UPDATE jax_household_members SET left_at=NOW(), left_reason='left' WHERE member_id::text=$1`, [id]);
+    await audit(pool, { actor: 'family-page', action: 'write', dataKind: 'family', detail: 'member left' });
+    res.json({ ok: true });
+  }));
+}
