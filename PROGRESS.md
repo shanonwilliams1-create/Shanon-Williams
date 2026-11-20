@@ -147,6 +147,7 @@ This repo holds several projects. Status below is per project.
 - 2026-11-20 — Question pages drafted in `jax-app/question-pages/`: answer rules (always answer, say how sure, show evidence) + Good mood page draft 1.
 - 2026-11-20 — Good mood page expanded to 100 questions (draft 2).
 - 2026-11-20 — Good mood pages B (small signals) and C (relationships & bigger picture), 100 questions each; Jax will rotate A/B/C.
+- 2026-11-20 — Good mood page C: added "introvert or extrovert? explain how you came to it".
 - 2026-11-20 — Upgrade list: required read-through with out-loud button + 3 questions; bedroom sleep cameras + privacy pause; motion/24-7 recording; connecting existing home cameras. Tagline idea; young families first.
 - 2026-11-20 — Growth notes: paid-today rules, one-time family bonus, kids never count, market to moms first.
 - 2026-11-20 — Investor notes: instant camera-roll payout from an advance pool; group photos held for invites.
