@@ -53,99 +53,101 @@ Used when the scene agent decides the moment is a good mood. Follow the rules in
 35. Did the good mood change how people talk to each other — kinder, louder, more patient?
 36. Did anyone seem annoyed by someone else's good mood? How did it show?
 37. Who is the "center" of the good mood — the one everyone looks at or reacts to?
+38. Is this person more of an introvert or an extrovert? Explain your answer and how you came to it (for example: do they get energy from the group or seem drained by it, start conversations or wait to be asked, stay in the middle or the edges, seek quiet afterwards).
+39. Who in the group is the positive person, and who is the negative person? Count roughly how many positive and how many negative things were said or done. Is there enough positive to outweigh the negative — or were there only one or two positive things against ten or twelve negative ones? Explain how you counted.
 
 ## Laughter
 
-38. What exactly made them laugh — a joke, a memory, a mistake, a video?
-39. Who laughed first, and who laughed hardest?
-40. Did anyone laugh *at* someone instead of *with* them? How did that person react?
-41. What kind of laugh is it — giggle, belly laugh, snort, silent shaking?
-42. Did a laugh happen more than once about the same thing? Did it get bigger or fade?
-43. Does this person laugh at their own jokes?
-44. Did anyone try to be funny and it didn't land? How did they react?
+40. What exactly made them laugh — a joke, a memory, a mistake, a video?
+41. Who laughed first, and who laughed hardest?
+42. Did anyone laugh *at* someone instead of *with* them? How did that person react?
+43. What kind of laugh is it — giggle, belly laugh, snort, silent shaking?
+44. Did a laugh happen more than once about the same thing? Did it get bigger or fade?
+45. Does this person laugh at their own jokes?
+46. Did anyone try to be funny and it didn't land? How did they react?
 
 ## Closeness and touch
 
-45. Do people move closer, touch more, or face each other more when the mood is good?
-46. Does anyone share something personal they normally wouldn't?
-47. Who gets more attention when the mood is good, and who gets less?
-48. Any hugs, pats, high-fives, or leaning on each other? Between whom?
-49. Does anyone sit or stand closer to someone than they usually do?
-50. Is anyone more physically affectionate with a pet when the mood is good?
-51. Does anyone apologize, forgive, or make up while the mood is good?
+47. Do people move closer, touch more, or face each other more when the mood is good?
+48. Does anyone share something personal they normally wouldn't?
+49. Who gets more attention when the mood is good, and who gets less?
+50. Any hugs, pats, high-fives, or leaning on each other? Between whom?
+51. Does anyone sit or stand closer to someone than they usually do?
+52. Is anyone more physically affectionate with a pet when the mood is good?
+53. Does anyone apologize, forgive, or make up while the mood is good?
 
 ## Attention and screens
 
-52. Do they reach for their phone more or less than usual?
-53. If they're on a phone, are they showing it to others or keeping it to themselves?
-54. Is a screen part of the good mood (a show, a video, a game) or a break from it?
-55. Who puts their phone down to join in, and who stays on it?
-56. Does their attention jump around more, or stay on one thing longer?
+54. Do they reach for their phone more or less than usual?
+55. If they're on a phone, are they showing it to others or keeping it to themselves?
+56. Is a screen part of the good mood (a show, a video, a game) or a break from it?
+57. Who puts their phone down to join in, and who stays on it?
+58. Does their attention jump around more, or stay on one thing longer?
 
 ## Food and drink
 
-57. Do they eat, drink or spend differently when happy — more, less, different things?
-58. Do they offer food or drinks to others more than usual?
-59. Do they eat faster, slower, or stop eating to talk or laugh?
-60. Is there a treat or special food tied to this good mood?
-61. Does anyone take seconds, share a plate, or feed someone else?
+59. Do they eat, drink or spend differently when happy — more, less, different things?
+60. Do they offer food or drinks to others more than usual?
+61. Do they eat faster, slower, or stop eating to talk or laugh?
+62. Is there a treat or special food tied to this good mood?
+63. Does anyone take seconds, share a plate, or feed someone else?
 
 ## Choices and plans
 
-62. Did anyone ask for something, or make a plan, while the mood was good?
-63. Did anyone agree to something they might normally say no to?
-64. Did anyone make a decision quickly that usually takes them longer?
-65. Did anyone volunteer to help with a chore or task?
-66. Did anyone start something new — a game, a project, a call to someone?
-67. Did anyone talk about the future — trips, buying something, goals?
+64. Did anyone ask for something, or make a plan, while the mood was good?
+65. Did anyone agree to something they might normally say no to?
+66. Did anyone make a decision quickly that usually takes them longer?
+67. Did anyone volunteer to help with a chore or task?
+68. Did anyone start something new — a game, a project, a call to someone?
+69. Did anyone talk about the future — trips, buying something, goals?
 
 ## Roles — who does what
 
-68. Who keeps the good mood going — telling stories, starting games, cracking jokes?
-69. Who is the audience — listening, reacting, laughing along?
-70. Who is taking care of others (serving, cleaning, fetching) while the mood is good?
-71. Does anyone take charge or become more of a leader when happy?
-72. Does the quietest person usually stay quiet even in a good mood? What do they do?
+70. Who keeps the good mood going — telling stories, starting games, cracking jokes?
+71. Who is the audience — listening, reacting, laughing along?
+72. Who is taking care of others (serving, cleaning, fetching) while the mood is good?
+73. Does anyone take charge or become more of a leader when happy?
+74. Does the quietest person usually stay quiet even in a good mood? What do they do?
 
 ## The room
 
-73. What is the lighting like — bright, dim, warm, natural light?
-74. Is there music, TV, or background noise? Does it seem to feed the mood?
-75. Is the room tidy or messy? Does it seem to matter?
-76. What time of day is it, and does this seem like a usual happy time for them?
-77. Where in the room is the good mood happening — kitchen, table, couch, doorway?
+75. What is the lighting like — bright, dim, warm, natural light?
+76. Is there music, TV, or background noise? Does it seem to feed the mood?
+77. Is the room tidy or messy? Does it seem to matter?
+78. What time of day is it, and does this seem like a usual happy time for them?
+79. Where in the room is the good mood happening — kitchen, table, couch, doorway?
 
 ## Compared to usual
 
-78. Is this person happier than their usual? How can you tell?
-79. Is this good mood bigger or smaller than past good moods you've seen of them?
-80. Does this person show happiness differently from the others in the room?
-81. Is anything about them different today in a good way — clothes, grooming, energy?
-82. Is this a pattern — the same time, place, people or activity as past good moods?
+80. Is this person happier than their usual? How can you tell?
+81. Is this good mood bigger or smaller than past good moods you've seen of them?
+82. Does this person show happiness differently from the others in the room?
+83. Is anything about them different today in a good way — clothes, grooming, energy?
+84. Is this a pattern — the same time, place, people or activity as past good moods?
 
 ## How it ends
 
-83. How long did the good mood last?
-84. What ended it — a person, a phone, a task, getting tired?
-85. Did someone try to keep it going? Did it work?
-86. Did it end slowly (fading) or suddenly (cut off)?
-87. After it ended, what mood came next?
-88. Did anyone look disappointed that it ended?
+85. How long did the good mood last?
+86. What ended it — a person, a phone, a task, getting tired?
+87. Did someone try to keep it going? Did it work?
+88. Did it end slowly (fading) or suddenly (cut off)?
+89. After it ended, what mood came next?
+90. Did anyone look disappointed that it ended?
 
 ## After-effects
 
-89. After the good mood, does anyone do something kind or helpful they didn't have to?
-90. Does the good mood show up again later — a smile, mentioning it, laughing about it?
-91. Do people go off on their own afterwards, or stay together?
-92. Does the good mood seem to give anyone more energy for chores or tasks afterwards?
+91. After the good mood, does anyone do something kind or helpful they didn't have to?
+92. Does the good mood show up again later — a smile, mentioning it, laughing about it?
+93. Do people go off on their own afterwards, or stay together?
+94. Does the good mood seem to give anyone more energy for chores or tasks afterwards?
 
 ## Why-questions to ask the person later (always with room for their own words)
 
-93. "You were laughing at dinner. What was so funny?"
-94. "You seemed really happy around 7. What made your day?"
-95. "What's one thing that always puts you in a good mood?"
-96. "Who in your home is best at cheering everyone up? Why them?"
-97. "When you're in a good mood, what do you feel like doing?"
-98. "Did something good happen today that we didn't see?"
-99. "Is there a memory that always makes you smile? You don't have to share it — just yes or no."
-100. "When you're happy, do you want people around or time to yourself?"
+95. "You were laughing at dinner. What was so funny?"
+96. "You seemed really happy around 7. What made your day?"
+97. "What's one thing that always puts you in a good mood?"
+98. "Who in your home is best at cheering everyone up? Why them?"
+99. "When you're in a good mood, what do you feel like doing?"
+100. "Did something good happen today that we didn't see?"
+101. "Is there a memory that always makes you smile? You don't have to share it — just yes or no."
+102. "When you're happy, do you want people around or time to yourself?"

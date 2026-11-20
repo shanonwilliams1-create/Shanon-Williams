@@ -129,14 +129,16 @@ Second Good mood page. Jax rotates between pages A, B and C so answers don't go 
 90. Who notices other people's feelings the fastest?
 91. Who seems to need others around to be happy, and who seems happy on their own?
 92. If you watched with the sound off, who would you say is happiest? Why?
+93. Is this person more of an introvert or an extrovert? Explain your answer and how you came to it (for example: do they get energy from the group or seem drained by it, start conversations or wait to be asked, stay in the middle or the edges, seek quiet afterwards).
+94. Who in the group is the positive person, and who is the negative person? Count roughly how many positive and how many negative things were said or done. Is there enough positive to outweigh the negative — or were there only one or two positive things against ten or twelve negative ones? Explain how you counted.
 
 ## Why-questions to ask later
 
-93. "You were tapping along to something earlier. What was the song?"
-94. "You smiled at your phone around 8. What was it?"
-95. "You looked really relaxed on the couch. What helps you relax like that?"
-96. "You were humming in the kitchen. Is that something you do when you're happy?"
-97. "What was the best part of the last hour for you?"
-98. "Was there anything bugging you even though you seemed happy?"
-99. "Who made you laugh the most today?"
-100. "If today had a song, what would it be?"
+95. "You were tapping along to something earlier. What was the song?"
+96. "You smiled at your phone around 8. What was it?"
+97. "You looked really relaxed on the couch. What helps you relax like that?"
+98. "You were humming in the kitchen. Is that something you do when you're happy?"
+99. "What was the best part of the last hour for you?"
+100. "Was there anything bugging you even though you seemed happy?"
+101. "Who made you laugh the most today?"
+102. "If today had a song, what would it be?"
