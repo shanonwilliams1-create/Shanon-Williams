@@ -14,6 +14,8 @@
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { audit, encryptionReady, isHealthTopic, open, seal } from './jaxSecure.js';
 import { aiQuestionsFor, getAiQuestion, markAiQuestion } from './jaxObserver.js';
+import { ALL_POPUP, REPEAT_DAYS } from './jaxQuestionPool.js';
+import { ensureJaxSettingsTable, getQuestionSettings, setQuestionSettings } from './jaxSettings.js';
 
 export const JAX_TOPICS = ['religion', 'sexual_orientation_gender', 'health', 'politics', 'race_ethnicity', 'sex_life'];
 // Data kinds that are always asked about before sale, on top of the topics.
@@ -182,14 +184,18 @@ export async function ensureJaxStudyTables(pool) {
         responded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
     `);
-    for (const q of QUESTIONS) {
+    await pool.query(`ALTER TABLE jax_questions ADD COLUMN IF NOT EXISTS repeat_hours INTEGER`);
+    await ensureJaxSettingsTable(pool);
+    // Old pop-up questions now covered by the daily check-ins.
+    await pool.query(`UPDATE jax_questions SET active=FALSE WHERE question_id = ANY($1)`, [['g-mood-today', 'g-stress', 'g-doing-now', 'g-slept-well']]);
+    for (const q of [...QUESTIONS, ...ALL_POPUP]) {
       if (isForbiddenQuestion(q)) { console.error('[jax] refused forbidden question', q.id); continue; }
       if (!KINDS.has(q.kind) || (q.topic && !JAX_TOPICS.includes(q.topic))) { console.error('[jax] bad question', q.id); continue; }
       await pool.query(
-        `INSERT INTO jax_questions (question_id, topic, kind, prompt, choices, section, category) VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7)
+        `INSERT INTO jax_questions (question_id, topic, kind, prompt, choices, section, category, repeat_hours) VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8)
          ON CONFLICT (question_id) DO UPDATE SET topic=EXCLUDED.topic, kind=EXCLUDED.kind, prompt=EXCLUDED.prompt,
-           choices=EXCLUDED.choices, section=EXCLUDED.section, category=EXCLUDED.category`,
-        [q.id, q.topic || null, q.kind, q.prompt, q.choices ? JSON.stringify(q.choices) : null, q.section || 'popup', q.category || null]
+           choices=EXCLUDED.choices, section=EXCLUDED.section, category=EXCLUDED.category, repeat_hours=EXCLUDED.repeat_hours`,
+        [q.id, q.topic || null, q.kind, q.prompt, q.choices ? JSON.stringify(q.choices) : null, q.section || 'popup', q.category || null, q.repeatHours || null]
       );
     }
     // Encrypt any answers stored before encryption was added, then clear the plain copy.
@@ -270,17 +276,37 @@ export function registerJaxStudyRoutes(app, { getPool, ingestKey, adminKey, code
   // GET /api/jax/questions — a few pop-up questions this device may be asked now.
   app.get('/api/jax/questions', wrap(async (req, res) => {
     const d = await device(req, res); if (!d) return;
-    const { rows } = await d.pool.query(
-      `SELECT q.* FROM jax_questions q
+    const n = Math.min(10, Math.max(1, Number(req.query.n) || 3));
+    // Every pop-up question this device may get, with when it last answered it.
+    const { rows: all } = await d.pool.query(
+      `SELECT q.*, (SELECT MAX(a.answered_at) FROM jax_answers a WHERE a.device_id=$1 AND a.question_id=q.question_id) AS last_at
+       FROM jax_questions q
        WHERE q.active AND q.section='popup'
-         AND (q.topic IS NULL OR EXISTS (SELECT 1 FROM jax_topic_consents t WHERE t.device_id=$1 AND t.topic=q.topic AND t.enabled))
-         AND NOT EXISTS (SELECT 1 FROM jax_answers a WHERE a.device_id=$1 AND a.question_id=q.question_id AND a.answered_at > NOW() - INTERVAL '14 days')
-       ORDER BY random() LIMIT 3`,
+         AND (q.topic IS NULL OR EXISTS (SELECT 1 FROM jax_topic_consents t WHERE t.device_id=$1 AND t.topic=q.topic AND t.enabled))`,
       [d.id]
     );
+    const now = Date.now();
+    const ok = all.filter(q => !isForbiddenQuestion(q));
+    const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    // 1. One daily check-in that's due (mood, energy, what you're doing...).
+    const checkIns = shuffle(ok.filter(q => q.repeat_hours && (!q.last_at || now - new Date(q.last_at) > q.repeat_hours * 3600e3)));
+    // 2. Pool questions not asked in REPEAT_DAYS.
+    const fresh = shuffle(ok.filter(q => !q.repeat_hours && (!q.last_at || now - new Date(q.last_at) > REPEAT_DAYS * 86400e3)));
+    // 3. Never run out: if the pool is used up, the ones answered longest ago come back (not within 2 days).
+    const oldest = ok.filter(q => !q.repeat_hours && q.last_at && now - new Date(q.last_at) > 2 * 86400e3)
+      .sort((a, b) => new Date(a.last_at) - new Date(b.last_at));
+    // 4. Last resort, so the list is never empty: whatever was answered longest ago.
+    const lastResort = [...ok].sort((a, b) => (a.last_at ? new Date(a.last_at) : 0) - (b.last_at ? new Date(b.last_at) : 0));
+    const picked = [...new Set([...checkIns.slice(0, 1), ...fresh, ...oldest, ...checkIns.slice(1), ...lastResort])].slice(0, n);
     // Questions the observer agents want answered come first.
-    const ai = await aiQuestionsFor(d.pool, d.id).catch(() => []);
-    res.json({ questions: [...ai, ...rows.filter(q => !isForbiddenQuestion(q)).map(shape)] });
+    const ai = await aiQuestionsFor(d.pool, d.id, 5).catch(() => []);
+    res.json({ questions: [...ai, ...picked.map(shape)] });
+  }));
+
+  // GET /api/jax/question-settings — how often the apps pop up a question.
+  app.get('/api/jax/question-settings', wrap(async (req, res) => {
+    const d = await device(req, res); if (!d) return;
+    res.json(await getQuestionSettings(d.pool));
   }));
 
   // GET /api/jax/profile — the profile questionnaire with this device's current answers.
@@ -463,6 +489,18 @@ export function registerJaxStudyRoutes(app, { getPool, ingestKey, adminKey, code
     if (!pool) { res.status(503).json({ error: 'No database' }); return null; }
     return pool;
   };
+
+  // GET / PUT /api/jax/admin/question-settings — { everyMinutes, fromHour, toHour, aiPerDay }
+  app.get('/api/jax/admin/question-settings', wrap(async (req, res) => {
+    const pool = admin(req, res); if (!pool) return;
+    res.json(await getQuestionSettings(pool));
+  }));
+  app.put('/api/jax/admin/question-settings', wrap(async (req, res) => {
+    const pool = admin(req, res); if (!pool) return;
+    const r = await setQuestionSettings(pool, req.body);
+    if (r.error) return res.status(400).json({ error: r.error });
+    res.json(r.settings);
+  }));
 
   // POST /api/jax/admin/sale-requests — { topic, buyerType, purpose, payCents, expiresInHours?, groupId? }
   // topic: a sensitive topic, 'route' (devices with Car on) or 'precise_location' (Sensors on).

@@ -1,17 +1,12 @@
-// Things the background task does besides collecting: ask a pop-up question
-// at random times, remind about data types left paused, and alert about sale
+// Things the background task does besides collecting: keep the question
+// reminders scheduled (every 30 minutes by default, set on the server), remind about data types left paused, and alert about sale
 // requests waiting for a Yes/No. All alerts are local notifications; tapping
 // one opens the matching screen (see App.tsx).
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
-import {
-  PAUSE_REMINDER_MS,
-  QUESTION_CHANCE_PER_RUN,
-  QUESTION_HOURS,
-  QUESTION_MIN_GAP_MS,
-} from './config';
+import { PAUSE_REMINDER_MS, QUESTION_HOURS } from './config';
 import {
   DATA_TYPES,
-  getLastQuestionAt,
   getNotifiedSales,
   getNotifiedAiQuestions,
   setNotifiedAiQuestions,
@@ -21,13 +16,12 @@ import {
   getGalleryNudgedAt,
   setGalleryNudgedAt,
   isOn,
-  setLastQuestionAt,
   setNotifiedSales,
   setRemindedAt,
 } from './prefs';
 import { hasActiveConsent } from './storage';
 import { isDriving } from '../modules/usage-stats';
-import { fetchQuestions, fetchSaleRequests, topicName } from './study';
+import { fetchQuestionSettings, fetchQuestions, fetchSaleRequests, topicName, type QuestionSettings } from './study';
 
 export type Screen = 'home' | 'live' | 'question' | 'sensitive' | 'sale' | 'record' | 'camera' | 'sleep' | 'profile' | 'gallery';
 
@@ -56,15 +50,45 @@ const notify = (title: string, body: string, screen: Screen) =>
     trigger: { channelId: 'jax' },
   });
 
-async function maybeAskQuestion(now: number) {
-  if (!(await isOn('questions'))) return;
-  if (isDriving()) return; // never while the car is moving
-  const hour = new Date(now).getHours();
-  if (hour < QUESTION_HOURS.from || hour >= QUESTION_HOURS.to) return;
-  if (now - (await getLastQuestionAt()) < QUESTION_MIN_GAP_MS) return;
-  if (Math.random() > QUESTION_CHANCE_PER_RUN) return;
-  await setLastQuestionAt(now);
-  await notify('Quick question', 'Tap to answer. It takes a few seconds, and you can skip.', 'question');
+// Question reminders: one every `everyMinutes` between fromHour and toHour,
+// scheduled as daily repeating alarms so they come on time even when Android
+// holds the background task back. Re-scheduled only when the settings change.
+const SLOT_PREFIX = 'jax-q-slot-';
+const SLOTS_KEY = 'bvjax:questionSlots';
+const DEFAULT_SETTINGS: QuestionSettings = { everyMinutes: 30, fromHour: QUESTION_HOURS.from, toHour: QUESTION_HOURS.to };
+
+export async function scheduleQuestionReminders(): Promise<void> {
+  const on = (await hasActiveConsent()) && (await isOn('questions'));
+  let st = DEFAULT_SETTINGS;
+  try {
+    st = { ...DEFAULT_SETTINGS, ...(await fetchQuestionSettings()) };
+  } catch {
+    const saved = await AsyncStorage.getItem(SLOTS_KEY);
+    if (saved) st = { ...DEFAULT_SETTINGS, ...JSON.parse(saved).st };
+  }
+  const key = JSON.stringify({ on, st });
+  const prev = await AsyncStorage.getItem(SLOTS_KEY);
+  if (prev && JSON.parse(prev).key === key) return;
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+  await Promise.all(scheduled.filter((n) => n.identifier.startsWith(SLOT_PREFIX)).map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)));
+  if (on) {
+    const every = Math.max(10, st.everyMinutes);
+    for (let m = st.fromHour * 60; m < st.toHour * 60; m += every) {
+      await Notifications.scheduleNotificationAsync({
+        identifier: `${SLOT_PREFIX}${m}`,
+        content: { title: 'Quick question', body: 'Tap to answer. It takes a few seconds, and you can skip.', data: { screen: 'question' } },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: Math.floor(m / 60), minute: m % 60, channelId: 'jax' },
+      });
+    }
+  }
+  await AsyncStorage.setItem(SLOTS_KEY, JSON.stringify({ key, st }));
+}
+
+// While driving, clear any question reminder that's showing.
+async function clearQuestionsWhileDriving() {
+  if (!isDriving()) return;
+  const shown = await Notifications.getPresentedNotificationsAsync();
+  await Promise.all(shown.filter((n) => n.request.content.data?.screen === 'question').map((n) => Notifications.dismissNotificationAsync(n.request.identifier)));
 }
 
 async function remindPaused(now: number) {
@@ -118,11 +142,12 @@ async function alertAiQuestions() {
 }
 
 export async function runNudges(): Promise<void> {
+  await scheduleQuestionReminders().catch((e) => console.warn('[bvjax] question reminders', e));
   if (!(await hasActiveConsent())) return;
   const now = Date.now();
   // Each step is independent: one failing (e.g. no network) shouldn't stop the others.
   await alertAiQuestions().catch((e) => console.warn('[bvjax] AI question check', e));
-  await maybeAskQuestion(now).catch((e) => console.warn('[bvjax] question nudge', e));
+  await clearQuestionsWhileDriving().catch((e) => console.warn('[bvjax] driving check', e));
   await remindGalleryShare(now).catch((e) => console.warn('[bvjax] gallery nudge', e));
   await remindPaused(now).catch((e) => console.warn('[bvjax] pause reminder', e));
   await alertSaleRequests().catch((e) => console.warn('[bvjax] sale check', e));

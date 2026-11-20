@@ -18,7 +18,15 @@ export function QuestionScreen({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [thanks, setThanks] = useState<string | null>(null);
 
-  useEffect(() => {
+  const [answered, setAnswered] = useState(0);
+  // Load the next question. After each answer the next one comes up right away;
+  // "Done" goes back home whenever the person wants to stop.
+  const load = () => {
+    setQ(undefined);
+    setText('');
+    setPicked(null);
+    setThanks(null);
+    setError(null);
     if (isDriving()) {
       setError('Questions are paused while you are driving.');
       setQ(null);
@@ -30,14 +38,16 @@ export function QuestionScreen({ onDone }: { onDone: () => void }) {
         setError(String(e.message ?? e));
         setQ(null);
       });
-  }, []);
+  };
+  useEffect(load, []);
 
   const send = async (fn: () => Promise<unknown>, msg: string) => {
     setBusy(true);
     try {
       await fn();
       setThanks(msg);
-      setTimeout(onDone, 1200);
+      setAnswered((n) => n + 1);
+      setTimeout(load, 900);
     } catch (e) {
       setError(String((e as Error).message ?? e));
     } finally {
@@ -86,6 +96,7 @@ export function QuestionScreen({ onDone }: { onDone: () => void }) {
               />
               <Button label="Send" onPress={submit} disabled={busy || !canSend} />
               <Button label="Skip" kind="secondary" onPress={skip} disabled={busy} />
+              <Button label={answered ? `Done for now (${answered} answered)` : 'Done for now'} kind="secondary" onPress={onDone} disabled={busy} />
               {error && <Text style={{ color: colors.red }}>{error}</Text>}
               <Text style={s.muted}>
                 {q.kind === 'text'
