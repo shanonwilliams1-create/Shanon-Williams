@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-20 — kids kept with a verified parent's yes; parent sign-up + owner approval page._
+_Last updated: 2026-11-20 — Jax computer v1.7.0 built and installed on the Windows PC._
 
 This repo holds several projects. Status below is per project.
 
@@ -23,7 +23,7 @@ This repo holds several projects. Status below is per project.
 - `desktop/` — Windows computer app (Electron tray app)
 
 **Jax computer version (Windows)**
-- v1.6.0 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.6.0.exe`); installed app reports 1.6.0. Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
+- v1.7.0 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.7.0.exe`); installed app reports 1.7.0. Built from branch `claude/charming-tesla-nlk74q` (not yet on main). Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
 - Syncs to the same Railway backend as the phone every 15 minutes
 - Owner collection view shows the device platform (android/windows)
 - v1.3.0 code (includes the unreleased 1.2.0 camera/mic recording) adds **family recording**:
@@ -66,7 +66,7 @@ This repo holds several projects. Status below is per project.
 - Tested against Postgres with stand-ins for Claude/Deepgram: visitor → held → still → release refused before join → guest joins via link (+referral) → release → kept; black out now (video re-encoded with no sound, visitor box black, family visible); sound-only expired → deleted; expired video → blacked out; mostly-unsure → deleted; kid → deleted; export locked. Held window rendered in Electron.
 - **Lawyer follow-up:** about a dozen states (e.g. California, Florida, Illinois, Pennsylvania, Washington) require ALL people in a conversation to agree to recording. Holding a visitor's voice even for 7 days may not be OK there. Until answered: Texas only.
 
-**Jax "Jax videos" folder (computer v1.7.0 — built and tested here, not yet installed on the PC)**
+**Jax "Jax videos" folder (computer v1.7.0 — installed on the PC 2026-11-20)**
 - The computer app watches a **"Jax videos"** folder (in iCloud Drive if iCloud for Windows is installed, otherwise Documents). Any .mov/.mp4/.m4v saved there (e.g. from the owner's iPhone via iCloud) is shrunk on the computer (longest side 1280 px, 5-minute pieces, ~40 MB each, rotation fixed, hidden data like location removed), dated by when it was filmed, then sent through the normal upload + AI filter as a "video" (so visitors are held, kids need a verified parent, observer agents run). The original moves to **Sent**; unreadable files go to **Not sent**. A notice pops up. Nothing is taken in without consent or while paused.
 - Tray: **Add videos (from your phone or anywhere)…** (pick files), **Open "Jax videos" folder**, last result line.
 - Uses `ffmpeg-static` (bundled, unpacked from the installer's asar). Tested on Linux with a fake server: sideways phone video → 720x1280, exact pieces, broken file → Not sent, upload queue empties.
@@ -157,6 +157,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Built and installed Jax computer v1.7.0 on the Windows PC (from branch `claude/charming-tesla-nlk74q`; ran `npm install` for ffmpeg-static). Installed app reports 1.7.0; ffmpeg included; `iCloudDrive\Jax videos` folder (with Sent / Not sent) created; family kept.
 - 2026-11-20 — Built computer v1.7.0: "Jax videos" folder + Add videos button (iPhone videos via iCloud → shrunk → sent through the normal AI filter). Tested here; needs building/installing on the PC.
 - 2026-11-20 — Upgrade list: "Add videos" folder on the PC app so iPhone videos (via iCloud) go into Jax.
 - 2026-11-20 — Question pages drafted: Commotion, Calm, Breakfast, Lunch, Dinner, Someone alone (100 questions each, incl. the every-page questions; meal pages include the owner's must-haves). One page each for now; B/C versions can come later.
