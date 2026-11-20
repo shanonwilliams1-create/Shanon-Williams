@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-20 — Jax computer v1.3.1: Family window now comes to the front and fits the screen._
+_Last updated: 2026-11-20 — Jax computer v1.4.0: "What the AI noted" window._
 
 This repo holds several projects. Status below is per project.
 
@@ -35,6 +35,11 @@ This repo holds several projects. Status below is per project.
   - Tested: server routes against Postgres (join, one-use codes, leave, remove, end, family size over time); desktop app end to end under Electron (start family, member joins, clip with nobody at keyboard, sign shows on top, Stop discards clip).
 
 **Other projects** — `stepguide/` (browser extension MVP + LinkedIn/Gmail guides), `analytics/`, `max/`, `max-extractor/` (Go), `sticker-drop/`
+
+**Jax computer v1.4.0 — "What the AI noted"** (tray → *What the AI noted…*)
+- Shows the AI's notes about this computer's own data: each clip's status (kept / deleted / waiting), the filter's one-line description and tags, why it was kept or deleted, the 5 agents' findings for the last 7 days, and their open questions. Never the clips or transcripts.
+- Server: `intakeai/jaxNotes.js` (`GET /api/jax/notes`, device-authenticated, returns only that device's notes; health reads audited). Desktop: `src/notes.js`, `renderer/notes.html`.
+- Tested against Postgres with sample data (other devices' notes excluded) and rendered in Electron.
 
 ## ⚠️ Broken or incomplete
 
@@ -74,6 +79,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Jax computer v1.4.0: "What the AI noted" window + `/api/jax/notes` (own device only, no clips or transcripts). Needs merge to main, Railway deploy, and a rebuild on the PC.
 - 2026-11-19 — Created PROGRESS.md.
 - 2026-11-19 — Added "Progress Tracking" rule to CLAUDE.md so every Claude Code session (phone, web, computer) reads, updates, commits and pushes PROGRESS.md.
 - 2026-11-19 — Added `jax-app/` (mobile + Windows desktop code) and Jax computer version status.

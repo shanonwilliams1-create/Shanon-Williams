@@ -100,3 +100,15 @@ module.exports.familyTest = async function () {
   log('after Stop: recording (want false):', recording.isRecording(), '| sign gone (want true):', !find('recording'));
   log('queued uploads after Stop (want 0):', require('./store').getMediaQueue().length);
 };
+
+// JAX_TEST_NOTES: open "What the AI noted" and save a screenshot.
+module.exports.notesTest = async function () {
+  await wait(1500);
+  require('./notes').open();
+  await wait(3000);
+  const w = BrowserWindow.getAllWindows().find((x) => x.getTitle().includes('AI noted'));
+  log('notes window open:', !!w);
+  const img = await w.capturePage();
+  require('fs').writeFileSync(process.env.JAX_TEST_SHOTS + '/notes.png', img.toPNG());
+  log('cards:', await w.webContents.executeJavaScript(`document.querySelectorAll('.card').length`));
+};

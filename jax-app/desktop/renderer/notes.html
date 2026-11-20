@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <title>Brantvale Jax — What the AI noted</title>
+    <style>
+      :root { color-scheme: light; }
+      body { font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #0f172a; }
+      .wrap { max-width: 700px; margin: 0 auto; padding: 22px; }
+      h1 { font-size: 24px; margin: 0 0 4px; }
+      h2 { font-size: 19px; margin: 22px 0 8px; }
+      .lead { color: #475569; font-size: 16px; margin: 0 0 8px; line-height: 1.5; }
+      .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px 16px; margin-bottom: 10px; }
+      .top { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; color: #64748b; }
+      .caption { font-size: 17px; margin: 6px 0; line-height: 1.45; }
+      .tags span { display: inline-block; background: #eef2ff; color: #3730a3; border-radius: 99px; padding: 2px 10px; margin: 2px 4px 2px 0; font-size: 13px; }
+      .pill { font-weight: 700; border-radius: 99px; padding: 1px 10px; font-size: 13px; }
+      .clean { background: #dcfce7; color: #166534; } .removed { background: #fee2e2; color: #991b1b; } .pending { background: #fef9c3; color: #854d0e; }
+      .why { font-size: 14px; color: #475569; }
+      dl { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; font-size: 14px; }
+      dt { color: #64748b; } dd { margin: 0; word-break: break-word; }
+      .q { font-size: 16px; font-weight: 600; } .empty { color: #64748b; }
+      button { border-radius: 10px; padding: 10px 16px; font-size: 15px; font-weight: 700; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>What the AI noted</h1>
+      <p class="lead">The AI's notes about this computer's data. Never the clips themselves. Use this to see what it picks up, and what you want it to look for.</p>
+      <button id="refresh">Refresh</button>
+      <p id="msg" class="empty">Loading…</p>
+      <h2>Clips</h2>
+      <div id="clips"></div>
+      <h2>What the agents worked out (last 7 days)</h2>
+      <div id="findings"></div>
+      <h2>Questions the agents couldn't answer</h2>
+      <div id="flags"></div>
+    </div>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+      const when = (t) => (t ? new Date(t).toLocaleString() : '');
+      const words = (s) => String(s).replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+      const LABEL = { clean: 'Kept', removed: 'Deleted', pending: 'Waiting for check' };
+      function show(v) {
+        if (v == null) return '';
+        if (typeof v === 'number') return String(Math.round(v * 100) / 100);
+        if (Array.isArray(v)) return v.map((x) => (typeof x === 'object' ? Object.values(x).map(show).join(' · ') : show(x))).join(', ');
+        if (typeof v === 'object') return Object.entries(v).map(([k, x]) => `${words(k)}: ${show(x)}`).join('; ');
+        return String(v);
+      }
+      function render(r) {
+        $('msg').textContent = '';
+        const clips = $('clips'); clips.textContent = '';
+        if (!r.media.length) clips.appendChild(el('p', 'empty', 'No clips yet.'));
+        for (const m of r.media) {
+          const c = el('div', 'card');
+          const top = el('div', 'top');
+          top.appendChild(el('span', null, `${when(m.recordedAt)} · ${m.kind === 'video' ? 'video' : 'sound'}`));
+          top.appendChild(el('span', `pill ${m.status}`, LABEL[m.status] || m.status));
+          c.appendChild(top);
+          if (m.caption) c.appendChild(el('div', 'caption', m.caption));
+          if (m.tags.length) { const t = el('div', 'tags'); m.tags.forEach((x) => t.appendChild(el('span', null, x))); c.appendChild(t); }
+          if (m.verdict) c.appendChild(el('div', 'why', `Check: ${m.verdict}`));
+          clips.appendChild(c);
+        }
+        const fs = $('findings'); fs.textContent = '';
+        if (!r.findings.length) fs.appendChild(el('p', 'empty', 'Nothing yet. The agents work through each finished day.'));
+        for (const f of r.findings) {
+          const c = el('div', 'card');
+          const top = el('div', 'top');
+          top.appendChild(el('span', null, `${String(f.day).slice(0, 10)} · ${f.agent} agent`));
+          if (f.confidence != null) top.appendChild(el('span', null, `sure: ${Math.round(f.confidence * 100)}%`));
+          c.appendChild(top);
+          c.appendChild(el('div', 'caption', words(f.type)));
+          if (f.value && typeof f.value === 'object') {
+            const dl = el('dl');
+            for (const [k, v] of Object.entries(f.value)) { if (v == null || v === '') continue; dl.appendChild(el('dt', null, words(k))); dl.appendChild(el('dd', null, show(v))); }
+            c.appendChild(dl);
+          } else if (f.value != null) c.appendChild(el('div', 'why', show(f.value)));
+          fs.appendChild(c);
+        }
+        const fl = $('flags'); fl.textContent = '';
+        if (!r.flags.length) fl.appendChild(el('p', 'empty', 'None right now.'));
+        for (const q of r.flags) {
+          const c = el('div', 'card');
+          c.appendChild(el('div', 'top', `${String(q.day).slice(0, 10)} · ${q.agent} agent`));
+          c.appendChild(el('div', 'q', q.question));
+          c.appendChild(el('div', 'why', q.reason));
+          fl.appendChild(c);
+        }
+      }
+      async function load() {
+        $('msg').textContent = 'Loading…';
+        const r = await window.jaxNotes.get();
+        if (r.error) { $('msg').textContent = `Could not load: ${r.error}`; return; }
+        render(r);
+      }
+      $('refresh').onclick = load;
+      load();
+    </script>
+  </body>
+</html>

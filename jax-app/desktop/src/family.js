@@ -88,4 +88,4 @@ function init(h) {
   ipcMain.on('family-open-page', (e) => { if (fromWin(e)) shell.openExternal(FAMILY_PAGE_URL); });
 }
 
-module.exports = { init, open, refresh, end, isOn: () => !!store.getFamily().on };
+module.exports = { init, open, refresh, end, bringToFront, isOn: () => !!store.getFamily().on };

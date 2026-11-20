@@ -12,6 +12,7 @@ const foreground = require('./foreground');
 const recording = require('./recording');
 const media = require('./media');
 const family = require('./family');
+const notes = require('./notes');
 
 let tray = null;
 let consentWin = null;
@@ -47,10 +48,12 @@ function init() {
   buildTray();
   recording.init({ hasConsent, isPaused: () => store.getPaused(), onChange: refreshTray, familyOn: () => family.isOn() });
   family.init({ hasConsent, onChange: refreshTray });
+  notes.init({ hasConsent });
   if (hasConsent()) { void media.sendSettings(); void family.refresh(); } // keep the server's record of what is on up to date
   if (process.env.JAX_TEST_UI) require('./testhooks')();
   if (process.env.JAX_TEST_STOPCLIP) require('./testhooks').stopClipTest();
   if (process.env.JAX_TEST_FAMILY) require('./testhooks').familyTest();
+  if (process.env.JAX_TEST_NOTES) require('./testhooks').notesTest();
   watchSessionEnd();
   if (hasConsent()) {
     setStartWithWindows(true);
@@ -170,6 +173,7 @@ function refreshTray() {
     { label: `Recording settings… (background clips: ${bg === 'off' ? 'off' : bg === 'audio' ? 'sound' : 'sound and video'})`, enabled: consented, click: () => recording.openSettings() },
     { label: fam.on ? `Family… (${fam.members.length} ${fam.members.length === 1 ? 'person' : 'people'})` : 'Family…', enabled: consented, click: () => family.open() },
     { type: 'separator' },
+    { label: 'What the AI noted…', enabled: consented, click: () => notes.open() },
     { label: 'What this collects…', click: showConsent },
     { label: 'Open data folder', click: () => shell.openPath(store.dir()) },
     { type: 'separator' },
