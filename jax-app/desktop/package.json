@@ -1,6 +1,6 @@
 {
   "name": "brantvale-jax-desktop",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Brantvale Jax desktop data collector (Windows)",
   "author": "Brantvale",
   "main": "src/main.js",

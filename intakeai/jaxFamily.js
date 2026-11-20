@@ -14,7 +14,7 @@
 
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
-import { audit } from './jaxSecure.js';
+import { audit, open, seal, sealBytes, openBytes } from './jaxSecure.js';
 
 export const FAMILY_CONSENT_VERSION = '1';
 // Referral bonus per person who joins through a family's invite link (planned:
@@ -51,6 +51,18 @@ export async function ensureJaxFamilyTables(pool) {
         left_reason      TEXT
       );
       ALTER TABLE jax_household_members ADD COLUMN IF NOT EXISTS look TEXT;
+      -- Children: added by their own parent/guardian, who must prove they're the
+      -- parent before the child counts (verify_status 'verified'). Until then the
+      -- child is treated like any visitor (held, then blacked out).
+      ALTER TABLE jax_household_members ADD COLUMN IF NOT EXISTS is_child BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE jax_household_members ADD COLUMN IF NOT EXISTS child_age INTEGER;
+      ALTER TABLE jax_household_members ADD COLUMN IF NOT EXISTS guardian_member_id UUID;
+      ALTER TABLE jax_household_members ADD COLUMN IF NOT EXISTS verify_status TEXT;      -- pending | verified | rejected
+      ALTER TABLE jax_household_members ADD COLUMN IF NOT EXISTS verify_method TEXT;      -- id | call | card | mail
+      ALTER TABLE jax_household_members ADD COLUMN IF NOT EXISTS verify_contact_enc BYTEA; -- phone + best time (call method)
+      ALTER TABLE jax_household_members ADD COLUMN IF NOT EXISTS id_image_enc BYTEA;      -- deleted as soon as it's reviewed
+      ALTER TABLE jax_household_members ADD COLUMN IF NOT EXISTS kid_split TEXT;          -- save_all | half_now (lawyer to confirm)
+      ALTER TABLE jax_household_members ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
       CREATE INDEX IF NOT EXISTS idx_jax_household_members ON jax_household_members(household_id);
       CREATE TABLE IF NOT EXISTS jax_household_codes (
         code          TEXT PRIMARY KEY,
@@ -83,15 +95,22 @@ export async function ensureJaxFamilyTables(pool) {
 
 // How many family members had agreed (and not left) at the time of a recording
 // from this device. 0 when the device has no family: the normal one-person rule applies.
-export async function familySizeAt(pool, deviceId, at) {
+// How many people had agreed at the time of a recording from this device:
+// { total, kids }. Adults count from when they joined; children only once their
+// parent was verified. { 0, 0 } when the device has no family.
+export async function familyCountsAt(pool, deviceId, at) {
   const { rows } = await pool.query(
-    `SELECT COUNT(*)::int AS n FROM jax_household_members m JOIN jax_households h USING (household_id)
+    `SELECT COUNT(*) FILTER (WHERE NOT m.is_child)::int AS adults,
+            COUNT(*) FILTER (WHERE m.is_child AND m.verify_status='verified' AND m.verified_at <= $2)::int AS kids
+     FROM jax_household_members m JOIN jax_households h USING (household_id)
      WHERE h.owner_device=$1 AND h.created_at <= $2 AND (h.ended_at IS NULL OR h.ended_at > $2)
        AND m.joined_at <= $2 AND (m.left_at IS NULL OR m.left_at > $2)`,
     [deviceId, at]
   );
-  return rows[0]?.n || 0;
+  const a = rows[0]?.adults || 0, k = rows[0]?.kids || 0;
+  return { total: a + k, kids: k };
 }
+export const familySizeAt = async (pool, deviceId, at) => (await familyCountsAt(pool, deviceId, at)).total;
 
 async function activeHousehold(pool, deviceId) {
   const { rows } = await pool.query(`SELECT household_id, created_at FROM jax_households WHERE owner_device=$1 AND ended_at IS NULL`, [deviceId]);
@@ -100,22 +119,25 @@ async function activeHousehold(pool, deviceId) {
 
 async function members(pool, householdId) {
   const { rows } = await pool.query(
-    `SELECT member_id, name, role, phone_device_id, joined_at, look FROM jax_household_members
+    `SELECT member_id, name, role, phone_device_id, joined_at, look, is_child, child_age, verify_status FROM jax_household_members
      WHERE household_id=$1 AND left_at IS NULL ORDER BY joined_at`,
     [householdId]
   );
-  return rows.map(r => ({ id: r.member_id, name: r.name, role: r.role, phoneLinked: !!r.phone_device_id, joinedAt: r.joined_at, look: r.look || '' }));
+  return rows.map(r => ({ id: r.member_id, name: r.name, role: r.role, phoneLinked: !!r.phone_device_id, joinedAt: r.joined_at, look: r.look || '',
+    isChild: r.is_child, age: r.child_age, verify: r.verify_status }));
 }
 
 // Who is in the family on this computer right now, for the observer agents:
 // [{ id, name, role, look, phoneDeviceId }]. Empty when there's no family.
+// Children are included only once their parent is verified (others are visitors).
 export async function familyRoster(pool, ownerDevice) {
   const { rows } = await pool.query(
-    `SELECT m.member_id, m.name, m.role, m.look, m.phone_device_id FROM jax_household_members m JOIN jax_households h USING (household_id)
-     WHERE h.owner_device=$1 AND h.ended_at IS NULL AND m.left_at IS NULL ORDER BY m.joined_at`,
+    `SELECT m.member_id, m.name, m.role, m.look, m.phone_device_id, m.is_child, m.child_age FROM jax_household_members m JOIN jax_households h USING (household_id)
+     WHERE h.owner_device=$1 AND h.ended_at IS NULL AND m.left_at IS NULL
+       AND (NOT m.is_child OR m.verify_status='verified') ORDER BY m.joined_at`,
     [ownerDevice]
   );
-  return rows.map(r => ({ id: r.member_id, name: r.name, role: r.role, look: r.look || '', phoneDeviceId: r.phone_device_id || null }));
+  return rows.map(r => ({ id: r.member_id, name: r.name, role: r.role, look: r.look || '', phoneDeviceId: r.phone_device_id || null, isChild: r.is_child, age: r.child_age }));
 }
 
 // Simple per-IP limit for the public join/leave routes (guessing codes).
@@ -129,7 +151,7 @@ function tooMany(ip) {
   return t.n > 20;
 }
 
-export function registerJaxFamilyRoutes(app, { getPool, ingestKey, codeMatches }) {
+export function registerJaxFamilyRoutes(app, { getPool, ingestKey, codeMatches, adminKey = () => '' }) {
   const device = makeJaxDeviceAuth({ getPool, ingestKey, codeMatches });
   const wrap = fn => async (req, res) => {
     try { await fn(req, res); } catch (e) { console.error('[jax] family', e.message); if (!res.headersSent) res.status(500).json({ error: 'Server error' }); }
@@ -189,8 +211,8 @@ export function registerJaxFamilyRoutes(app, { getPool, ingestKey, codeMatches }
     const h = await activeHousehold(d.pool, d.id);
     if (!h) return res.status(404).json({ error: 'No family' });
     const r = await d.pool.query(
-      `UPDATE jax_household_members SET left_at=NOW(), left_reason='removed by owner'
-       WHERE household_id=$1 AND member_id::text=$2 AND role<>'owner' AND left_at IS NULL`,
+      `UPDATE jax_household_members SET left_at=NOW(), left_reason='removed by owner', id_image_enc=NULL
+       WHERE household_id=$1 AND (member_id::text=$2 OR guardian_member_id::text=$2) AND role<>'owner' AND left_at IS NULL`,
       [h.household_id, String(req.params.id)]
     );
     if (r.rowCount) await audit(d.pool, { actor: `device:${d.id}`, action: 'write', dataKind: 'family', deviceId: d.id, detail: 'member removed by owner' });
@@ -320,6 +342,102 @@ export function registerJaxFamilyRoutes(app, { getPool, ingestKey, codeMatches }
     }
   }));
 
+  // POST /api/jax/family/children — a parent/guardian who has joined (proved by
+  // their leave token) adds their own children and picks how to prove they're
+  // the parent. { memberId, leaveToken, guardian: true, children: [{ name, age, look }],
+  //   method: 'id'|'call'|'card'|'mail', idImage?: data URL, phone?, bestTime?, split: 'save_all'|'half_now' }
+  // Children don't count (they're treated as visitors) until Brantvale verifies the parent.
+  app.post('/api/jax/family/children', wrap(async (req, res) => {
+    const pool = getPool();
+    if (!pool) return res.status(503).json({ error: 'No database' });
+    if (tooMany(req.ip)) return res.status(429).json({ error: 'Too many tries. Wait 15 minutes.' });
+    const b = req.body || {};
+    const { rows } = await pool.query(
+      `SELECT member_id, household_id, leave_hash, is_child FROM jax_household_members WHERE member_id::text=$1 AND left_at IS NULL`, [String(b.memberId ?? '')]);
+    const parent = rows[0];
+    if (!parent || parent.is_child || !b.leaveToken || !timingSafeEqual(parent.leave_hash, sha(String(b.leaveToken)))) return res.status(404).json({ error: 'Join first, then add your children.' });
+    if (b.guardian !== true) return res.status(400).json({ error: 'Only a parent or legal guardian can add a child.' });
+    const kids = (Array.isArray(b.children) ? b.children : []).slice(0, 6).map(k => ({
+      name: cleanName(k?.name), age: Math.round(Number(k?.age)), look: String(k?.look ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 200),
+    }));
+    if (!kids.length || kids.some(k => !k.name || !(k.age >= 0 && k.age < 18))) return res.status(400).json({ error: 'Each child needs a first name and an age under 18.' });
+    const method = ['id', 'call', 'card', 'mail'].includes(b.method) ? b.method : null;
+    if (!method) return res.status(400).json({ error: 'Pick how you will prove you are the parent.' });
+    let idImage = null;
+    if (method === 'id') {
+      const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(b.idImage || ''));
+      if (!m) return res.status(400).json({ error: 'Add a clear photo of your ID.' });
+      idImage = Buffer.from(m[2], 'base64');
+      if (idImage.length > 1_500_000) return res.status(400).json({ error: 'That photo is too big. Try again.' });
+    }
+    const phone = String(b.phone ?? '').replace(/[^\d+() -]/g, '').slice(0, 30);
+    if (method === 'call' && phone.replace(/\D/g, '').length < 10) return res.status(400).json({ error: 'Add a phone number we can call.' });
+    const split = b.split === 'half_now' ? 'half_now' : 'save_all';
+    const contact = method === 'call' ? seal({ phone, bestTime: String(b.bestTime ?? '').slice(0, 100) }) : null;
+    const added = [];
+    for (const k of kids) {
+      const id = randomUUID();
+      await pool.query(
+        `INSERT INTO jax_household_members (member_id, household_id, name, role, consent_version, is_child, child_age, look, guardian_member_id,
+           verify_status, verify_method, verify_contact_enc, id_image_enc, kid_split)
+         VALUES ($1,$2,$3,'child',$4,TRUE,$5,$6,$7,'pending',$8,$9,$10,$11)`,
+        [id, parent.household_id, k.name, FAMILY_CONSENT_VERSION, k.age, k.look || null, parent.member_id, method, contact, idImage ? sealBytes(idImage) : null, split]);
+      added.push({ id, name: k.name });
+      idImage = null; // stored once, on the first child only
+    }
+    await audit(pool, { actor: 'family-page', action: 'write', dataKind: 'family', detail: `parent added ${added.length} child(ren); verification by ${method}` });
+    res.json({ ok: true, children: added, verify: method });
+  }));
+
+  // ── Brantvale checks the parent (owner/admin: X-Jax-Admin = JAX_ADMIN_KEY) ─
+  const admin = (req, res) => {
+    const pool = getPool();
+    if (!adminKey()) { res.status(503).json({ error: 'JAX_ADMIN_KEY is not set' }); return null; }
+    if (!codeMatches(req.get('x-jax-admin') || '', adminKey())) { res.status(401).json({ error: 'Wrong admin key' }); return null; }
+    if (!pool) { res.status(503).json({ error: 'No database' }); return null; }
+    return pool;
+  };
+
+  // GET /api/jax/admin/verify — parents waiting to be checked, with their ID photo
+  // or call details. Viewing an ID is written to the audit log.
+  app.get('/api/jax/admin/verify', wrap(async (req, res) => {
+    const pool = admin(req, res); if (!pool) return;
+    const { rows } = await pool.query(
+      `SELECT k.member_id, k.name, k.child_age, k.verify_method, k.verify_contact_enc, k.id_image_enc, k.kid_split, k.joined_at,
+              g.member_id AS guardian_id, g.name AS guardian_name, o.name AS owner_name
+       FROM jax_household_members k
+       JOIN jax_household_members g ON g.member_id = k.guardian_member_id
+       JOIN jax_household_members o ON o.household_id = k.household_id AND o.role='owner' AND o.left_at IS NULL
+       WHERE k.is_child AND k.verify_status='pending' AND k.left_at IS NULL ORDER BY k.joined_at`);
+    const byParent = new Map();
+    for (const r of rows) {
+      const p = byParent.get(r.guardian_id) || { guardianId: r.guardian_id, parent: r.guardian_name, family: r.owner_name, method: r.verify_method, split: r.kid_split, askedAt: r.joined_at, children: [], idImage: null, contact: null };
+      p.children.push({ name: r.name, age: r.child_age });
+      if (r.id_image_enc && !p.idImage) p.idImage = `data:image/jpeg;base64,${openBytes(r.id_image_enc).toString('base64')}`;
+      if (r.verify_contact_enc && !p.contact) p.contact = open(r.verify_contact_enc);
+      byParent.set(r.guardian_id, p);
+    }
+    const list = [...byParent.values()];
+    if (list.some(p => p.idImage)) await audit(pool, { actor: 'admin', action: 'read', dataKind: 'parent_id', records: list.filter(p => p.idImage).length, detail: 'parent ID review' });
+    res.json({ waiting: list });
+  }));
+
+  // POST /api/jax/admin/verify/:guardianId { decision: 'approve' | 'reject' }
+  // Approving makes that parent's children count from now on. Either way the ID
+  // photo and call details are deleted right away.
+  app.post('/api/jax/admin/verify/:guardianId', wrap(async (req, res) => {
+    const pool = admin(req, res); if (!pool) return;
+    const ok = req.body?.decision === 'approve';
+    if (!ok && req.body?.decision !== 'reject') return res.status(400).json({ error: 'decision must be approve or reject' });
+    const r = await pool.query(
+      `UPDATE jax_household_members SET verify_status=$2, verified_at = CASE WHEN $2='verified' THEN NOW() ELSE NULL END,
+         id_image_enc=NULL, verify_contact_enc=NULL
+       WHERE guardian_member_id::text=$1 AND is_child AND verify_status='pending' AND left_at IS NULL`,
+      [String(req.params.guardianId), ok ? 'verified' : 'rejected']);
+    await audit(pool, { actor: 'admin', action: 'write', dataKind: 'parent_id', records: r.rowCount, detail: `parent ${ok ? 'approved' : 'rejected'}; ID deleted` });
+    res.json({ ok: true, children: r.rowCount });
+  }));
+
   // POST /api/jax/family/leave { memberId, leaveToken } — a member leaves. Takes effect at once.
   app.post('/api/jax/family/leave', wrap(async (req, res) => {
     const pool = getPool();
@@ -331,6 +449,7 @@ export function registerJaxFamilyRoutes(app, { getPool, ingestKey, codeMatches }
     const want = rows[0]?.leave_hash;
     if (!want || !token || !timingSafeEqual(want, sha(token))) return res.status(404).json({ error: 'Not found, or you already left' });
     await pool.query(`UPDATE jax_household_members SET left_at=NOW(), left_reason='left' WHERE member_id::text=$1`, [id]);
+    await pool.query(`UPDATE jax_household_members SET left_at=NOW(), left_reason='parent left', id_image_enc=NULL WHERE guardian_member_id::text=$1 AND left_at IS NULL`, [id]);
     await audit(pool, { actor: 'family-page', action: 'write', dataKind: 'family', detail: 'member left' });
     res.json({ ok: true });
   }));

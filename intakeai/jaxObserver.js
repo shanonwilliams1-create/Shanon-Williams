@@ -151,7 +151,7 @@ const ASK_SCHEMA = {
 };
 
 const RULES =
-  'You observe a consented adult family in their own home for a paid research program. All of them agreed to be recorded. ' +
+  'You observe a consented family in their own home for a paid research program. Every adult agreed for themselves; every child listed had their parent agree. ' +
   'Describe only what you can see or hear. Never name or identify anyone beyond the family member keys and descriptions given; ' +
   'never guess race, religion, sexuality or immigration status; never diagnose or name an illness: describe what is visible instead. ' +
   'If something cannot be told from the clip, answer "?" and say why. Be specific and concrete: counts, colors, durations.';
@@ -196,7 +196,7 @@ async function observeClip(pool, client, clip, roster) {
   if (!frames.length) throw new Error('no frames');
   const at = clip.recorded_at;
   const keys = roster.map((m, i) => ({ ...m, key: `m${i + 1}` }));
-  const rosterText = keys.map(m => `${m.key}: ${m.look || '(no description given)'}`).join('\n');
+  const rosterText = keys.map(m => `${m.key}: ${m.look || '(no description given)'}${m.isChild ? ` (a child, about ${m.age}; their parent agreed)` : ''}`).join('\n');
 
   // 1. Scene + who is who
   const prevScene = await lastObservation(pool, clip.device_id, 'scene', at);
@@ -256,6 +256,7 @@ async function makeQuestions(pool, client, clip, member, answers, roster) {
   if (!notable.length) return;
   // Guests (visitors who joined through the invite link) are only asked on their own Jax phone.
   if (member.role === 'guest' && !member.phoneDeviceId) return;
+  if (member.isChild) return; // never ask children questions
   const target = member.phoneDeviceId || clip.device_id;
   const { rows } = await pool.query(
     `SELECT COUNT(*)::int AS n FROM jax_ai_questions WHERE member_id=$1 AND created_at > NOW() - INTERVAL '1 day'`,
