@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-20 — visitors held/invited/blacked out, invite links + referrals, selling lock, computer v1.6.0._
+_Last updated: 2026-11-20 — Jax computer v1.6.0 built and installed on the Windows PC._
 
 This repo holds several projects. Status below is per project.
 
@@ -23,7 +23,7 @@ This repo holds several projects. Status below is per project.
 - `desktop/` — Windows computer app (Electron tray app)
 
 **Jax computer version (Windows)**
-- v1.5.0 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.5.0.exe`); installed app reports 1.5.0. Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
+- v1.6.0 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.6.0.exe`); installed app reports 1.6.0. Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
 - Syncs to the same Railway backend as the phone every 15 minutes
 - Owner collection view shows the device platform (android/windows)
 - v1.3.0 code (includes the unreleased 1.2.0 camera/mic recording) adds **family recording**:
@@ -106,6 +106,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Built and installed Jax computer v1.6.0 on the Windows PC from `jax-app/desktop` on main (held clips with visitors, invite links, black-out after 7 days). Installed app reports 1.6.0; family kept.
 - 2026-11-20 — Visitor flow (hold 7 days → invite → release or black out + remove sound), permanent family invite links with planned $20 referral, selling lock (`JAX_SALES_UNLOCKED`), computer v1.6.0 (Held clips window, We have company pause).
 - 2026-11-20 — Built and installed Jax computer v1.5.0 on the Windows PC from `jax-app/desktop` on main (includes v1.4.0 notes window and the v1.3.1 Family window fix). Installed app reports 1.5.0; family of 3 kept.
 - 2026-11-20 — Added notes: kids' money in custodial accounts via a partner; path to money and investor list.
