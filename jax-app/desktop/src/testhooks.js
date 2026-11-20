@@ -150,3 +150,18 @@ module.exports.heldTest = async function () {
   require('fs').writeFileSync(`${process.env.JAX_TEST_SHOTS}/held.png`, (await w.capturePage()).toPNG());
   log('held text:', (await w.webContents.executeJavaScript(`document.body.innerText`)).slice(0, 300).replace(/\n+/g, ' | '));
 };
+
+// JAX_TEST_VIDEOS: a video is waiting in JAX_VIDEO_DIR. Check it is shrunk,
+// queued, uploaded, and moved to "Sent".
+module.exports.videoFolderTest = async function () {
+  const fs = require('fs');
+  const path = require('path');
+  const videoFolder = require('./videoFolder');
+  const dir = videoFolder.folder();
+  log('folder:', dir, '| waiting:', fs.readdirSync(dir).filter((f) => /\.(mov|mp4|m4v)$/i.test(f)));
+  for (let i = 0; i < 60 && !videoFolder.status(); i++) await wait(1000);
+  log('result:', JSON.stringify(videoFolder.status()));
+  log('Sent folder:', fs.readdirSync(path.join(dir, 'Sent')), '| Not sent:', fs.readdirSync(path.join(dir, 'Not sent')));
+  await wait(3000);
+  log('still queued to upload (want 0):', require('./store').getMediaQueue().length);
+};

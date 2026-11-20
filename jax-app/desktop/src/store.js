@@ -114,6 +114,12 @@ const setFamily = (v) => writeJson('family.json', { ...v, updatedAt: Date.now() 
 const getPauseUntil = () => Number(readJson('pauseUntil.json', 0)) || 0;
 const setPauseUntil = (v) => writeJson('pauseUntil.json', Number(v) || 0);
 
+// Videos from the "Jax videos" folder that were sent but could not be moved
+// to "Sent" (name|size), so they are never sent twice.
+const getImportedVideos = () => readJson('importedVideos.json', []);
+const isVideoImported = (key) => getImportedVideos().includes(key);
+const markVideoImported = (key) => writeJson('importedVideos.json', [...getImportedVideos(), key].slice(-2000));
+
 const getLastSync = () => readJson('lastSync.json', null);
 const setLastSync = (v) => writeJson('lastSync.json', v);
 
@@ -125,5 +131,5 @@ module.exports = {
     writeJson('secret.json', { secret: crypto.randomBytes(32).toString('hex') });
     return id;
   },
-  getConsent, setConsent, getHeartbeat, setHeartbeat, getPaused, setPaused, getDeviceSecret, getRecording, setRecording, mediaDir, getMediaQueue, setMediaQueue, clearMedia, enqueue, getQueue, removeIds, clearAll, getLastSync, setLastSync, getFamily, setFamily, getPauseUntil, setPauseUntil,
+  getConsent, setConsent, getHeartbeat, setHeartbeat, getPaused, setPaused, getDeviceSecret, getRecording, setRecording, mediaDir, getMediaQueue, setMediaQueue, clearMedia, enqueue, getQueue, removeIds, clearAll, getLastSync, setLastSync, getFamily, setFamily, getPauseUntil, setPauseUntil, isVideoImported, markVideoImported,
 };

@@ -39,6 +39,11 @@ function saveRecording(type, bytes, recordedAt, background) {
   return id;
 }
 
+// Queue a file already on disk (used by the "Jax videos" folder).
+function queueFile({ id, kind, mime, file, recordedAt }) {
+  store.setMediaQueue([...store.getMediaQueue(), { id, kind, mime, file, recordedAt, background: false, imported: true }]);
+}
+
 let uploading = null;
 function uploadMedia() {
   uploading ??= doUpload().finally(() => { uploading = null; });
@@ -87,4 +92,4 @@ async function sendSettings() {
   } catch {}
 }
 
-module.exports = { saveRecording, uploadMedia, sendSettings, headers };
+module.exports = { saveRecording, queueFile, uploadMedia, sendSettings, headers };

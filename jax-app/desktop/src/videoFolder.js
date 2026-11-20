@@ -1,0 +1,193 @@
+// "Jax videos" folder: videos saved there (for example from an iPhone through
+// iCloud Drive) are sent to Jax like any other recording. Each video is shrunk
+// on this computer first (720p-ish, 5-minute pieces) so it fits the server's
+// size limit, then goes through the normal upload and AI filter (visitors held,
+// kids only with a verified parent). The original is moved to "Sent" so the
+// person can see it went in. Nothing happens without consent or while paused.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+const { app, dialog, shell, Notification } = require('electron');
+const store = require('./store');
+const media = require('./media');
+
+const FFMPEG = require('ffmpeg-static').replace('app.asar', 'app.asar.unpacked');
+const VIDEO_EXT = new Set(['.mp4', '.mov', '.m4v']);
+const PIECE_SEC = Number(process.env.JAX_TEST_PIECE_SEC) || 5 * 60; // ~40 MB per piece, under the server's 80 MB limit
+const SCAN_MS = Number(process.env.JAX_TEST_SCAN_MS) || 60 * 1000;
+const SETTLE_MS = Number(process.env.JAX_TEST_SETTLE_MS) || 10 * 1000; // file untouched this long = finished copying
+
+let opts = { hasConsent: () => false, onChange: () => {} };
+let busy = false;
+let timer = null;
+const lastSize = new Map(); // name -> size seen on the previous scan
+let lastResult = null; // { at, sent, failed }
+
+// iCloud for Windows puts iCloud Drive at %USERPROFILE%\iCloudDrive.
+function defaultDir() {
+  if (process.env.JAX_VIDEO_DIR) return process.env.JAX_VIDEO_DIR;
+  const icloud = path.join(os.homedir(), 'iCloudDrive');
+  const base = fs.existsSync(icloud) ? icloud : app.getPath('documents');
+  return path.join(base, 'Jax videos');
+}
+function folder() {
+  const d = defaultDir();
+  for (const sub of ['', 'Sent', 'Not sent']) fs.mkdirSync(path.join(d, sub), { recursive: true });
+  return d;
+}
+
+function run(args) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(FFMPEG, args, { windowsHide: true });
+    let err = '';
+    p.stderr.on('data', (b) => { err += b; if (err.length > 200000) err = err.slice(-100000); });
+    p.on('error', reject);
+    p.on('close', (code) => resolve({ code, err }));
+  });
+}
+
+// When the video was filmed: the phone writes it inside the file. Fall back
+// to the file's own dates.
+async function filmedAt(file, st) {
+  const { err } = await run(['-hide_banner', '-i', file]);
+  const m = /creation_time\s*:\s*(\S+)/.exec(err);
+  const t = m ? Date.parse(m[1]) : NaN;
+  if (Number.isFinite(t) && t > 946684800000) return t; // after year 2000
+  return Math.round(Math.min(st.birthtimeMs || Infinity, st.mtimeMs)) || Date.now();
+}
+
+// Shrink and cut into pieces. Longest side at most 1280 px, H.264 + AAC MP4,
+// phone rotation applied, all hidden data (GPS etc.) removed.
+async function shrink(file, outDir) {
+  const scale = "scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))'";
+  const { code, err } = await run(['-hide_banner', '-loglevel', 'error', '-y', '-i', file,
+    '-map', '0:v:0', '-map', '0:a:0?', '-vf', scale,
+    '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '1000k', '-maxrate', '1200k', '-bufsize', '2400k', '-pix_fmt', 'yuv420p',
+    '-force_key_frames', `expr:gte(t,n_forced*${PIECE_SEC})`,
+    '-c:a', 'aac', '-b:a', '64k', '-map_metadata', '-1',
+    '-f', 'segment', '-segment_time', String(PIECE_SEC), '-segment_time_delta', '0.05', '-reset_timestamps', '1',
+    path.join(outDir, 'piece%03d.mp4')]);
+  const pieces = fs.readdirSync(outDir).filter((f) => /^piece\d+\.mp4$/.test(f)).sort();
+  if (code !== 0 || !pieces.length) throw new Error((err || `ffmpeg exit ${code}`).trim().split('\n').pop());
+  return pieces.map((f) => path.join(outDir, f));
+}
+
+function moveTo(file, sub) {
+  const dest = path.join(path.dirname(file), sub);
+  let target = path.join(dest, path.basename(file));
+  if (fs.existsSync(target)) {
+    const { name, ext } = path.parse(file);
+    target = path.join(dest, `${name} (${Date.now()})${ext}`);
+  }
+  try { fs.renameSync(file, target); return true; } catch { return false; }
+}
+
+async function takeIn(file) {
+  const st = fs.statSync(file);
+  const at = await filmedAt(file, st);
+  const work = path.join(store.mediaDir(), `import-${crypto.randomBytes(4).toString('hex')}`);
+  fs.mkdirSync(work, { recursive: true });
+  try {
+    const pieces = await shrink(file, work);
+    pieces.forEach((p, i) => {
+      const recordedAt = at + i * PIECE_SEC * 1000;
+      const id = `video-import-${recordedAt}-${crypto.randomBytes(3).toString('hex')}`;
+      const dest = path.join(store.mediaDir(), `${id}.mp4`);
+      fs.renameSync(p, dest);
+      media.queueFile({ id, kind: 'video', mime: 'video/mp4', file: dest, recordedAt });
+    });
+    return pieces.length;
+  } finally {
+    try { fs.rmSync(work, { recursive: true, force: true }); } catch {}
+  }
+}
+
+const active = () => opts.hasConsent() && !store.getPaused();
+
+async function scan() {
+  if (busy || !active()) return;
+  busy = true;
+  let sent = 0, failed = 0;
+  try {
+    const dir = folder();
+    const now = Date.now();
+    for (const name of fs.readdirSync(dir)) {
+      if (!active()) break;
+      const file = path.join(dir, name);
+      if (!VIDEO_EXT.has(path.extname(name).toLowerCase())) continue;
+      let st;
+      try { st = fs.statSync(file); } catch { continue; }
+      if (!st.isFile() || alreadySent(name, st.size)) continue;
+      // Still copying or downloading from iCloud? Wait for the next scan.
+      const prev = lastSize.get(name);
+      lastSize.set(name, st.size);
+      if (!st.size || prev !== st.size || now - st.mtimeMs < SETTLE_MS) continue;
+      try {
+        await takeIn(file);
+        sent++;
+        if (!moveTo(file, 'Sent')) store.markVideoImported(`${name}|${st.size}`);
+      } catch (e) {
+        console.error('[jax] video import failed', name, e.message);
+        failed++;
+        moveTo(file, 'Not sent');
+      }
+      lastSize.delete(name);
+    }
+  } catch (e) {
+    console.error('[jax] video folder', e.message);
+  } finally {
+    busy = false;
+  }
+  if (sent || failed) {
+    lastResult = { at: Date.now(), sent, failed };
+    tell(sent, failed);
+    void media.uploadMedia().catch(() => {});
+    opts.onChange();
+  }
+}
+
+// A file that could not be moved to "Sent" (locked by iCloud) is remembered
+// so it is never sent twice.
+const alreadySent = (name, size) => store.isVideoImported(`${name}|${size}`);
+
+function tell(sent, failed) {
+  if (!Notification.isSupported()) return;
+  const parts = [];
+  if (sent) parts.push(`${sent} video${sent === 1 ? '' : 's'} sent to Jax. The AI checks ${sent === 1 ? 'it' : 'them'} next.`);
+  if (failed) parts.push(`${failed} couldn't be read. ${failed === 1 ? 'It is' : 'They are'} in the "Not sent" folder.`);
+  new Notification({ title: 'Brantvale Jax', body: parts.join(' ') }).show();
+}
+
+// Tray: pick videos from anywhere; they are copied into the folder and sent.
+async function addVideos() {
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    title: 'Add videos to Jax',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'm4v'] }],
+  });
+  if (canceled || !filePaths.length) return;
+  const dir = folder();
+  for (const f of filePaths) {
+    let target = path.join(dir, path.basename(f));
+    if (fs.existsSync(target)) { const { name, ext } = path.parse(f); target = path.join(dir, `${name} (${Date.now()})${ext}`); }
+    fs.copyFileSync(f, target);
+    // Copied by us, so it is complete: mark its size as already seen.
+    lastSize.set(path.basename(target), fs.statSync(target).size);
+    fs.utimesSync(target, new Date(), new Date(Date.now() - SETTLE_MS - 1000));
+  }
+  void scan();
+}
+
+const openFolder = () => shell.openPath(folder());
+const status = () => lastResult;
+
+function init(o) {
+  opts = { ...opts, ...o };
+  clearInterval(timer);
+  timer = setInterval(() => void scan(), SCAN_MS);
+  setTimeout(() => void scan(), 5000);
+}
+
+module.exports = { init, scan, addVideos, openFolder, folder, status, alreadySent, _shrink: shrink, _filmedAt: filmedAt };
