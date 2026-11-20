@@ -57,6 +57,7 @@ function shrink(file) {
 
 const METHODS = [
   { id: 'id', label: 'Photo of my ID', note: 'Take a picture of your driver license or state ID. We check it, then delete it.' },
+  { id: 'doc', label: "A paper showing I'm the parent", note: "No ID? A photo of your child's birth certificate, a school paper, a Medicaid or CHIP card or letter, or a custody paper with your name on it. We check it, then delete it." },
   { id: 'call', label: 'A phone call with Brantvale', note: 'About 5 minutes. Leave a number and a good time to call.' },
   { id: 'card', label: 'A $1 card check (coming soon)', note: 'A $1 charge on a debit or prepaid card, refunded.', soon: true },
   { id: 'mail', label: 'A signed paper form by mail (coming soon)', note: 'For anyone without ID, card or internet.', soon: true },
@@ -76,13 +77,13 @@ function KidsForm({ who, post }) {
   const setKid = (i, k, v) => setKids(kids.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   const kidsOk = kids.every(k => k.name.trim() && k.age !== '' && Number(k.age) >= 0 && Number(k.age) < 18);
   const ready = kidsOk && guardian && method && !METHODS.find(m => m.id === method)?.soon
-    && (method !== 'id' || idImage) && (method !== 'call' || phone.replace(/\D/g, '').length >= 10) && !busy;
+    && (!['id', 'doc'].includes(method) || idImage) && (method !== 'call' || phone.replace(/\D/g, '').length >= 10) && !busy;
 
   async function send() {
     setBusy(true); setError('');
     try {
       const j = await post('children', { memberId: who.memberId, leaveToken: who.leaveToken, guardian, method, split,
-        idImage: method === 'id' ? idImage : undefined, phone: method === 'call' ? phone : undefined, bestTime: method === 'call' ? bestTime : undefined,
+        idImage: ['id', 'doc'].includes(method) ? idImage : undefined, phone: method === 'call' ? phone : undefined, bestTime: method === 'call' ? bestTime : undefined,
         children: kids.map(k => ({ name: k.name.trim(), age: Number(k.age), look: k.look.trim() })) });
       setDone(j);
     } catch (e) { setError(e.message); }
@@ -92,7 +93,7 @@ function KidsForm({ who, post }) {
   if (done) return (
     <div style={s.card}>
       <p style={{ ...s.p, color: c.green, fontWeight: 700, margin: 0 }}>
-        ✅ {done.children.map(k => k.name).join(' and ')} added. {done.verify === 'call' ? 'Brantvale will call you to check you are the parent.' : 'Brantvale will check your ID, then delete it.'} Until then, clips with them are held, not used.
+        ✅ {done.children.map(k => k.name).join(' and ')} added. {done.verify === 'call' ? 'Brantvale will call you to check you are the parent.' : `Brantvale will check your ${done.verify === 'id' ? 'ID' : 'paper'}, then delete it.`} Until then, clips with them are held, not used.
       </p>
     </div>
   );
@@ -119,9 +120,9 @@ function KidsForm({ who, post }) {
           <span><b>{m.label}</b><br /><span style={{ color: c.muted, fontSize: 16 }}>{m.note}</span></span>
         </label>
       ))}
-      {method === 'id' && (
+      {['id', 'doc'].includes(method) && (
         <>
-          <label style={s.label}>Photo of your ID</label>
+          <label style={s.label}>{method === 'id' ? 'Photo of your ID' : 'Photo of the paper'}</label>
           <input type="file" accept="image/*" capture="environment" style={{ ...s.input, fontSize: 16 }}
             onChange={async e => { const f = e.target.files?.[0]; if (f) { try { setIdImage(await shrink(f)); } catch (x) { setError(x.message); } } }} />
           {idImage && <p style={{ ...s.p, color: c.green }}>Photo ready ✓</p>}

@@ -63,6 +63,18 @@ export async function ensureJaxFamilyTables(pool) {
       ALTER TABLE jax_household_members ADD COLUMN IF NOT EXISTS id_image_enc BYTEA;      -- deleted as soon as it's reviewed
       ALTER TABLE jax_household_members ADD COLUMN IF NOT EXISTS kid_split TEXT;          -- save_all | half_now (lawyer to confirm)
       ALTER TABLE jax_household_members ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
+      -- A record of every parent check: who checked, what they decided, and their
+      -- notes (e.g. what was confirmed on the call). No ID images are kept here.
+      CREATE TABLE IF NOT EXISTS jax_parent_checks (
+        id                  BIGSERIAL PRIMARY KEY,
+        guardian_member_id  UUID NOT NULL,
+        method              TEXT,
+        decision            TEXT NOT NULL,
+        reviewer            TEXT NOT NULL,
+        notes_enc           BYTEA,
+        children            INTEGER NOT NULL,
+        decided_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
       CREATE INDEX IF NOT EXISTS idx_jax_household_members ON jax_household_members(household_id);
       CREATE TABLE IF NOT EXISTS jax_household_codes (
         code          TEXT PRIMARY KEY,
@@ -342,10 +354,16 @@ export function registerJaxFamilyRoutes(app, { getPool, ingestKey, codeMatches, 
     }
   }));
 
+  // RULE: proving you're the parent is ONLY about whether you're really the
+  // child's parent or guardian and really agree. Jax never uses credit checks,
+  // bankruptcies, arrest records or any "background" lookup to decide who can
+  // join. Hard times are not a reason to keep anyone out.
+  //
   // POST /api/jax/family/children — a parent/guardian who has joined (proved by
   // their leave token) adds their own children and picks how to prove they're
   // the parent. { memberId, leaveToken, guardian: true, children: [{ name, age, look }],
-  //   method: 'id'|'call'|'card'|'mail', idImage?: data URL, phone?, bestTime?, split: 'save_all'|'half_now' }
+  //   method: 'id'|'doc'|'call'|'card'|'mail', idImage?: data URL (ID, or a paper showing you're the parent),
+  //   phone?, bestTime?, split: 'save_all'|'half_now' }
   // Children don't count (they're treated as visitors) until Brantvale verifies the parent.
   app.post('/api/jax/family/children', wrap(async (req, res) => {
     const pool = getPool();
@@ -361,12 +379,12 @@ export function registerJaxFamilyRoutes(app, { getPool, ingestKey, codeMatches, 
       name: cleanName(k?.name), age: Math.round(Number(k?.age)), look: String(k?.look ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 200),
     }));
     if (!kids.length || kids.some(k => !k.name || !(k.age >= 0 && k.age < 18))) return res.status(400).json({ error: 'Each child needs a first name and an age under 18.' });
-    const method = ['id', 'call', 'card', 'mail'].includes(b.method) ? b.method : null;
+    const method = ['id', 'doc', 'call', 'card', 'mail'].includes(b.method) ? b.method : null;
     if (!method) return res.status(400).json({ error: 'Pick how you will prove you are the parent.' });
     let idImage = null;
-    if (method === 'id') {
+    if (method === 'id' || method === 'doc') {
       const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(b.idImage || ''));
-      if (!m) return res.status(400).json({ error: 'Add a clear photo of your ID.' });
+      if (!m) return res.status(400).json({ error: method === 'id' ? 'Add a clear photo of your ID.' : 'Add a clear photo of the paper.' });
       idImage = Buffer.from(m[2], 'base64');
       if (idImage.length > 1_500_000) return res.status(400).json({ error: 'That photo is too big. Try again.' });
     }
@@ -422,19 +440,27 @@ export function registerJaxFamilyRoutes(app, { getPool, ingestKey, codeMatches, 
     res.json({ waiting: list });
   }));
 
-  // POST /api/jax/admin/verify/:guardianId { decision: 'approve' | 'reject' }
+  // POST /api/jax/admin/verify/:guardianId { decision: 'approve' | 'reject', reviewer, notes? }
   // Approving makes that parent's children count from now on. Either way the ID
   // photo and call details are deleted right away.
   app.post('/api/jax/admin/verify/:guardianId', wrap(async (req, res) => {
     const pool = admin(req, res); if (!pool) return;
     const ok = req.body?.decision === 'approve';
     if (!ok && req.body?.decision !== 'reject') return res.status(400).json({ error: 'decision must be approve or reject' });
+    const reviewer = cleanName(req.body?.reviewer);
+    if (!reviewer) return res.status(400).json({ error: 'Type your name, so there is a record of who checked.' });
+    const notes = String(req.body?.notes ?? '').trim().slice(0, 2000);
+    const { rows: m } = await pool.query(
+      `SELECT verify_method FROM jax_household_members WHERE guardian_member_id::text=$1 AND is_child AND verify_status='pending' LIMIT 1`, [String(req.params.guardianId)]);
     const r = await pool.query(
       `UPDATE jax_household_members SET verify_status=$2, verified_at = CASE WHEN $2='verified' THEN NOW() ELSE NULL END,
          id_image_enc=NULL, verify_contact_enc=NULL
        WHERE guardian_member_id::text=$1 AND is_child AND verify_status='pending' AND left_at IS NULL`,
       [String(req.params.guardianId), ok ? 'verified' : 'rejected']);
-    await audit(pool, { actor: 'admin', action: 'write', dataKind: 'parent_id', records: r.rowCount, detail: `parent ${ok ? 'approved' : 'rejected'}; ID deleted` });
+    if (r.rowCount) await pool.query(
+      `INSERT INTO jax_parent_checks (guardian_member_id, method, decision, reviewer, notes_enc, children) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [String(req.params.guardianId), m[0]?.verify_method || null, ok ? 'approved' : 'rejected', reviewer, notes ? seal(notes) : null, r.rowCount]);
+    await audit(pool, { actor: `admin:${reviewer}`, action: 'write', dataKind: 'parent_id', records: r.rowCount, detail: `parent ${ok ? 'approved' : 'rejected'}; ID deleted` });
     res.json({ ok: true, children: r.rowCount });
   }));
 

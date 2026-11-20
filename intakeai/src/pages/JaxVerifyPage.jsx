@@ -21,6 +21,8 @@ export default function JaxVerifyPage() {
   const [typed, setTyped] = useState('');
   const [list, setList] = useState(null);
   const [error, setError] = useState('');
+  const [reviewer, setReviewer] = useState(() => { try { return localStorage.getItem('jaxReviewer') || ''; } catch { return ''; } });
+  const [notes, setNotes] = useState({});
 
   async function load(k = key) {
     setError('');
@@ -33,7 +35,9 @@ export default function JaxVerifyPage() {
 
   async function decide(id, decision) {
     if (decision === 'reject' && !window.confirm('Reject this parent? Their children stay treated as visitors.')) return;
-    const r = await fetch(`/api/jax/admin/verify/${id}`, { method: 'POST', headers: { 'X-Jax-Admin': key, 'Content-Type': 'application/json' }, body: JSON.stringify({ decision }) });
+    if (!reviewer.trim()) { setError('Type your name at the top first.'); return; }
+    try { localStorage.setItem('jaxReviewer', reviewer.trim()); } catch {}
+    const r = await fetch(`/api/jax/admin/verify/${id}`, { method: 'POST', headers: { 'X-Jax-Admin': key, 'Content-Type': 'application/json' }, body: JSON.stringify({ decision, reviewer: reviewer.trim(), notes: notes[id] || '' }) });
     if (!r.ok) { setError((await r.json().catch(() => ({}))).error || 'Failed'); return; }
     load();
   }
@@ -53,7 +57,8 @@ export default function JaxVerifyPage() {
   return (
     <div style={s.page}><div style={s.wrap}>
       <h1>Check parents</h1>
-      <p style={s.p}>Approve only if you're sure this person is the child's parent or legal guardian. The ID photo is deleted as soon as you decide.</p>
+      <p style={s.p}>Approve only if you're sure this person is the child's parent or legal guardian. Never judge by credit, money or someone's past: only "are you the parent, and do you agree?" Photos are deleted as soon as you decide.</p>
+      <input style={s.input} placeholder="Your name (who is checking)" value={reviewer} onChange={e => setReviewer(e.target.value)} />
       {error && <p style={{ ...s.p, color: '#FCA5A5' }}>{error}</p>}
       {list && !list.length && <p style={s.p}>Nobody waiting. 👍</p>}
       {list?.map(p => (
@@ -62,8 +67,11 @@ export default function JaxVerifyPage() {
           <p style={s.p}>In {p.family}'s family · {new Date(p.askedAt).toLocaleString()}</p>
           <p style={{ ...s.p, color: c.text }}>Children: {p.children.map(k => `${k.name} (${k.age})`).join(', ')}</p>
           <p style={s.p}>Money: {p.split === 'half_now' ? 'half to parent now, half saved' : 'all saved for the child'}</p>
-          {p.method === 'id' && (p.idImage ? <img src={p.idImage} alt="Parent's ID" style={{ width: '100%', borderRadius: 10, margin: '6px 0 12px' }} /> : <p style={s.p}>No ID photo.</p>)}
+          <p style={s.p}>Proof: {{ id: 'ID photo', doc: "paper showing they're the parent", call: 'phone call', card: 'card check', mail: 'mailed form' }[p.method] || p.method}</p>
+          {['id', 'doc'].includes(p.method) && (p.idImage ? <img src={p.idImage} alt="Proof photo" style={{ width: '100%', borderRadius: 10, margin: '6px 0 12px' }} /> : <p style={s.p}>No photo.</p>)}
           {p.method === 'call' && p.contact && <p style={{ ...s.p, color: c.text }}>📞 Call <a style={{ color: '#7DD3FC' }} href={`tel:${p.contact.phone}`}>{p.contact.phone}</a>{p.contact.bestTime ? ` · ${p.contact.bestTime}` : ''}</p>}
+          <textarea style={{ ...s.input, minHeight: 70 }} placeholder={p.method === 'call' ? 'Call notes: what they confirmed (name, child, age, house, agreed)' : 'Notes (optional)'}
+            value={notes[p.guardianId] || ''} onChange={e => setNotes({ ...notes, [p.guardianId]: e.target.value })} />
           <div style={{ display: 'flex', gap: 10 }}>
             <button style={s.btn(c.green)} onClick={() => decide(p.guardianId, 'approve')}>Approve</button>
             <button style={s.btn(c.red)} onClick={() => decide(p.guardianId, 'reject')}>Reject</button>

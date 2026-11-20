@@ -73,6 +73,9 @@ This repo holds several projects. Status below is per project.
 - When a parent leaves (or is removed), their children leave too. Observer never asks children questions.
 - Tested against Postgres with stand-ins for Claude: sleepover kid held; mom joins via invite link and adds her boy with ID; early release stays held; admin sees ID, approves, ID deleted; release → kept; new clips with him kept; extra unknown kid → blacked out → still visible → deleted; black-out worked → kept; call method + reject; parent leaves → child leaves.
 - Lawyer questions now include: parent consent for kids, kid money split, holding a non-consented child's clip for 7 days, ID handling.
+- Proof options now: **ID photo**, **a paper showing you're the parent** (child's birth certificate, school paper, Medicaid/CHIP card or letter, custody paper — for people without ID), **phone call**; card check + mailed form coming later. Every decision is logged in `jax_parent_checks` (who checked, method, decision, encrypted notes such as what was confirmed on the call); the reviewer must type their name.
+- **Rule (in code and here): Jax never uses credit checks, bankruptcies, arrest records or any background lookup to decide who can join.** The only question is "are you this child's parent/guardian, and do you agree?"
+- **Later — 24/7 parent-check team:** a few trained people covering calls around the clock (365/24/7); calls through a business phone number (e.g. Twilio) that **records every call with a spoken notice** ("this call is recorded for quality and protection" — needed in all-party-consent states), recordings kept with the check record. Needs money + a Twilio account; the reviewer name + notes log is ready for it.
 
 ## ⚠️ Broken or incomplete
 
@@ -114,6 +117,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Parent proof: added "paper showing you're the parent"; check log with reviewer name + notes; no-credit-check rule; noted the future 24/7 recorded-call team.
 - 2026-11-20 — Kids: kept with a verified parent's yes, otherwise held/blacked out and rechecked; parents add kids on the sign-up page (ID photo or phone call); owner approval page /jax/admin/verify; sign-ups on someone else's phone.
 - 2026-11-20 — Built and installed Jax computer v1.6.0 on the Windows PC from `jax-app/desktop` on main (held clips with visitors, invite links, black-out after 7 days). Installed app reports 1.6.0; family kept.
 - 2026-11-20 — Visitor flow (hold 7 days → invite → release or black out + remove sound), permanent family invite links with planned $20 referral, selling lock (`JAX_SALES_UNLOCKED`), computer v1.6.0 (Held clips window, We have company pause).
