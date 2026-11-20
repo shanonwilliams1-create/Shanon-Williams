@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-20 — Jax computer v1.7.0 built and installed on the Windows PC._
+_Last updated: 2026-11-20 — Jax computer v1.7.1 built and installed on the Windows PC._
 
 This repo holds several projects. Status below is per project.
 
@@ -23,7 +23,7 @@ This repo holds several projects. Status below is per project.
 - `desktop/` — Windows computer app (Electron tray app)
 
 **Jax computer version (Windows)**
-- v1.7.0 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.7.0.exe`); installed app reports 1.7.0. Merged to main 2026-11-20. Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
+- v1.7.1 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.7.1.exe`); installed app reports 1.7.1. Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
 - Syncs to the same Railway backend as the phone every 15 minutes
 - Owner collection view shows the device platform (android/windows)
 - v1.3.0 code (includes the unreleased 1.2.0 camera/mic recording) adds **family recording**:
@@ -163,6 +163,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Built and installed Jax computer v1.7.1 on the Windows PC from main (held-clip "The AI got it wrong" note box). Installed app reports 1.7.1; ffmpeg included; family kept.
 - 2026-11-20 — Computer v1.7.1 = 1.7.0 + "Did the AI get it wrong?" box in Held clips. Merged into main.
 - 2026-11-20 — Held clips: "Did the AI get it wrong?" note + re-check (AI still decides, notes saved for improving the filter); filter stops counting people on TVs/photos and double-counting reflections. Server live after merge; computer part ships in **v1.7.1** (PC has 1.7.0 without it).
 - 2026-11-20 — Merged branch `claude/charming-tesla-nlk74q` (computer v1.7.0, question pages) into main; main now matches the installed PC app.
