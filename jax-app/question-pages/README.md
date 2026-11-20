@@ -16,7 +16,7 @@ Example: instead of "?" → "Probably a memory (about 60% sure). He said 'rememb
 
 ## Pages
 
-- [Good mood](good-mood.md) — draft 2, 100 questions
+- Good mood — 3 pages Jax rotates between: [A](good-mood.md) (100, draft 2), [B: small signals](good-mood-b.md) (draft 1), [C: relationships & bigger picture](good-mood-c.md) (draft 1)
 - Bad mood / tension — to write
 - Commotion / high energy — to write
 - Calm / quiet — to write
