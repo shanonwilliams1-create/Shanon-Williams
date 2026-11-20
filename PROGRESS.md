@@ -144,6 +144,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Question pages drafted in `jax-app/question-pages/`: answer rules (always answer, say how sure, show evidence) + Good mood page draft 1.
 - 2026-11-20 — Upgrade list: required read-through with out-loud button + 3 questions; bedroom sleep cameras + privacy pause; motion/24-7 recording; connecting existing home cameras. Tagline idea; young families first.
 - 2026-11-20 — Growth notes: paid-today rules, one-time family bonus, kids never count, market to moms first.
 - 2026-11-20 — Investor notes: instant camera-roll payout from an advance pool; group photos held for invites.
