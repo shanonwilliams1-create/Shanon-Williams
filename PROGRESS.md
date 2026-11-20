@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-20 — Jax computer v1.4.0: "What the AI noted" window._
+_Last updated: 2026-11-20 — Jax observer agents, AI "why" questions, write-ins (computer v1.5.0)._
 
 This repo holds several projects. Status below is per project.
 
@@ -41,6 +41,15 @@ This repo holds several projects. Status below is per project.
 - Server: `intakeai/jaxNotes.js` (`GET /api/jax/notes`, device-authenticated, returns only that device's notes; health reads audited). Desktop: `src/notes.js`, `renderer/notes.html`.
 - Tested against Postgres with sample data (other devices' notes excluded) and rendered in Electron.
 
+**Jax observer agents + AI questions (v1.5.0 computer, new phone build needed)** — first version, expect many rewrites
+- Server `intakeai/jaxObserver.js` + question lists `intakeai/jaxQuestionBank.js`. Every 10 min, for each KEPT video clip from a family computer: a **scene agent** answers 40 scene questions and matches people to the family's own descriptions (no face matching); a **person agent per family member** answers 100 questions about that one person (clothes, skin, hair, eating, movement, mood…), compares with that person's last observation and marks each answer same / changed (+ why) / ? (+ why); a **question agent** turns changes and ?s into up to 3 "why" questions per person per day. Questions go to the person's linked Jax phone, else to the family computer ("For Nita"). Children/immigration/crime/etc. questions are refused.
+- Cost guard: `JAX_OBS_CLIPS_PER_DAY` (default 8 clips per computer per day), 12 frames per clip (1 every 5 s). Needs `ANTHROPIC_API_KEY` and ffmpeg on Railway (same as the clip filter). `POST /api/jax/observe-now` runs it on demand for a family computer.
+- Every answer can now carry a **write-in** (`note`, stored encrypted in `jax_answers.note_enc`): +20 weight on top of the tick. Write-in-only answers allowed. Included in agent input and the export.
+- Family members get a "how to tell them apart" description (`look`), set by the owner in the Family window.
+- Computer: tray **Questions…** window (choices + write-in), notice when Jax asks; Family window description boxes; "What the AI noted" shows observations (changed / ? first, all 100 on demand) and the AI's questions with answers.
+- Phone: question screen has a write-in box under every question, shows "what Jax noticed", and a notification when Jax asks something. **Needs a new phone build.**
+- Tested: server chain against Postgres with a stand-in for Claude (clip → scene → 2 people → questions routed to mom's phone and the PC → answer with write-in → notes); computer windows in Electron; phone app type-checks.
+
 ## ⚠️ Broken or incomplete
 
 **LeadForge**
@@ -79,6 +88,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Jax observer agents (scene + one per family member, 100 questions), AI "why" questions with write-ins, computer v1.5.0 (Questions window, family descriptions, notes), phone question screen write-in. Needs merge, Railway deploy, PC rebuild and a new phone build.
 - 2026-11-20 — Jax computer v1.4.0: "What the AI noted" window + `/api/jax/notes` (own device only, no clips or transcripts). Needs merge to main, Railway deploy, and a rebuild on the PC.
 - 2026-11-19 — Created PROGRESS.md.
 - 2026-11-19 — Added "Progress Tracking" rule to CLAUDE.md so every Claude Code session (phone, web, computer) reads, updates, commits and pushes PROGRESS.md.

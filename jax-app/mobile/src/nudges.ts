@@ -13,6 +13,8 @@ import {
   DATA_TYPES,
   getLastQuestionAt,
   getNotifiedSales,
+  getNotifiedAiQuestions,
+  setNotifiedAiQuestions,
   getPaused,
   getRemindedAt,
   getRemindersOn,
@@ -25,7 +27,7 @@ import {
 } from './prefs';
 import { hasActiveConsent } from './storage';
 import { isDriving } from '../modules/usage-stats';
-import { fetchSaleRequests, topicName } from './study';
+import { fetchQuestions, fetchSaleRequests, topicName } from './study';
 
 export type Screen = 'home' | 'live' | 'question' | 'sensitive' | 'sale' | 'record' | 'camera' | 'sleep' | 'profile' | 'gallery';
 
@@ -103,10 +105,23 @@ async function alertSaleRequests() {
   if (fresh.length) await setNotifiedSales([...seen, ...fresh.map((r) => r.id)]);
 }
 
+// Questions the observer agents asked about something they noticed: one alert each.
+async function alertAiQuestions() {
+  if (!(await isOn('questions'))) return;
+  if (isDriving()) return;
+  const ai = (await fetchQuestions()).filter((q) => q.category === 'ai');
+  const seen = await getNotifiedAiQuestions();
+  const fresh = ai.filter((q) => !seen.includes(q.id));
+  if (!fresh.length) return;
+  await notify('Jax has a question for you', fresh[0].prompt, 'question');
+  await setNotifiedAiQuestions([...seen, ...fresh.map((q) => q.id)]);
+}
+
 export async function runNudges(): Promise<void> {
   if (!(await hasActiveConsent())) return;
   const now = Date.now();
   // Each step is independent: one failing (e.g. no network) shouldn't stop the others.
+  await alertAiQuestions().catch((e) => console.warn('[bvjax] AI question check', e));
   await maybeAskQuestion(now).catch((e) => console.warn('[bvjax] question nudge', e));
   await remindGalleryShare(now).catch((e) => console.warn('[bvjax] gallery nudge', e));
   await remindPaused(now).catch((e) => console.warn('[bvjax] pause reminder', e));

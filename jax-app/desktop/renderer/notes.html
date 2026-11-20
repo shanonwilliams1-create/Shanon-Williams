@@ -21,6 +21,10 @@
       dl { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; font-size: 14px; }
       dt { color: #64748b; } dd { margin: 0; word-break: break-word; }
       .q { font-size: 16px; font-weight: 600; } .empty { color: #64748b; }
+      .who { font-size: 18px; font-weight: 700; margin: 4px 0; }
+      .ans { font-size: 14px; padding: 4px 0; border-top: 1px solid #f1f5f9; }
+      .ans b { color: #334155; } .chg { color: #b45309; font-weight: 700; } .unk { color: #6d28d9; font-weight: 700; }
+      details summary { cursor: pointer; color: #1d4ed8; font-size: 14px; margin-top: 6px; }
       button { border-radius: 10px; padding: 10px 16px; font-size: 15px; font-weight: 700; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; }
     </style>
   </head>
@@ -30,6 +34,10 @@
       <p class="lead">The AI's notes about this computer's data. Never the clips themselves. Use this to see what it picks up, and what you want it to look for.</p>
       <button id="refresh">Refresh</button>
       <p id="msg" class="empty">Loading…</p>
+      <h2>What the observer agents saw</h2>
+      <div id="obs"></div>
+      <h2>Questions Jax asked on this computer</h2>
+      <div id="aiq"></div>
       <h2>Clips</h2>
       <div id="clips"></div>
       <h2>What the agents worked out (last 7 days)</h2>
@@ -50,8 +58,57 @@
         if (typeof v === 'object') return Object.entries(v).map(([k, x]) => `${words(k)}: ${show(x)}`).join('; ');
         return String(v);
       }
+      const Q = (id) => words(id);
+      function answerRow(a) {
+        const d = el('div', 'ans');
+        d.appendChild(el('b', null, `${Q(a.id)}: `));
+        d.appendChild(document.createTextNode(`${a.answer} `));
+        if (a.change === 'changed') d.appendChild(el('span', 'chg', `changed — ${a.why}`));
+        else if (a.change === '?' || a.answer === '?') d.appendChild(el('span', 'unk', `? — ${a.why}`));
+        return d;
+      }
+      function renderObs(list) {
+        const box = $('obs'); box.textContent = '';
+        if (!list || !list.length) return box.appendChild(el('p', 'empty', 'Nothing yet. The observer looks at kept video clips from the family computer.'));
+        const byClip = new Map();
+        for (const o of list) { if (!byClip.has(o.mediaId)) byClip.set(o.mediaId, []); byClip.get(o.mediaId).push(o); }
+        for (const items of byClip.values()) {
+          const c = el('div', 'card');
+          c.appendChild(el('div', 'top', when(items[0].recordedAt)));
+          const scene = items.find((o) => o.subject === 'scene');
+          const story = scene?.value?.answers?.find((a) => a.id === 'story');
+          if (story) c.appendChild(el('div', 'caption', story.answer));
+          for (const o of [...items].sort((a, b) => (a.subject === 'scene') - (b.subject === 'scene'))) {
+            const answers = o.value?.answers || [];
+            const flagged = answers.filter((a) => a.change === 'changed' || a.change === '?' || a.answer === '?');
+            c.appendChild(el('div', 'who', o.subject === 'scene' ? 'The scene' : o.name));
+            if (o.value?.where) c.appendChild(el('div', 'why', `Found at: ${o.value.where}`));
+            c.appendChild(el('div', 'why', `${answers.length} answers · ${answers.filter((a) => a.change === 'changed').length} changed · ${answers.filter((a) => a.change === '?' || a.answer === '?').length} unsure`));
+            flagged.slice(0, 12).forEach((a) => c.appendChild(answerRow(a)));
+            const det = el('details'); det.appendChild(el('summary', null, `Show all ${answers.length} answers`));
+            answers.forEach((a) => det.appendChild(answerRow(a)));
+            c.appendChild(det);
+          }
+          box.appendChild(c);
+        }
+      }
+      function renderAiQ(list) {
+        const box = $('aiq'); box.textContent = '';
+        if (!list || !list.length) return box.appendChild(el('p', 'empty', 'None yet.'));
+        for (const q of list) {
+          const c = el('div', 'card');
+          c.appendChild(el('div', 'top', `${when(q.askedAt)}${q.forName ? ` · for ${q.forName}` : ''}`));
+          if (q.about) c.appendChild(el('div', 'why', q.about));
+          c.appendChild(el('div', 'q', q.prompt));
+          const ans = q.skipped ? 'Skipped' : q.answeredAt ? `Answer: ${q.answer == null ? '—' : q.answer === true ? 'Yes' : q.answer === false ? 'No' : q.answer}${q.note ? ` · "${q.note}"` : ''}` : 'Not answered yet';
+          c.appendChild(el('div', 'caption', ans));
+          box.appendChild(c);
+        }
+      }
       function render(r) {
         $('msg').textContent = '';
+        renderObs(r.observations);
+        renderAiQ(r.questions);
         const clips = $('clips'); clips.textContent = '';
         if (!r.media.length) clips.appendChild(el('p', 'empty', 'No clips yet.'));
         for (const m of r.media) {

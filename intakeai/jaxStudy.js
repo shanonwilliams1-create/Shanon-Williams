@@ -13,6 +13,7 @@
 
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { audit, encryptionReady, isHealthTopic, open, seal } from './jaxSecure.js';
+import { aiQuestionsFor, getAiQuestion, markAiQuestion } from './jaxObserver.js';
 
 export const JAX_TOPICS = ['religion', 'sexual_orientation_gender', 'health', 'politics', 'race_ethnicity', 'sex_life'];
 // Data kinds that are always asked about before sale, on top of the topics.
@@ -21,7 +22,9 @@ const SALE_TOPICS = [...JAX_TOPICS, ...SENSITIVE_DATA];
 export const DATA_TYPES = ['standard', 'questions', 'sensors', 'microphone', 'camera', 'wearable', 'sleep_sounds', 'car', 'groups', 'gallery'];
 const KINDS = new Set(['true_false', 'multiple_choice', 'text']);
 // A normal data point counts 1. Tick-box answers count 5, written answers 20.
+// A write-in added under a tick-box answer adds NOTE_WEIGHT more.
 const WEIGHT = { true_false: 5, multiple_choice: 5, text: 20 };
+const NOTE_WEIGHT = 20;
 const SALE_DEFAULT_HOURS = 72;
 
 // ESTIMATES ONLY, in US cents per month. Placeholders until real sale prices
@@ -127,6 +130,7 @@ export async function ensureJaxStudyTables(pool) {
         received_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
       ALTER TABLE jax_answers ADD COLUMN IF NOT EXISTS answer_enc BYTEA;
+      ALTER TABLE jax_answers ADD COLUMN IF NOT EXISTS note_enc BYTEA; -- optional write-in under any answer
       CREATE INDEX IF NOT EXISTS idx_jax_answers_device ON jax_answers(device_id, answered_at);
       CREATE TABLE IF NOT EXISTS jax_topic_consents (
         device_id    TEXT NOT NULL,
@@ -274,7 +278,9 @@ export function registerJaxStudyRoutes(app, { getPool, ingestKey, adminKey, code
        ORDER BY random() LIMIT 3`,
       [d.id]
     );
-    res.json({ questions: rows.filter(q => !isForbiddenQuestion(q)).map(shape) });
+    // Questions the observer agents want answered come first.
+    const ai = await aiQuestionsFor(d.pool, d.id).catch(() => []);
+    res.json({ questions: [...ai, ...rows.filter(q => !isForbiddenQuestion(q)).map(shape)] });
   }));
 
   // GET /api/jax/profile — the profile questionnaire with this device's current answers.
@@ -297,12 +303,16 @@ export function registerJaxStudyRoutes(app, { getPool, ingestKey, adminKey, code
     res.json({ questions: visible.map(q => ({ ...shape(q), answer: byQ[q.question_id] ?? null })) });
   }));
 
-  // POST /api/jax/answers — { questionId, answer, skipped, answeredAt }
-  // Profile answers replace the previous answer; pop-up answers are kept as a history.
+  // POST /api/jax/answers — { questionId, answer, note, skipped, answeredAt }
+  // note: optional write-in under any answer (worth more). Profile answers
+  // replace the previous answer; pop-up and AI answers are kept as a history.
   app.post('/api/jax/answers', wrap(async (req, res) => {
     const d = await device(req, res); if (!d) return;
     const { questionId, answer, skipped, answeredAt } = req.body || {};
-    const { rows } = await d.pool.query(`SELECT * FROM jax_questions WHERE question_id=$1 AND active`, [String(questionId || '')]);
+    const note = !skipped && typeof req.body?.note === 'string' && req.body.note.trim() ? req.body.note.trim().slice(0, 5000) : null;
+    const qid = String(questionId || '');
+    const aiQ = qid.startsWith('ai-') ? await getAiQuestion(d.pool, qid, d.id) : null;
+    const { rows } = aiQ ? { rows: [{ ...aiQ, topic: null, section: 'ai' }] } : await d.pool.query(`SELECT * FROM jax_questions WHERE question_id=$1 AND active`, [qid]);
     const q = rows[0];
     if (!q) return res.status(400).json({ error: 'Unknown question' });
     if (q.topic && !(await enabledTopics(d.pool, d.id)).has(q.topic)) return res.status(403).json({ error: 'Topic not enabled on this device' });
@@ -310,17 +320,19 @@ export function registerJaxStudyRoutes(app, { getPool, ingestKey, adminKey, code
     if (!skipped) {
       if (q.kind === 'true_false' && typeof answer === 'boolean') value = answer;
       else if (q.kind === 'multiple_choice' && (q.choices || []).includes(answer)) value = answer;
-      else if (q.kind === 'text' && typeof answer === 'string' && answer.trim()) value = answer.trim().slice(0, 2000);
+      else if (q.kind === 'text' && typeof answer === 'string' && answer.trim()) value = answer.trim().slice(0, 5000);
+      else if (q.kind !== 'text' && answer == null && note) value = null; // write-in only, no box ticked
       else return res.status(400).json({ error: 'Answer does not fit the question' });
     }
     const at = Number.isFinite(answeredAt) && answeredAt < Date.now() + 86_400_000 ? new Date(answeredAt) : new Date();
-    const weight = skipped ? 0 : WEIGHT[q.kind];
+    const weight = skipped ? 0 : (value == null ? 0 : WEIGHT[q.kind]) + (note && q.kind !== 'text' ? NOTE_WEIGHT : 0);
     if (q.section === 'profile') await d.pool.query(`DELETE FROM jax_answers WHERE device_id=$1 AND question_id=$2`, [d.id, q.question_id]);
     await d.pool.query(
-      `INSERT INTO jax_answers (device_id, question_id, topic, kind, answer_enc, skipped, weight, answered_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [d.id, q.question_id, q.topic, q.kind, skipped ? null : seal(value), !!skipped, weight, at]
+      `INSERT INTO jax_answers (device_id, question_id, topic, kind, answer_enc, note_enc, skipped, weight, answered_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [d.id, q.question_id, q.topic, q.kind, skipped ? null : seal(value), note ? seal(note) : null, !!skipped, weight, at]
     );
+    if (aiQ) await markAiQuestion(d.pool, aiQ.question_id, skipped);
     if (isHealthTopic(q.topic) && !skipped) await audit(d.pool, { actor: `device:${d.id}`, action: 'write', dataKind: 'health_answers', deviceId: d.id, detail: q.question_id });
     res.json({ ok: true, weight });
   }));

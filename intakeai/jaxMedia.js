@@ -35,7 +35,7 @@ const MEDIA_MIME = /^(audio\/(mp4|m4a|aac|mpeg|3gpp)|image\/(jpeg|png|webp)|vide
 const IMAGE_KINDS = new Set(['photo', 'gallery_photo']);
 const VIDEO_KINDS = new Set(['video', 'gallery_video']);
 const MAX_MEDIA_BYTES = 80 * 1024 * 1024;
-const FILTER_MODEL = 'claude-opus-5-5';
+export const FILTER_MODEL = 'claude-opus-5-5';
 
 export async function ensureJaxMediaTables(pool) {
   if (!pool) return;
@@ -88,7 +88,7 @@ export async function ensureJaxMediaTables(pool) {
 // ── AI checks ──────────────────────────────────────────────────────────────
 
 let anthropic = null;
-async function claude() {
+export async function claude() {
   if (!process.env.ANTHROPIC_API_KEY) return null;
   if (!anthropic) {
     const { default: Anthropic } = await import('@anthropic-ai/sdk');
@@ -241,12 +241,13 @@ function run(cmd, args) {
 }
 
 // Splits a video into a few still frames and its sound track (needs ffmpeg).
-async function splitVideo(bytes) {
+// everySec / max: one frame every N seconds, at most max frames.
+export async function splitVideo(bytes, { everySec = 5, max = 6 } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'jaxv-'));
   try {
     const src = join(dir, 'in.mp4');
     await writeFile(src, bytes);
-    await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', src, '-vf', 'fps=1/5,scale=768:-2', '-frames:v', '6', join(dir, 'f%02d.jpg')]);
+    await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', src, '-vf', `fps=1/${everySec},scale=768:-2`, '-frames:v', String(max), join(dir, 'f%02d.jpg')]);
     let audio = null;
     try {
       await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', src, '-vn', '-ac', '1', '-c:a', 'aac', '-b:a', '48k', join(dir, 'a.m4a')]);

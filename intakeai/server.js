@@ -19,6 +19,8 @@ import { ensureJaxDataTables, registerJaxDataRoutes } from './jaxData.js';
 import { ensureJaxAgentTables, registerJaxAgentRoutes } from './jaxAgents.js';
 import { ensureJaxFamilyTables, registerJaxFamilyRoutes } from './jaxFamily.js';
 import { registerJaxNotesRoutes } from './jaxNotes.js';
+import { ensureJaxObserverTables, registerJaxObserverRoutes, startJaxObserver } from './jaxObserver.js';
+import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { ensureAuditTable, encryptionReady, seal as jaxSeal } from './jaxSecure.js';
 const require = createRequire(import.meta.url);
 const nodemailer = require('nodemailer');
@@ -37446,6 +37448,8 @@ registerJaxMediaRoutes(app, express, { getPool: () => dbPool, ingestKey: () => J
 registerJaxDataRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxFamilyRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxNotesRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
+registerJaxObserverRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, makeDeviceAuth: makeJaxDeviceAuth });
+startJaxObserver(() => dbPool);
 registerJaxAgentRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
 
 // ── Static frontend ───────────────────────────────────────────────────────────
@@ -37848,6 +37852,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureJaxMediaTables(dbPool))
     .then(() => ensureJaxDataTables(dbPool))
     .then(() => ensureJaxFamilyTables(dbPool))
+    .then(() => ensureJaxObserverTables(dbPool))
     .then(() => ensureJaxAgentTables(dbPool))
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))

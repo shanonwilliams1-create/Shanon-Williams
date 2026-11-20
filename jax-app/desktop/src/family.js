@@ -84,6 +84,7 @@ function init(h) {
   ipcMain.handle('family-start', guard(async (v) => ({ household: remember((await api('', 'POST', { ownerName: String(v?.name || ''), adult: v?.adult === true, agree: v?.agree === true })).household) })));
   ipcMain.handle('family-code', guard(() => api('/code', 'POST')));
   ipcMain.handle('family-remove', guard(async (id) => ({ household: remember((await api(`/members/${encodeURIComponent(String(id))}`, 'DELETE')).household) })));
+  ipcMain.handle('family-look', guard(async (id, look) => ({ household: remember((await api(`/members/${encodeURIComponent(String(id))}/look`, 'PUT', { look: String(look || '') })).household) })));
   ipcMain.handle('family-end', guard(async () => { await end(); return { household: null }; }));
   ipcMain.on('family-open-page', (e) => { if (fromWin(e)) shell.openExternal(FAMILY_PAGE_URL); });
 }

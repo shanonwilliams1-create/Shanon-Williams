@@ -49,8 +49,27 @@ export function registerJaxNotesRoutes(app, { getPool, ingestKey, codeMatches })
       )).rows;
     } catch { /* agent tables not set up yet */ }
 
+    // Observer agents: newest observations of each clip (scene + each person).
+    let observations = [], questions = [];
+    try {
+      observations = (await d.pool.query(
+        `SELECT media_id, subject, subject_name, recorded_at, answers_enc FROM jax_observations
+         WHERE device_id=$1 ORDER BY recorded_at DESC, subject LIMIT 40`,
+        [d.id]
+      )).rows.map(r => ({ mediaId: r.media_id, subject: r.subject === 'scene' ? 'scene' : 'person', name: r.subject_name, recordedAt: r.recorded_at, value: safeOpen(r.answers_enc) }));
+      // Questions the AI asked on this device, with this device's answers.
+      questions = (await d.pool.query(
+        `SELECT q.question_id, q.prompt, q.about, q.for_name, q.kind, q.created_at, q.answered_at, q.skipped, a.answer_enc, a.note_enc
+         FROM jax_ai_questions q LEFT JOIN LATERAL (
+           SELECT answer_enc, note_enc FROM jax_answers x WHERE x.question_id=q.question_id AND x.device_id=$1 ORDER BY x.answered_at DESC LIMIT 1
+         ) a ON TRUE
+         WHERE q.target_device=$1 ORDER BY q.created_at DESC LIMIT 30`,
+        [d.id]
+      )).rows.map(r => ({ prompt: r.prompt, about: r.about, forName: r.for_name, askedAt: r.created_at, answeredAt: r.answered_at, skipped: r.skipped, answer: safeOpen(r.answer_enc), note: safeOpen(r.note_enc) }));
+    } catch { /* observer tables not set up yet */ }
+
     const healthRead = findings.filter(f => f.health).length;
     if (healthRead) await audit(d.pool, { actor: `device:${d.id}`, action: 'read', dataKind: 'agent_findings', deviceId: d.id, records: healthRead, detail: 'own AI notes' });
-    res.json({ media, findings, flags });
+    res.json({ media, findings, flags, observations, questions });
   }));
 }

@@ -112,3 +112,31 @@ module.exports.notesTest = async function () {
   require('fs').writeFileSync(process.env.JAX_TEST_SHOTS + '/notes.png', img.toPNG());
   log('cards:', await w.webContents.executeJavaScript(`document.querySelectorAll('.card').length`));
 };
+
+// JAX_TEST_SHOTS_ALL: open Questions, Family and "What the AI noted", answer
+// one question with a write-in, and save screenshots.
+module.exports.allWindowsTest = async function () {
+  const fs = require('fs');
+  const shot = async (title, file) => {
+    const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.getTitle().includes(title));
+    if (!w) return log('no window', title);
+    fs.writeFileSync(`${process.env.JAX_TEST_SHOTS}/${file}`, (await w.capturePage()).toPNG());
+    return w;
+  };
+  await wait(2500);
+  log('ai questions waiting:', require('./questions').aiCount());
+  require('./questions').open();
+  await wait(2500);
+  const qw = await shot('Questions', 'questions.png');
+  await qw.webContents.executeJavaScript(`document.querySelector('.choice').click(); document.querySelector('textarea').value='The heater broke so I bundled up.'; document.querySelector('textarea').oninput(); document.querySelector('button.send').click()`);
+  await wait(1500);
+  log('after send:', await qw.webContents.executeJavaScript(`document.querySelector('.card').innerText`));
+  qw.close();
+  require('./family').open();
+  await wait(2500);
+  await shot('Family', 'family2.png');
+  require('./notes').open();
+  await wait(3000);
+  const nw = await shot('AI noted', 'notes2.png');
+  log('notes text sample:', (await nw.webContents.executeJavaScript(`document.getElementById('aiq').innerText`)).slice(0, 200));
+};
