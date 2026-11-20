@@ -72,6 +72,13 @@ This repo holds several projects. Status below is per project.
 - Uses `ffmpeg-static` (bundled, unpacked from the installer's asar). Tested on Linux with a fake server: sideways phone video → 720x1280, exact pieces, broken file → Not sent, upload queue empties.
 - **To install:** on the PC, pull, `npm install` in `jax-app/desktop`, `npm run dist`, run `BrantvaleJax-Setup-1.7.0.exe`.
 
+**Jax questions every 30 minutes, never run out (server + computer v1.8.0 + phone build 7)**
+- **314 everyday questions** (`intakeai/jaxQuestionPool.js`): 12 **daily check-ins** that repeat (mood, energy, stress, what you're doing, who you're with, hunger, sleep…, each at most every 2–20 hours) + 302 others (feelings, body, sleep, meals, people, home, work/money, screens, fun, memories, choices, the world, why-questions), each asked again only after 21 days. If anyone uses them all up, the ones answered longest ago come back, so the list is **never empty** (tested: 400 answers in a row).
+- **Settings you can change from the server** (no app rebuild): `GET/PUT /api/jax/admin/question-settings` with the admin key — `everyMinutes` (default 30), `fromHour` 9, `toHour` 21, `aiPerDay` (AI "why" questions per person per day, default **10**, was 3). Apps read `GET /api/jax/question-settings`.
+- **Computer:** pops up a question (Windows notice) every 30 min between 9 and 9 while someone is at the keyboard and Jax isn't paused; tray shows "Answer questions (N waiting)".
+- **Phone:** big blue **Answer questions** button at the top of the home screen; after each answer the next question comes up right away (Skip / Done for now); reminders every 30 min 9–9 scheduled as daily alarms (reliable even when Android sleeps the app), re-scheduled when settings change; cleared while driving; off if Questions is off or consent withdrawn.
+- Old random 1-in-8 phone pop-up removed. 4 old pop-up questions retired (now check-ins).
+
 **Jax "The AI got it wrong" note on held clips (server + computer v1.7.1 — tested here; PC still on 1.7.0, needs 1.7.1 installed)**
 - Held clips window now has **"Did the AI get it wrong?"**: the family writes what the AI missed (e.g. "Nobody else was there, that was the TV") and taps **Send my note and check again**. The clip is checked again with the note; **the AI still decides** — if it still sees someone, it stays held ("held again after your note … (AI: its reason)"). Max 3 notes per clip. Server: `POST /api/jax/held/:id/wrong`.
 - Every note is kept (encrypted) in `jax_filter_feedback` with the old reason and the outcome, to improve the filter later.
@@ -163,6 +170,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Questions every 30 min, 314-question pool that never runs out, AI questions 10/day, settings changeable from the server; computer v1.8.0, phone build 7.
 - 2026-11-20 — Computer v1.7.1 = 1.7.0 + "Did the AI get it wrong?" box in Held clips. Merged into main.
 - 2026-11-20 — Held clips: "Did the AI get it wrong?" note + re-check (AI still decides, notes saved for improving the filter); filter stops counting people on TVs/photos and double-counting reflections. Server live after merge; computer part ships in **v1.7.1** (PC has 1.7.0 without it).
 - 2026-11-20 — Merged branch `claude/charming-tesla-nlk74q` (computer v1.7.0, question pages) into main; main now matches the installed PC app.

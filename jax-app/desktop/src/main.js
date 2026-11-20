@@ -52,7 +52,7 @@ function init() {
   recording.init({ hasConsent, isPaused: () => store.getPaused(), onChange: refreshTray, familyOn: () => family.isOn() });
   family.init({ hasConsent, onChange: refreshTray });
   notes.init({ hasConsent });
-  questions.init({ hasConsent, onChange: refreshTray });
+  questions.init({ hasConsent, onChange: refreshTray, isPaused: () => store.getPaused() });
   held.init({ hasConsent, onChange: refreshTray });
   videoFolder.init({ hasConsent, onChange: refreshTray });
   setInterval(checkCompanyPause, 60 * 1000);
@@ -192,7 +192,7 @@ function refreshTray() {
     { label: `Recording settings… (background clips: ${bg === 'off' ? 'off' : bg === 'audio' ? 'sound' : 'sound and video'})`, enabled: consented, click: () => recording.openSettings() },
     { label: fam.on ? `Family… (${fam.members.length} ${fam.members.length === 1 ? 'person' : 'people'})` : 'Family…', enabled: consented, click: () => family.open() },
     { type: 'separator' },
-    { label: questions.aiCount() ? `Questions from Jax (${questions.aiCount()})…` : 'Questions…', enabled: consented, click: () => questions.open() },
+    { label: questions.count() ? `Answer questions (${questions.count()} waiting)…` : 'Questions…', enabled: consented, click: () => questions.open() },
     { label: 'What the AI noted…', enabled: consented, click: () => notes.open() },
     { label: 'What this collects…', click: showConsent },
     { label: 'Open data folder', click: () => shell.openPath(store.dir()) },

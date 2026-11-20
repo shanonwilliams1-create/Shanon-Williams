@@ -34,7 +34,7 @@ import { isBackgroundCollectionRegistered, registerBackgroundCollection } from '
 import type { ConsentRecord, Participant } from './src/types';
 import { ErrorBoundary, ErrorScreen, useFatalError } from './src/ErrorScreen';
 import * as Notifications from 'expo-notifications';
-import { setupNotifications, type Screen } from './src/nudges';
+import { scheduleQuestionReminders, setupNotifications, type Screen } from './src/nudges';
 import { LiveScreen } from './src/screens/LiveScreen';
 import { QuestionScreen } from './src/screens/QuestionScreen';
 import { SensitiveScreen } from './src/screens/SensitiveScreen';
@@ -111,6 +111,7 @@ const SCREENS: Screen[] = ['home', 'live', 'question', 'sensitive', 'sale', 'rec
 // Car switch is passed to the native trip recorder.
 onDataTypeChange((t, on) => {
   if (t === 'car') setCarEnabled(on);
+  if (t === 'questions') void scheduleQuestionReminders().catch(() => {});
   void syncSettings({ [t]: on }).catch(() => {});
 });
 async function syncAllSettings() {
@@ -173,6 +174,7 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
           await registerBackgroundCollection();
           await setupNotifications();
           await syncAllSettings();
+          await scheduleQuestionReminders().catch(() => {});
         }
       } catch (err) {
         console.warn('[bvjax] background registration failed', err);
@@ -213,6 +215,7 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
             run(async () => {
               await grantConsent();
               await setupNotifications();
+              await scheduleQuestionReminders().catch(() => {});
             }),
         },
       ]
@@ -221,7 +224,7 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
   const onWithdraw = () =>
     Alert.alert('Withdraw consent?', 'Collection stops and unsent data on this phone is deleted.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Withdraw', style: 'destructive', onPress: () => run(withdrawConsent) },
+      { text: 'Withdraw', style: 'destructive', onPress: () => run(async () => { await withdrawConsent(); await scheduleQuestionReminders().catch(() => {}); }) },
     ]);
 
   const onCollectAndSync = () =>
@@ -309,6 +312,13 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
           </Text>
         </Pressable>
       </View>
+
+      {snap.consentActive && (
+        <Pressable style={[styles.card, { backgroundColor: '#1d4ed8', borderColor: '#1d4ed8' }]} onPress={() => onOpen('question')}>
+          <Text style={{ color: '#fff', fontSize: 22, fontWeight: '800' }}>Answer questions</Text>
+          <Text style={{ color: '#dbeafe', fontSize: 16 }}>Tap to answer. Every answer adds to your payout. You can skip any question.</Text>
+        </Pressable>
+      )}
 
       {snap.consentActive && (
         <View style={styles.card}>

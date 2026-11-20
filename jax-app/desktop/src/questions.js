@@ -3,7 +3,7 @@
 // more. Checks for new questions at every sync and shows a notice when the AI
 // has asked something.
 const path = require('path');
-const { BrowserWindow, ipcMain, Notification, screen } = require('electron');
+const { BrowserWindow, ipcMain, Notification, screen, powerMonitor } = require('electron');
 const { API_BASE } = require('./config');
 const { headers } = require('./media');
 const { bringToFront } = require('./family');
@@ -12,6 +12,10 @@ let win = null;
 let hooks = null; // { hasConsent, onChange }
 let pending = []; // last fetched questions
 const seen = new Set();
+// How often to pop up a question; the owner can change these on the server.
+let settings = { everyMinutes: 30, fromHour: 9, toHour: 21 };
+let lastAskAt = 0;
+let ticker = null;
 
 async function api(p, method = 'GET', body) {
   const res = await fetch(`${API_BASE}${p}`, { method, headers: headers(body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
@@ -20,8 +24,37 @@ async function api(p, method = 'GET', body) {
   return j;
 }
 
+async function loadSettings() {
+  try { settings = { ...settings, ...(await api('/question-settings')) }; } catch { /* keep last known */ }
+}
+
+// Every minute: if it's time (and someone is at the computer, it's daytime,
+// and Jax isn't paused), pop up the next question.
+async function tick() {
+  if (!hooks?.hasConsent() || hooks.isPaused?.()) return;
+  const hour = new Date().getHours();
+  if (hour < settings.fromHour || hour >= settings.toHour) return;
+  if (Date.now() - lastAskAt < settings.everyMinutes * 60 * 1000) return;
+  if (powerMonitor.getSystemIdleTime() > 300) return; // nobody at the keyboard: wait until they're back
+  lastAskAt = Date.now();
+  if (win) return; // already answering
+  const qs = await refresh({ notify: false });
+  if (!qs.length) return;
+  const q = qs[0];
+  console.log('[jax] question popped up:', q.prompt);
+  if (!Notification.isSupported()) return;
+  const n = new Notification({
+    title: q.category === 'ai' ? 'Jax has a question' : 'Quick question from Jax',
+    body: `${q.forName ? `For ${q.forName}: ` : ''}${q.prompt}\nClick to answer. You can skip.`,
+    silent: false,
+  });
+  n.on('click', open);
+  n.show();
+}
+
 async function refresh({ notify = true } = {}) {
   if (!hooks?.hasConsent()) return pending;
+  void loadSettings();
   try {
     pending = (await api('/questions')).questions || [];
   } catch {
@@ -60,6 +93,10 @@ function open() {
 
 function init(h) {
   hooks = h;
+  // First question about 5 minutes after start-up, then every settings.everyMinutes.
+  lastAskAt = process.env.JAX_TEST_TICK_MS ? 0 : Date.now() - Math.max(0, settings.everyMinutes - 5) * 60 * 1000;
+  clearInterval(ticker);
+  ticker = setInterval(() => void tick().catch(() => {}), Number(process.env.JAX_TEST_TICK_MS) || 60 * 1000);
   const guard = (fn) => async (e, ...a) => {
     if (!win || e.sender !== win.webContents || !hooks.hasConsent()) return { error: 'Not allowed' };
     try { return await fn(...a); } catch (err) { return { error: err.message }; }
@@ -79,4 +116,4 @@ function init(h) {
   }));
 }
 
-module.exports = { init, open, refresh, aiCount: () => pending.filter((q) => q.category === 'ai').length };
+module.exports = { init, open, refresh, tick, aiCount: () => pending.filter((q) => q.category === 'ai').length, count: () => pending.length };

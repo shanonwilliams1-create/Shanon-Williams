@@ -67,6 +67,10 @@ async function call<T>(method: string, path: string, body?: unknown, retried = f
 
 export const fetchQuestions = async () => (await call<{ questions: Question[] }>('GET', '/questions')).questions;
 
+// How often to pop up a question; the owner can change these on the server.
+export type QuestionSettings = { everyMinutes: number; fromHour: number; toHour: number };
+export const fetchQuestionSettings = () => call<QuestionSettings>('GET', '/question-settings');
+
 // answer: the ticked choice (or null for a write-in only); note: optional
 // write-in under any answer, worth more.
 export const answerQuestion = (questionId: string, answer: boolean | string | null, note?: string) =>

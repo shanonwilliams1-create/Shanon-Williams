@@ -18,6 +18,7 @@
 // JAX_OBS_CLIPS_PER_DAY clips per computer per day (default 8). Off unless ANTHROPIC_API_KEY is set. Never names or identifies
 // anyone, never diagnoses. Everything stored is encrypted.
 
+import { getQuestionSettings } from './jaxSettings.js';
 import { randomUUID } from 'crypto';
 import { claude, splitVideo } from './jaxMedia.js';
 import { familyRoster } from './jaxFamily.js';
@@ -30,7 +31,6 @@ import { PERSON_QUESTIONS, SCENE_QUESTIONS } from './jaxQuestionBank.js';
 // stays on the top model.) JAX_OBS_MODEL overrides it.
 const OBSERVER_MODEL = () => process.env.JAX_OBS_MODEL || 'claude-haiku-5-5';
 const CLIPS_PER_DAY = () => Number(process.env.JAX_OBS_CLIPS_PER_DAY) || 8;
-const QUESTIONS_PER_PERSON_PER_DAY = 3;
 const FRAMES = { everySec: 5, max: 12 }; // a 1-minute clip -> 12 pictures
 
 export async function ensureJaxObserverTables(pool) {
@@ -262,7 +262,7 @@ async function makeQuestions(pool, client, clip, member, answers, roster) {
     `SELECT COUNT(*)::int AS n FROM jax_ai_questions WHERE member_id=$1 AND created_at > NOW() - INTERVAL '1 day'`,
     [member.id]
   );
-  const room = QUESTIONS_PER_PERSON_PER_DAY - rows[0].n;
+  const room = (await getQuestionSettings(pool)).aiPerDay - rows[0].n;
   if (room <= 0) return;
   const out = await ask(client, {
     system: RULES +
@@ -270,14 +270,14 @@ async function makeQuestions(pool, client, clip, member, answers, roster) {
       'Ask what the answer would add most to understanding their everyday life. Plain, simple words (some readers have reading difficulties). ' +
       'Prefer multiple choice (last choice "Something else") or yes/no; the person can always add their own words below. ' +
       'Never ask about children, immigration, crime, religion, sexuality or politics. Never suggest they are ill. ' +
-      `Write at most ${Math.min(2, room)} questions, or none if nothing is worth asking.`,
+      `Write at most ${Math.min(3, room)} questions, or none if nothing is worth asking.`,
     content: [{ type: 'text', text:
       `What the AI noticed about this person in a clip at ${new Date(clip.recorded_at).toLocaleString('en-US')}:\n` +
       notable.slice(0, 40).map(a => `- ${a.id}: ${a.answer} (${a.change}; ${a.why})`).join('\n') }],
     schema: ASK_SCHEMA,
   });
   const forName = target === clip.device_id && member.role !== 'owner' ? member.name : null;
-  for (const q of (out.questions || []).slice(0, Math.min(2, room))) {
+  for (const q of (out.questions || []).slice(0, Math.min(3, room))) {
     const choices = q.kind === 'multiple_choice' ? (q.choices || []).map(c => String(c).slice(0, 80)).slice(0, 6) : null;
     const item = { prompt: String(q.prompt).slice(0, 300), choices };
     if (!item.prompt || isForbiddenQuestion(item) || (q.kind === 'multiple_choice' && (!choices || choices.length < 2))) continue;
