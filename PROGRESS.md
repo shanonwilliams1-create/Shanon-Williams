@@ -148,6 +148,7 @@ This repo holds several projects. Status below is per project.
 - 2026-11-20 — Good mood page expanded to 100 questions (draft 2).
 - 2026-11-20 — Good mood pages B (small signals) and C (relationships & bigger picture), 100 questions each; Jax will rotate A/B/C.
 - 2026-11-20 — Bad mood / tension pages A, B, C drafted (102 questions each incl. the every-page questions). Open decision: what Jax does if a clip shows someone being hurt or threatened.
+- 2026-11-20 — Bad mood pages: added "can you see the bad mood on their faces — wrinkled, frowning? tell how you know" to all three.
 - 2026-11-20 — Good mood pages A/B/C: introvert-or-extrovert and positive-vs-negative person questions on every page.
 - 2026-11-20 — Upgrade list: required read-through with out-loud button + 3 questions; bedroom sleep cameras + privacy pause; motion/24-7 recording; connecting existing home cameras. Tagline idea; young families first.
 - 2026-11-20 — Growth notes: paid-today rules, one-time family bonus, kids never count, market to moms first.
