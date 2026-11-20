@@ -1,6 +1,6 @@
 {
   "name": "brantvale-jax-desktop",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "description": "Brantvale Jax desktop data collector (Windows)",
   "author": "Brantvale",
   "main": "src/main.js",
@@ -49,11 +49,17 @@
         "from": "native/jax-fg.exe",
         "to": "jax-fg.exe"
       }
+    ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**"
     ]
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
     "electron": "^33.2.1",
     "electron-builder": "^25.1.8"
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.2.0"
   }
 }

@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-20 — kids kept with a verified parent's yes; parent sign-up + owner approval page._
+_Last updated: 2026-11-20 — Jax computer v1.7.0 built and installed on the Windows PC._
 
 This repo holds several projects. Status below is per project.
 
@@ -23,7 +23,7 @@ This repo holds several projects. Status below is per project.
 - `desktop/` — Windows computer app (Electron tray app)
 
 **Jax computer version (Windows)**
-- v1.6.0 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.6.0.exe`); installed app reports 1.6.0. Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
+- v1.7.0 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.7.0.exe`); installed app reports 1.7.0. Built from branch `claude/charming-tesla-nlk74q` (not yet on main). Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
 - Syncs to the same Railway backend as the phone every 15 minutes
 - Owner collection view shows the device platform (android/windows)
 - v1.3.0 code (includes the unreleased 1.2.0 camera/mic recording) adds **family recording**:
@@ -65,6 +65,12 @@ This repo holds several projects. Status below is per project.
 - Phone app: holds work server-side (phone users see nothing yet; they get blacked out/deleted after 7 days). Phone held-clip screen + invite link still to build.
 - Tested against Postgres with stand-ins for Claude/Deepgram: visitor → held → still → release refused before join → guest joins via link (+referral) → release → kept; black out now (video re-encoded with no sound, visitor box black, family visible); sound-only expired → deleted; expired video → blacked out; mostly-unsure → deleted; kid → deleted; export locked. Held window rendered in Electron.
 - **Lawyer follow-up:** about a dozen states (e.g. California, Florida, Illinois, Pennsylvania, Washington) require ALL people in a conversation to agree to recording. Holding a visitor's voice even for 7 days may not be OK there. Until answered: Texas only.
+
+**Jax "Jax videos" folder (computer v1.7.0 — installed on the PC 2026-11-20)**
+- The computer app watches a **"Jax videos"** folder (in iCloud Drive if iCloud for Windows is installed, otherwise Documents). Any .mov/.mp4/.m4v saved there (e.g. from the owner's iPhone via iCloud) is shrunk on the computer (longest side 1280 px, 5-minute pieces, ~40 MB each, rotation fixed, hidden data like location removed), dated by when it was filmed, then sent through the normal upload + AI filter as a "video" (so visitors are held, kids need a verified parent, observer agents run). The original moves to **Sent**; unreadable files go to **Not sent**. A notice pops up. Nothing is taken in without consent or while paused.
+- Tray: **Add videos (from your phone or anywhere)…** (pick files), **Open "Jax videos" folder**, last result line.
+- Uses `ffmpeg-static` (bundled, unpacked from the installer's asar). Tested on Linux with a fake server: sideways phone video → 720x1280, exact pieces, broken file → Not sent, upload queue empties.
+- **To install:** on the PC, pull, `npm install` in `jax-app/desktop`, `npm run dist`, run `BrantvaleJax-Setup-1.7.0.exe`.
 
 **Jax kids with a parent's yes (computer v1.6.1)**
 - Rule now: a child whose **parent agreed and was verified** is kept (like child actors). Any other child (e.g. a friend sleeping over) is **held** like a visitor (7 days) → parent signs up → kept; otherwise blacked out + sound removed, then **checked again** — if a child who didn't agree is still visible, deleted. Nudity/documents still deleted. The filter now reports `child_count`.
@@ -146,10 +152,17 @@ This repo holds several projects. Status below is per project.
 - **NEXT UPGRADE — recording options:** (1) **bedroom cameras allowed for sleep**, with a **privacy pause button** (an hour / the night); bathrooms never; sex and nudity always auto-deleted (never sold — legal, payment-company and buyer reasons). (2) **motion-triggered recording** on the family computer (full video when someone's in the room, cheap time-lapse when empty; no AI needed to detect motion), plus an optional **24/7 continuous mode** (~7–8 GB/day per home; empty-room time kept as one picture a minute + sound levels; red Recording sign stays on). (3) **connect existing home security cameras** — local systems via their live feed (RTSP: Reolink, Lorex, Amcrest…); cloud brands (Ring, Nest, Wyze, Blink) via manual upload; outdoor footage of weather/animals/cars is great data; passers-by, neighbors and license plates blacked out automatically; ask people not to connect bathroom cameras. Pitch: "You already have cameras. Get paid for them."
 - **Tagline idea:** "Life and how we deal with it." Growth: target young new families first (they'll have babies, so the parent sign-up for kids + the lawyer's yes come first).
 - **NEXT UPGRADE — question rewrite: ask what nobody else asks + moment-based pages.** Owner wants questions nobody else asks: moments between things, say vs. do, hesitation and things started-but-not-done, how moods spread (who follows whom), who starts/ends conversations, how tension gets smoothed over, who serves whom, recovery time after something goes wrong, daily rituals, hands while thinking, the room's effect on mood, what makes them laugh, and personal why-questions ("You stopped eating halfway — what changed?"). **Moment-based pages:** the scene agent first sizes up the moment (good mood, bad mood/tension, commotion/high energy, calm/quiet, meal, someone alone…) and each person agent pulls the 1–2 pages written for that moment plus a few always-asked basics (cheaper and sharper). **Staleness:** Jax notices when a page goes stale (same answers repeating, answers stop changing, many "?") and messages the owner to write new questions; owner + Claude (chat, free) write them; later, when there's money, Jax asks Claude to generate new pages automatically and the owner approves. Owner and Claude write the starting pages together before the build.
+- **DONE (v1.7.0) — "Add videos" folder on the PC app:** the owner's iPhone has no Jax app, but its videos sync to the PC through iCloud. The PC app watches one folder (e.g. a "Jax videos" folder in iCloud Drive) and sends any new video through the normal AI filter, marked as the owner's. Same rules as all clips (visitors held, kids need a verified parent). Optional "Add videos…" button in the tray menu too.
 - **NEXT UPGRADE — "My health / doctor visits" section (phone + computer):** members can add what happened at the doctor (new diagnosis, new medicine, test results), monthly prompt "Did you see a doctor this month? Anything new?", a photo of the after-visit summary, and later linking their own medical records (patients' legal right to their records; the same kind of link iPhone Health uses). Paid extra — this "what it really was" (ground truth) is the most valuable data. Only with the Health topic turned on; HIPAA-level protection; Jax never tells anyone what the AI thinks they have.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Built and installed Jax computer v1.7.0 on the Windows PC (from branch `claude/charming-tesla-nlk74q`; ran `npm install` for ffmpeg-static). Installed app reports 1.7.0; ffmpeg included; `iCloudDrive\Jax videos` folder (with Sent / Not sent) created; family kept.
+- 2026-11-20 — Built computer v1.7.0: "Jax videos" folder + Add videos button (iPhone videos via iCloud → shrunk → sent through the normal AI filter). Tested here; needs building/installing on the PC.
+- 2026-11-20 — Upgrade list: "Add videos" folder on the PC app so iPhone videos (via iCloud) go into Jax.
+- 2026-11-20 — Question pages drafted: Commotion, Calm, Breakfast, Lunch, Dinner, Someone alone (100 questions each, incl. the every-page questions; meal pages include the owner's must-haves). One page each for now; B/C versions can come later.
+- 2026-11-20 — Meal pages: owner's must-have questions added (meal times, how much, body size, healthy eating).
+- 2026-11-20 — Question pages: Meal split into Breakfast, Lunch and Dinner pages (to write).
 - 2026-11-20 — Investor notes: bundle camera picks (color, optical zoom, tracking), three install options (family hires + reimbursed, screened install companies, contractors/franchise later), installer theft protections.
 - 2026-11-20 — Safety review: 5 minutes each way (rolling buffer); flag only signs of real injury, not ordinary discipline; clips of a child being hit never sold.
 - 2026-11-20 — Decided: adults' fights — Jax stays out; possible serious harm (esp. children) → whole clip + neighbors locked for owner review → report or clear; new promise wording.

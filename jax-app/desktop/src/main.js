@@ -15,6 +15,7 @@ const family = require('./family');
 const notes = require('./notes');
 const questions = require('./questions');
 const held = require('./held');
+const videoFolder = require('./videoFolder');
 
 let tray = null;
 let consentWin = null;
@@ -53,6 +54,7 @@ function init() {
   notes.init({ hasConsent });
   questions.init({ hasConsent, onChange: refreshTray });
   held.init({ hasConsent, onChange: refreshTray });
+  videoFolder.init({ hasConsent, onChange: refreshTray });
   setInterval(checkCompanyPause, 60 * 1000);
   checkCompanyPause();
   if (hasConsent()) { void media.sendSettings(); void family.refresh(); void questions.refresh(); void held.refresh(); } // keep the server's record of what is on up to date
@@ -62,6 +64,7 @@ function init() {
   if (process.env.JAX_TEST_NOTES) require('./testhooks').notesTest();
   if (process.env.JAX_TEST_SHOTS_ALL) require('./testhooks').allWindowsTest();
   if (process.env.JAX_TEST_HELD) require('./testhooks').heldTest();
+  if (process.env.JAX_TEST_VIDEOS) require('./testhooks').videoFolderTest();
   watchSessionEnd();
   if (hasConsent()) {
     setStartWithWindows(true);
@@ -182,6 +185,9 @@ function refreshTray() {
     ...(consented ? [{ label: held.count() ? `Held clips (${held.count()}) — invite them…` : 'Held clips & invite link…', click: () => held.open() }] : []),
     { label: 'Sync now', enabled: consented, click: runSync },
     { type: 'separator' },
+    { label: 'Add videos (from your phone or anywhere)…', enabled: consented && !paused, click: () => videoFolder.addVideos() },
+    { label: 'Open "Jax videos" folder', enabled: consented, click: () => videoFolder.openFolder() },
+    ...(videoFolder.status() ? [{ label: `Last videos: ${videoFolder.status().sent} sent${videoFolder.status().failed ? `, ${videoFolder.status().failed} not sent` : ''} (${new Date(videoFolder.status().at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})`, enabled: false }] : []),
     { label: 'Record sound or video…', enabled: consented && !paused && recording.canRecord(), click: () => recording.openRecord() },
     { label: `Recording settings… (background clips: ${bg === 'off' ? 'off' : bg === 'audio' ? 'sound' : 'sound and video'})`, enabled: consented, click: () => recording.openSettings() },
     { label: fam.on ? `Family… (${fam.members.length} ${fam.members.length === 1 ? 'person' : 'people'})` : 'Family…', enabled: consented, click: () => family.open() },
