@@ -64,10 +64,16 @@ This repo holds several projects. Status below is per project.
 6. Jax computer: start the Mac version
 7. Jax computer: code-sign the Windows installer
 
+### Jax ideas on hold (owner wants to think first — don't build yet)
+- **Kid apps (phone app):** at sign-up ask "Does a child ever use this phone?" If yes, the parent picks the child's apps; Jax collects nothing while those apps are open (dropped on the phone, never sent). Every 3 months a pop-up: "Are these still your child's apps?" Still right / Update. Safety net: if a known kids' app that isn't listed opens, ask "Is a kid using this phone?" and pause. Plus a "Kid using phone" pause button. Needs a new phone build.
+- **Invite people outside the family:** when a family clip has more people than the family, it is still deleted, but the owner gets a notice ("someone outside your family was in a clip at 3:15 PM — invite them?") with a link to text. They join on their own phone; guest pass option (e.g. 1 day). No face scanning. Only show a dollar value if participant pay is real.
+- **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
+
 ## Change log
 - 2026-11-19 — Created PROGRESS.md.
 - 2026-11-19 — Added "Progress Tracking" rule to CLAUDE.md so every Claude Code session (phone, web, computer) reads, updates, commits and pushes PROGRESS.md.
 - 2026-11-19 — Added `jax-app/` (mobile + Windows desktop code) and Jax computer version status.
+- 2026-11-20 — v1.3.0 installed on the PC; family (owner + 2 parents) set up; first family clip recorded. Noted on-hold ideas: kid apps, invites, blur instead of delete.
 - 2026-11-20 — Jax computer v1.3.0: family recording (computer + `/jax/family` page + server), red on-screen Recording sign with Stop, filter allows family-size groups.
 - 2026-11-20 — Built and installed the Jax computer v1.3.0 installer on the Windows PC.
 - 2026-11-20 — Jax computer v1.3.1: the Family window opened behind other windows and was taller than a laptop screen (Start button hidden), so the tray button looked like it did nothing. It now pops to the front and fits the screen. Built and installed on the PC.
