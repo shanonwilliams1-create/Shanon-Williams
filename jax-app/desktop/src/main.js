@@ -4,7 +4,7 @@
 // backend as the phone every 15 minutes.
 const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, dialog, shell } = require('electron');
 const path = require('path');
-const { SYNC_INTERVAL_MS, CONSENT_VERSION } = require('./config');
+const { SYNC_INTERVAL_MS, CONSENT_VERSION, COMPANY_PAUSE_MS } = require('./config');
 const store = require('./store');
 const collectors = require('./collectors');
 const { sync } = require('./sync');
@@ -14,6 +14,7 @@ const media = require('./media');
 const family = require('./family');
 const notes = require('./notes');
 const questions = require('./questions');
+const held = require('./held');
 
 let tray = null;
 let consentWin = null;
@@ -51,12 +52,16 @@ function init() {
   family.init({ hasConsent, onChange: refreshTray });
   notes.init({ hasConsent });
   questions.init({ hasConsent, onChange: refreshTray });
-  if (hasConsent()) { void media.sendSettings(); void family.refresh(); void questions.refresh(); } // keep the server's record of what is on up to date
+  held.init({ hasConsent, onChange: refreshTray });
+  setInterval(checkCompanyPause, 60 * 1000);
+  checkCompanyPause();
+  if (hasConsent()) { void media.sendSettings(); void family.refresh(); void questions.refresh(); void held.refresh(); } // keep the server's record of what is on up to date
   if (process.env.JAX_TEST_UI) require('./testhooks')();
   if (process.env.JAX_TEST_STOPCLIP) require('./testhooks').stopClipTest();
   if (process.env.JAX_TEST_FAMILY) require('./testhooks').familyTest();
   if (process.env.JAX_TEST_NOTES) require('./testhooks').notesTest();
   if (process.env.JAX_TEST_SHOTS_ALL) require('./testhooks').allWindowsTest();
+  if (process.env.JAX_TEST_HELD) require('./testhooks').heldTest();
   watchSessionEnd();
   if (hasConsent()) {
     setStartWithWindows(true);
@@ -137,6 +142,7 @@ async function runSync() {
   await media.uploadMedia().catch(() => {});
   await family.refresh();
   await questions.refresh();
+  await held.refresh();
   refreshTray();
 }
 
@@ -171,6 +177,9 @@ function refreshTray() {
     consented
       ? { label: paused ? 'Resume collecting' : 'Pause collecting', click: togglePause }
       : { label: 'Review and consent…', click: showConsent },
+    ...(consented && !paused ? [{ label: 'We have company — pause 3 hours', click: companyPause }] : []),
+    ...(consented && paused && store.getPauseUntil() ? [{ label: `Paused for company until ${new Date(store.getPauseUntil()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`, enabled: false }] : []),
+    ...(consented ? [{ label: held.count() ? `Held clips (${held.count()}) — invite them…` : 'Held clips & invite link…', click: () => held.open() }] : []),
     { label: 'Sync now', enabled: consented, click: runSync },
     { type: 'separator' },
     { label: 'Record sound or video…', enabled: consented && !paused && recording.canRecord(), click: () => recording.openRecord() },
@@ -187,9 +196,27 @@ function refreshTray() {
   ]));
 }
 
+// "We have company": pause everything (and stop any clip) for 3 hours, then
+// resume on its own so nobody has to remember.
+function companyPause() {
+  store.setPauseUntil(Date.now() + COMPANY_PAUSE_MS);
+  store.setPaused(true);
+  recording.stopAll();
+  stopCollecting('collector_stop');
+  refreshTray();
+}
+function checkCompanyPause() {
+  const until = store.getPauseUntil();
+  if (!until || Date.now() < until) return;
+  store.setPauseUntil(0);
+  if (store.getPaused() && hasConsent()) { store.setPaused(false); startCollecting(); }
+  refreshTray();
+}
+
 function togglePause() {
   const paused = !store.getPaused();
   store.setPaused(paused);
+  store.setPauseUntil(0);
   if (paused) { recording.stopAll(); stopCollecting('collector_stop'); }
   else startCollecting();
   refreshTray();

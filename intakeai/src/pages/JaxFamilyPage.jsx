@@ -35,13 +35,23 @@ export default function JaxFamilyPage() {
   const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // ?invite=CODE: a family's permanent invite link (guest joins, no code needed)
+  const [invite, setInvite] = useState(null); // { code, owner } once checked
 
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search).get('code');
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get('code');
     if (q) setCode(q.replace(/\D/g, '').slice(0, 6));
+    const inv = (params.get('invite') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
+    if (inv) {
+      fetch(`/api/jax/family/invite/${inv}`).then(r => r.json()).then(j => {
+        if (j.ok) setInvite({ code: inv, owner: j.ownerFirstName });
+        else setError(j.error || 'This invite link is not active.');
+      }).catch(() => setError('Could not check the invite link. Try again.'));
+    }
   }, []);
 
-  const ready = code.length === 6 && name.trim() && adult && agree && !busy;
+  const ready = (invite || code.length === 6) && name.trim() && adult && agree && !busy;
 
   async function post(path, body) {
     const r = await fetch(`/api/jax/family/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -54,7 +64,9 @@ export default function JaxFamilyPage() {
     if (!ready) return;
     setBusy(true); setError('');
     try {
-      const j = await post('join', { code, name: name.trim(), adult, agree, phoneDeviceId: phoneId.trim() || undefined });
+      const j = invite
+        ? await post('join-invite', { invite: invite.code, name: name.trim(), adult, agree, phoneDeviceId: phoneId.trim() || undefined })
+        : await post('join', { code, name: name.trim(), adult, agree, phoneDeviceId: phoneId.trim() || undefined });
       const v = { memberId: j.memberId, leaveToken: j.leaveToken, name: name.trim() };
       try { localStorage.setItem(LEAVE_KEY, JSON.stringify(v)); } catch {}
       setSaved(v);
@@ -89,8 +101,12 @@ export default function JaxFamilyPage() {
 
   return (
     <div style={s.page}><div style={s.wrap}>
-      <h1 style={s.h1}>Join your family on Jax</h1>
-      <p style={s.p}>Your family has a Jax computer that records sound and video in the room. Only you can say yes for yourself.</p>
+      <h1 style={s.h1}>{invite ? `Join ${invite.owner}'s family on Jax` : 'Join your family on Jax'}</h1>
+      <p style={s.p}>
+        {invite
+          ? `${invite.owner}'s family has a Jax computer that records short sound and video clips at home. You were in one. If you say yes, clips with you in them can be kept. If you don't, you'll be blacked out and your voice removed.`
+          : 'Your family has a Jax computer that records sound and video in the room. Only you can say yes for yourself.'}
+      </p>
 
       <div style={s.card}>
         <b style={{ fontSize: 18 }}>What happens</b>
@@ -104,9 +120,11 @@ export default function JaxFamilyPage() {
       </div>
 
       <div style={s.card}>
-        <label style={s.label} htmlFor="code">Code from the computer</label>
-        <input id="code" style={{ ...s.input, letterSpacing: 6, fontWeight: 800 }} inputMode="numeric" autoComplete="one-time-code" placeholder="123456"
-          value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+        {!invite && <>
+          <label style={s.label} htmlFor="code">Code from the computer</label>
+          <input id="code" style={{ ...s.input, letterSpacing: 6, fontWeight: 800 }} inputMode="numeric" autoComplete="one-time-code" placeholder="123456"
+            value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+        </>}
         <label style={s.label} htmlFor="name">Your first name</label>
         <input id="name" style={s.input} maxLength={40} autoComplete="given-name" value={name} onChange={e => setName(e.target.value)} />
         <label style={s.label} htmlFor="phone">Your Jax phone ID (if you have the Jax app)</label>

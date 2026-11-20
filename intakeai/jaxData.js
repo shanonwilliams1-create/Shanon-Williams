@@ -160,6 +160,9 @@ export function registerJaxDataRoutes(app, { getPool, ingestKey, codeMatches }) 
     if (!pool) return res.status(503).json({ error: 'No database' });
     const sys = approvedSystem(req.get('x-jax-system') || '', req.get('x-jax-system-key') || '');
     if (!sys) return res.status(401).json({ error: 'Not an approved system' });
+    // Selling lock: nothing leaves Jax until a lawyer has reviewed consent, kids
+    // and visitors. The owner unlocks it by setting JAX_SALES_UNLOCKED=yes on Railway.
+    if (process.env.JAX_SALES_UNLOCKED !== 'yes') return res.status(423).json({ error: 'Sales are locked until legal review (JAX_SALES_UNLOCKED)' });
     const kind = String(req.query.kind || '');
     const since = new Date(String(req.query.since || 0));
     if (Number.isNaN(since.getTime())) return res.status(400).json({ error: 'Bad since' });

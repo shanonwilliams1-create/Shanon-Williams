@@ -19,6 +19,7 @@ import { ensureJaxDataTables, registerJaxDataRoutes } from './jaxData.js';
 import { ensureJaxAgentTables, registerJaxAgentRoutes } from './jaxAgents.js';
 import { ensureJaxFamilyTables, registerJaxFamilyRoutes } from './jaxFamily.js';
 import { registerJaxNotesRoutes } from './jaxNotes.js';
+import { registerJaxHeldRoutes } from './jaxHeld.js';
 import { ensureJaxObserverTables, registerJaxObserverRoutes, startJaxObserver } from './jaxObserver.js';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { ensureAuditTable, encryptionReady, seal as jaxSeal } from './jaxSecure.js';
@@ -37448,6 +37449,7 @@ registerJaxMediaRoutes(app, express, { getPool: () => dbPool, ingestKey: () => J
 registerJaxDataRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxFamilyRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxNotesRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
+registerJaxHeldRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxObserverRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, makeDeviceAuth: makeJaxDeviceAuth });
 startJaxObserver(() => dbPool);
 registerJaxAgentRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });

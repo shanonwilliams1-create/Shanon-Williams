@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-20 — Jax computer v1.5.0 built and installed on the Windows PC._
+_Last updated: 2026-11-20 — visitors held/invited/blacked out, invite links + referrals, selling lock, computer v1.6.0._
 
 This repo holds several projects. Status below is per project.
 
@@ -56,6 +56,16 @@ This repo holds several projects. Status below is per project.
 - Rough estimate for one family PC recording every 30 min: filter ~$15/month, observer (8 clips/day) ~$5/month, Deepgram ~$4/month. Was roughly $300+/month. Not yet measured against real bills.
 - Tested with stand-ins for Claude and Deepgram: one request per clip with 4 pictures + transcript, kept / child removed / 2 voices removed without Claude / family of 3 kept / 4 people removed / errored batch retried / immediate mode / refusal removed. **Not yet run against the real Anthropic API.**
 
+**Jax visitors: hold → invite → keep or black out (computer v1.6.0)**
+- Filter (`jaxMedia.js`): a clip/photo/sound with more people or voices than agreed, but no child, is now **HELD** for 7 days (status `held`): locked, not analyzed, not used, not sold. Kids, nudity and documents are still deleted.
+- `intakeai/jaxHeld.js`: `GET /api/jax/held` (own items + still picture), `POST /held/:id/release` ("Yes, that's them" — only after someone new joined; rechecked counting everyone who agreed), `POST /held/:id/redact` (black out now). After 7 days: everyone the AI can't match to a family description is **blacked out** (solid boxes, padded; unsure frames fully black) and the **sound removed**; more than 60% blacked → deleted; sound-only → deleted. No face/voice matching.
+- Permanent family **invite link** (`GET /api/jax/family/invite`, `/jax/family?invite=CODE`): visitors join as **guests** for themselves; each join records a **referral** with a planned **$20** bonus (`JAX_REFERRAL_BONUS_CENTS`; no payouts exist yet, shown as planned).
+- **Selling lock**: the export refuses (423) unless `JAX_SALES_UNLOCKED=yes` is set on Railway — set it only after the lawyer review.
+- Computer v1.6.0: tray **Held clips & invite link** window (still, copy/email link, "Yes, that's them", "Black them out now"), notice for new held clips, **"We have company — pause 3 hours"** (resumes on its own), guests shown in Family.
+- Phone app: holds work server-side (phone users see nothing yet; they get blacked out/deleted after 7 days). Phone held-clip screen + invite link still to build.
+- Tested against Postgres with stand-ins for Claude/Deepgram: visitor → held → still → release refused before join → guest joins via link (+referral) → release → kept; black out now (video re-encoded with no sound, visitor box black, family visible); sound-only expired → deleted; expired video → blacked out; mostly-unsure → deleted; kid → deleted; export locked. Held window rendered in Electron.
+- **Lawyer follow-up:** about a dozen states (e.g. California, Florida, Illinois, Pennsylvania, Washington) require ALL people in a conversation to agree to recording. Holding a visitor's voice even for 7 days may not be OK there. Until answered: Texas only.
+
 ## ⚠️ Broken or incomplete
 
 **LeadForge**
@@ -96,6 +106,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Visitor flow (hold 7 days → invite → release or black out + remove sound), permanent family invite links with planned $20 referral, selling lock (`JAX_SALES_UNLOCKED`), computer v1.6.0 (Held clips window, We have company pause).
 - 2026-11-20 — Built and installed Jax computer v1.5.0 on the Windows PC from `jax-app/desktop` on main (includes v1.4.0 notes window and the v1.3.1 Family window fix). Installed app reports 1.5.0; family of 3 kept.
 - 2026-11-20 — Added notes: kids' money in custodial accounts via a partner; path to money and investor list.
 - 2026-11-20 — Merged PR #23 (observer agents, AI questions, write-ins, cheap Claude). Built phone app build 6 on EAS from the cloud session and pointed `/download/jax-android`, `/get` and `/api/jax/app-latest` at it (JAX_APK_BUILD default 6). Computer v1.5.0 still needs installing on the PC.

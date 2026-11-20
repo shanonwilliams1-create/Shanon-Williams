@@ -26,6 +26,8 @@ module.exports = {
   VIDEO_BITS: 700_000, // ~55 MB for 10 minutes, under the server's 80 MB limit
   AUDIO_BITS: 64_000,
 
+  COMPANY_PAUSE_MS: 3 * 60 * 60 * 1000, // "We have company" pauses everything for 3 hours
+
   // Family members open this page on their own phone to join and agree.
   FAMILY_PAGE_URL: process.env.JAX_FAMILY_PAGE_URL || 'https://intakeai-production.up.railway.app/jax/family',
 

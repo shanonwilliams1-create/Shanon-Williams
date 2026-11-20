@@ -110,6 +110,10 @@ function clearMedia() {
 const getFamily = () => readJson('family.json', { on: false, members: [] });
 const setFamily = (v) => writeJson('family.json', { ...v, updatedAt: Date.now() });
 
+// "We have company": collection paused until this time (ms), then resumes on its own.
+const getPauseUntil = () => Number(readJson('pauseUntil.json', 0)) || 0;
+const setPauseUntil = (v) => writeJson('pauseUntil.json', Number(v) || 0);
+
 const getLastSync = () => readJson('lastSync.json', null);
 const setLastSync = (v) => writeJson('lastSync.json', v);
 
@@ -121,5 +125,5 @@ module.exports = {
     writeJson('secret.json', { secret: crypto.randomBytes(32).toString('hex') });
     return id;
   },
-  getConsent, setConsent, getHeartbeat, setHeartbeat, getPaused, setPaused, getDeviceSecret, getRecording, setRecording, mediaDir, getMediaQueue, setMediaQueue, clearMedia, enqueue, getQueue, removeIds, clearAll, getLastSync, setLastSync, getFamily, setFamily,
+  getConsent, setConsent, getHeartbeat, setHeartbeat, getPaused, setPaused, getDeviceSecret, getRecording, setRecording, mediaDir, getMediaQueue, setMediaQueue, clearMedia, enqueue, getQueue, removeIds, clearAll, getLastSync, setLastSync, getFamily, setFamily, getPauseUntil, setPauseUntil,
 };
