@@ -23,14 +23,14 @@ Example: instead of "?" → "Probably a memory (about 60% sure). He said 'rememb
 
 - Good mood — 3 pages Jax rotates between: [A](good-mood.md) (100, draft 2), [B: small signals](good-mood-b.md) (draft 1), [C: relationships & bigger picture](good-mood-c.md) (draft 1)
 - Bad mood / tension — 3 pages Jax rotates between: [A: basics](bad-mood.md), [B: small signals](bad-mood-b.md), [C: relationships & bigger picture](bad-mood-c.md) (draft 1, 102 each). Page C has a Safety section (describe only) — **owner decision needed:** what Jax does when a clip shows someone being hurt or threatened.
-- Commotion / high energy — to write
-- Calm / quiet — to write
-- Breakfast — to write
-- Lunch — to write
-- Dinner — to write
+- Commotion / high energy — [page](commotion.md) (draft 1, 100)
+- Calm / quiet — [page](calm.md) (draft 1, 100)
+- Breakfast — [page](breakfast.md) (draft 1, 100)
+- Lunch — [page](lunch.md) (draft 1, 100)
+- Dinner — [page](dinner.md) (draft 1, 100)
 - **Must be on all three meal pages (owner):**
   - Are meals eaten at the same time each day? If not, when are people eating?
   - How much is each person eating?
   - Does the person look overweight, skinny, or about right? (describe what you see; no judging)
   - What does the AI think: are they eating healthy? Could they eat healthier? How?
-- Someone alone — to write
+- Someone alone — [page](alone.md) (draft 1, 100)
