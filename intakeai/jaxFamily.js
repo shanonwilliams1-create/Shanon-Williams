@@ -17,6 +17,10 @@ import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { audit } from './jaxSecure.js';
 
 export const FAMILY_CONSENT_VERSION = '1';
+// Referral bonus per person who joins through a family's invite link (planned:
+// shown as planned until payouts exist). JAX_REFERRAL_BONUS_CENTS changes it.
+export const REFERRAL_BONUS_CENTS = () => Number(process.env.JAX_REFERRAL_BONUS_CENTS) || 2000;
+const INVITE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_MEMBERS = 8;
 const DEVICE_RE = /^[A-Z0-9-]{3,40}$/;
@@ -53,6 +57,23 @@ export async function ensureJaxFamilyTables(pool) {
         household_id  UUID NOT NULL,
         expires_at    TIMESTAMPTZ NOT NULL,
         used_at       TIMESTAMPTZ
+      );
+      -- One permanent invite link per family. Anyone who opens it can join as a
+      -- guest (for themselves only), so clips with them in it can be kept.
+      CREATE TABLE IF NOT EXISTS jax_invite_links (
+        code          TEXT PRIMARY KEY,
+        household_id  UUID NOT NULL UNIQUE,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      -- Who joined through whose link, and the referral bonus planned for it.
+      -- No payments exist yet: bonus_status stays 'planned' until payouts start.
+      CREATE TABLE IF NOT EXISTS jax_referrals (
+        id             BIGSERIAL PRIMARY KEY,
+        household_id   UUID NOT NULL,
+        member_id      UUID NOT NULL,
+        bonus_cents    INTEGER NOT NULL,
+        bonus_status   TEXT NOT NULL DEFAULT 'planned',
+        created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
     `);
   } catch (e) {
@@ -199,6 +220,62 @@ export function registerJaxFamilyRoutes(app, { getPool, ingestKey, codeMatches }
       await audit(d.pool, { actor: `device:${d.id}`, action: 'write', dataKind: 'family', deviceId: d.id, detail: 'family ended' });
     }
     res.json({ household: null });
+  }));
+
+  // GET /api/jax/family/invite — this family's permanent invite link code (made once).
+  app.get('/api/jax/family/invite', wrap(async (req, res) => {
+    const d = await device(req, res); if (!d) return;
+    const h = await activeHousehold(d.pool, d.id);
+    if (!h) return res.status(404).json({ error: 'Start a family first' });
+    let { rows } = await d.pool.query(`SELECT code FROM jax_invite_links WHERE household_id=$1`, [h.household_id]);
+    for (let i = 0; !rows.length && i < 5; i++) {
+      const code = Array.from(randomBytes(7), b => INVITE_ALPHABET[b % INVITE_ALPHABET.length]).join('');
+      rows = (await d.pool.query(
+        `INSERT INTO jax_invite_links (code, household_id) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING code`, [code, h.household_id])).rows;
+    }
+    const { rows: refs } = await d.pool.query(
+      `SELECT COUNT(*)::int AS n, COALESCE(SUM(bonus_cents),0)::int AS cents FROM jax_referrals WHERE household_id=$1`, [h.household_id]);
+    res.json({ code: rows[0].code, referrals: refs[0].n, plannedBonusCents: refs[0].cents, bonusPerPersonCents: REFERRAL_BONUS_CENTS() });
+  }));
+
+  // GET /api/jax/family/invite/:code — public: is this link good, and whose family is it.
+  app.get('/api/jax/family/invite/:code', wrap(async (req, res) => {
+    const pool = getPool();
+    if (!pool) return res.status(503).json({ error: 'No database' });
+    const { rows } = await pool.query(
+      `SELECT m.name FROM jax_invite_links l JOIN jax_households h USING (household_id)
+       JOIN jax_household_members m ON m.household_id=h.household_id AND m.role='owner'
+       WHERE l.code=$1 AND h.ended_at IS NULL`, [String(req.params.code).toUpperCase().slice(0, 20)]);
+    if (!rows.length) return res.status(404).json({ error: 'This invite link is not active.' });
+    res.json({ ok: true, ownerFirstName: String(rows[0].name).split(' ')[0] });
+  }));
+
+  // POST /api/jax/family/join-invite { invite, name, adult, agree, phoneDeviceId? }
+  // A guest joins a family through its permanent link, agreeing for themselves.
+  app.post('/api/jax/family/join-invite', wrap(async (req, res) => {
+    const pool = getPool();
+    if (!pool) return res.status(503).json({ error: 'No database' });
+    if (tooMany(req.ip)) return res.status(429).json({ error: 'Too many tries. Wait 15 minutes.' });
+    const code = String(req.body?.invite ?? '').toUpperCase().slice(0, 20);
+    const name = cleanName(req.body?.name);
+    const phone = String(req.body?.phoneDeviceId ?? '').trim().toUpperCase();
+    if (!code || !name || req.body?.adult !== true || req.body?.agree !== true) {
+      return res.status(400).json({ error: 'Your name, the age check and your agreement are all needed' });
+    }
+    if (phone && !DEVICE_RE.test(phone)) return res.status(400).json({ error: 'That phone ID does not look right. Leave it empty if unsure.' });
+    const { rows } = await pool.query(
+      `SELECT l.household_id, h.owner_device FROM jax_invite_links l JOIN jax_households h USING (household_id) WHERE l.code=$1 AND h.ended_at IS NULL`, [code]);
+    if (!rows.length) return res.status(404).json({ error: 'This invite link is not active.' });
+    if ((await members(pool, rows[0].household_id)).length >= MAX_MEMBERS * 2) return res.status(400).json({ error: 'This family is full.' });
+    const memberId = randomUUID();
+    const leaveToken = randomBytes(24).toString('hex');
+    await pool.query(
+      `INSERT INTO jax_household_members (member_id, household_id, name, role, phone_device_id, leave_hash, consent_version)
+       VALUES ($1,$2,$3,'guest',$4,$5,$6)`,
+      [memberId, rows[0].household_id, name, phone || null, sha(leaveToken), FAMILY_CONSENT_VERSION]);
+    await pool.query(`INSERT INTO jax_referrals (household_id, member_id, bonus_cents) VALUES ($1,$2,$3)`, [rows[0].household_id, memberId, REFERRAL_BONUS_CENTS()]);
+    await audit(pool, { actor: 'family-page', action: 'write', dataKind: 'family', deviceId: rows[0].owner_device, detail: 'guest joined through invite link and agreed' });
+    res.json({ ok: true, memberId, leaveToken });
   }));
 
   // ── Family members (public page, on their own phone) ─────────────────────

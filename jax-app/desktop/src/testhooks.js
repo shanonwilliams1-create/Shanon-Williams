@@ -140,3 +140,13 @@ module.exports.allWindowsTest = async function () {
   const nw = await shot('AI noted', 'notes2.png');
   log('notes text sample:', (await nw.webContents.executeJavaScript(`document.getElementById('aiq').innerText`)).slice(0, 200));
 };
+
+// JAX_TEST_HELD: open Held clips and save a screenshot; print the tray labels.
+module.exports.heldTest = async function () {
+  await wait(3000);
+  require('./held').open();
+  await wait(4000);
+  const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.getTitle().includes('Held'));
+  require('fs').writeFileSync(`${process.env.JAX_TEST_SHOTS}/held.png`, (await w.capturePage()).toPNG());
+  log('held text:', (await w.webContents.executeJavaScript(`document.body.innerText`)).slice(0, 300).replace(/\n+/g, ' | '));
+};

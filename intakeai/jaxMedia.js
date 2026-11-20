@@ -76,6 +76,9 @@ export async function ensureJaxMediaTables(pool) {
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS filter_batch TEXT;      -- Message Batch the check is waiting in
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS filter_custom_id TEXT;
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS filter_prep_enc BYTEA;  -- transcript etc. needed to finish the check
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS hold_until TIMESTAMPTZ;   -- status 'held': visitor in it, waiting for them to join
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS consent_override_size INTEGER; -- people who agreed, after a release
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS redacted BOOLEAN NOT NULL DEFAULT FALSE; -- visitors blacked out, sound removed
     `);
     // Encrypt anything stored before encryption was added.
     const { rows: s1 } = await pool.query(`SELECT device_id, sample_id, data FROM jax_samples WHERE data IS NOT NULL AND data_enc IS NULL`);
@@ -163,7 +166,7 @@ async function transcribe(audio, mime) {
   return { transcript: alt.transcript || '', speakers: speakers.size };
 }
 
-function run(cmd, args) {
+export function run(cmd, args) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { stdio: 'ignore' });
     p.on('error', reject);
@@ -234,7 +237,8 @@ async function prepare(item, maxPeople) {
     const t = await transcribe(audio.bytes, audio.mime);
     if (!t) return null;
     speakers = t.speakers;
-    if (t.speakers > maxPeople) return { verdict: { remove: true, note: `${t.speakers} voices detected; other people's voices are not kept` } };
+    // More voices than people who agreed: still checked for children below;
+    // if none, the item is HELD (see finish) instead of deleted.
     transcript = t.transcript.trim() || null;
     if (kind === 'audio' && !transcript) return { verdict: { remove: false, note: 'no speech' } };
   }
@@ -248,7 +252,7 @@ async function prepare(item, maxPeople) {
       system: FILTER_SYSTEM,
       messages: [{ role: 'user', content }],
     },
-    prep: { kind, maxPeople, speakers, transcript },
+    prep: { kind, maxPeople, speakers, transcript, extraVoices: speakers > maxPeople },
   };
 }
 
@@ -261,11 +265,19 @@ function finish(prep, outcome) {
   const visual = prep.kind !== 'audio';
   const why = [
     o.child_present !== false && 'a child',
-    visual && o.people_count > prep.maxPeople && `${o.people_count} people`,
     visual && o.nudity && 'nudity',
     visual && o.personal_document && 'a personal document',
   ].filter(Boolean);
   if (why.length) return { remove: true, note: `removed: ${why.join(', ')}${prep.kind === 'video' ? ' (in video)' : ''}` };
+  // Someone who hasn't agreed (more people or voices than agreed), but no child:
+  // HELD for 7 days. Not analyzed, not used, not sold. The family can invite them;
+  // if they join, the item is released. If not, people who didn't agree are
+  // blacked out and the sound removed (jaxHeld.js), or a sound-only item is deleted.
+  const extraPeople = visual && o.people_count > prep.maxPeople;
+  if (extraPeople || prep.extraVoices) {
+    const what = [extraPeople && `${o.people_count} people`, prep.extraVoices && `${prep.speakers} voices`].filter(Boolean).join(' and ');
+    return { hold: true, note: `held: ${what}, but only ${prep.maxPeople} agreed` };
+  }
   const people = prep.kind === 'audio' ? Math.max(1, prep.speakers) : Math.max(o.people_count || 0, prep.speakers);
   const note = people > 1 ? `passed: ${people} family members, no child` : people === 1 ? 'passed: one person, no child' : 'passed: no people';
   return {
@@ -282,6 +294,14 @@ async function sendNow(client, params) {
 }
 
 async function saveVerdict(pool, item, verdict) {
+  if (verdict.hold) {
+    await pool.query(
+      `UPDATE jax_media SET status='held', filter_note=$3, filtered_at=NOW(), hold_until = NOW() + INTERVAL '7 days',
+         filter_batch = NULL, filter_custom_id = NULL, filter_prep_enc = NULL WHERE device_id=$1 AND media_id=$2`,
+      [item.device_id, item.media_id, verdict.note.slice(0, 500)]
+    );
+    return;
+  }
   await pool.query(
     `UPDATE jax_media SET status=$3, filter_note=$4, filtered_at=NOW(), bytes = CASE WHEN $3 = 'removed' THEN NULL ELSE bytes END,
        transcript_enc = $5, description_enc = $6, filter_batch = NULL, filter_custom_id = NULL, filter_prep_enc = NULL
@@ -347,7 +367,7 @@ async function filterPending(pool) {
     if (!client) return; // not configured: everything stays pending, never used
     if (BATCH()) await collectBatches(pool, client);
     const { rows } = await pool.query(
-      `SELECT device_id, media_id, kind, mime, bytes, encrypted, metadata_stripped, recorded_at FROM jax_media
+      `SELECT device_id, media_id, kind, mime, bytes, encrypted, metadata_stripped, recorded_at, consent_override_size FROM jax_media
        WHERE status='pending' AND filter_batch IS NULL AND filter_tries < 5 ORDER BY received_at LIMIT ${BATCH() ? 20 : 3}`
     );
     const toBatch = [];
@@ -364,7 +384,8 @@ async function filterPending(pool) {
       try {
         // Family computers: as many people as family members who had agreed when it was recorded.
         const family = await familySizeAt(pool, item.device_id, item.recorded_at).catch(() => 0);
-        const p = await prepare(item, Math.max(1, family));
+        // consent_override_size: a held item released after the visitor joined.
+        const p = await prepare(item, Math.max(1, family, item.consent_override_size || 0));
         if (!p) continue; // e.g. no Deepgram key yet: stays pending
         if (p.verdict) { await saveVerdict(pool, item, p.verdict); continue; }
         if (BATCH()) { toBatch.push({ item, ...p }); continue; }

@@ -103,7 +103,7 @@
           const row = document.createElement('div');
           row.className = 'person';
           const n = document.createElement('span');
-          n.textContent = `✅ ${m.name}${m.role === 'owner' ? ' (you, this computer)' : ''}${m.phoneLinked ? ' · phone linked' : ''}`;
+          n.textContent = `✅ ${m.name}${m.role === 'owner' ? ' (you, this computer)' : m.role === 'guest' ? ' (guest)' : ''}${m.phoneLinked ? ' · phone linked' : ''}`;
           row.appendChild(n);
           if (m.role !== 'owner') {
             const b = document.createElement('button');

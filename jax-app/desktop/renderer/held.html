@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:" />
+    <title>Brantvale Jax — Held clips</title>
+    <style>
+      :root { color-scheme: light; }
+      body { font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #0f172a; }
+      .wrap { max-width: 600px; margin: 0 auto; padding: 22px; }
+      h1 { font-size: 24px; margin: 0 0 6px; } h2 { font-size: 18px; margin: 0 0 8px; }
+      p { font-size: 16px; line-height: 1.5; margin: 6px 0; } .muted { color: #64748b; font-size: 14px; }
+      .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; }
+      .invite { background: #ecfdf5; border-color: #a7f3d0; }
+      .link { font-size: 15px; font-weight: 700; word-break: break-all; background: #fff; border: 1px solid #a7f3d0; border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+      img { width: 100%; border-radius: 10px; display: block; margin: 8px 0; background: #e2e8f0; }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; }
+      button { flex: 1; min-width: 160px; border-radius: 10px; padding: 12px; font-size: 15px; font-weight: 700; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; }
+      .go { background: #15803d; color: #fff; border: none; } .main { background: #1d4ed8; color: #fff; border: none; }
+      .err { color: #b42318; font-weight: 600; } .ok { color: #15803d; font-weight: 700; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>Held clips</h1>
+      <p>These clips have someone in them who isn't signed up. They're locked, not used and not sold. Invite that person to join. If they say yes, you keep the whole clip. If not, after 7 days they're blacked out and the sound is removed, and you keep your part.</p>
+      <div id="invite"></div>
+      <div id="list"><p class="muted">Loading…</p></div>
+    </div>
+    <script>
+      const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+      const dollars = (c) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
+      function renderInvite(inv) {
+        const box = document.getElementById('invite'); box.textContent = '';
+        if (!inv) return;
+        const c = el('div', 'card invite');
+        c.appendChild(el('h2', null, 'Your family\'s invite link'));
+        c.appendChild(el('p', null, 'This link never changes. Send it by text, email or Facebook. Each person who joins through it is a referral for you.'));
+        c.appendChild(el('div', 'link', inv.link));
+        const row = el('div', 'row');
+        const copy = el('button', 'go', 'Copy link');
+        copy.onclick = async () => { await window.jaxHeld.copy(inv.link); copy.textContent = 'Copied ✓'; setTimeout(() => (copy.textContent = 'Copy link'), 2000); };
+        const mail = el('button', null, 'Send by email');
+        mail.onclick = () => window.jaxHeld.email(inv.link);
+        row.appendChild(copy); row.appendChild(mail); c.appendChild(row);
+        c.appendChild(el('p', 'muted', `${inv.referrals} joined through your link · referral bonus ${dollars(inv.bonusPerPersonCents)} each (planned — paid once payouts start)`));
+        box.appendChild(c);
+      }
+      function card(h) {
+        const c = el('div', 'card');
+        const left = Math.max(0, Math.ceil((new Date(h.holdUntil) - Date.now()) / 86400000));
+        c.appendChild(el('h2', null, `${new Date(h.recordedAt).toLocaleString()} · ${h.kind.includes('video') ? 'video' : h.kind.includes('photo') ? 'photo' : 'sound'}`));
+        if (h.still) { const img = el('img'); img.src = h.still; img.alt = 'Still from the held clip'; c.appendChild(img); }
+        c.appendChild(el('p', 'muted', `${h.why} · ${left} day${left === 1 ? '' : 's'} left`));
+        const msg = el('p'); 
+        const row = el('div', 'row');
+        const yes = el('button', 'main', 'Yes, that\'s them — they joined');
+        yes.onclick = async () => {
+          yes.disabled = true;
+          const r = await window.jaxHeld.release(h.id);
+          if (r.error) { msg.className = 'err'; msg.textContent = r.error; yes.disabled = false; return; }
+          c.textContent = ''; c.appendChild(el('p', 'ok', 'Released. It\'s being checked again with them counted, then it\'s kept.'));
+        };
+        const black = el('button', null, 'Black them out now');
+        black.onclick = async () => {
+          if (!confirm('Black out the person who isn\'t signed up and remove the sound now?')) return;
+          black.disabled = true; msg.className = 'muted'; msg.textContent = 'Working… this can take a minute.';
+          const r = await window.jaxHeld.redact(h.id);
+          if (r.error) { msg.className = 'err'; msg.textContent = r.error; black.disabled = false; return; }
+          c.textContent = ''; c.appendChild(el('p', 'ok', 'Done. They\'re blacked out and the sound is removed. You keep your part.'));
+        };
+        row.appendChild(yes); row.appendChild(black); c.appendChild(row); c.appendChild(msg);
+        c.appendChild(el('p', 'muted', 'After they join, describe them in the Family window so the AI knows them next time.'));
+        return c;
+      }
+      window.jaxHeld.get().then((r) => {
+        const list = document.getElementById('list'); list.textContent = '';
+        if (r.error) return list.appendChild(el('p', 'err', `Could not load: ${r.error}`));
+        renderInvite(r.invite);
+        if (!r.held.length) return list.appendChild(el('p', 'muted', 'No held clips right now.'));
+        r.held.forEach((h) => list.appendChild(card(h)));
+      });
+    </script>
+  </body>
+</html>

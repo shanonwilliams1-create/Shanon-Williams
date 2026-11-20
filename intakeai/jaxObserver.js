@@ -254,6 +254,8 @@ async function saveObservation(pool, clip, subject, name, value) {
 async function makeQuestions(pool, client, clip, member, answers, roster) {
   const notable = (answers || []).filter(a => a.change === 'changed' || a.change === '?' || a.answer === '?');
   if (!notable.length) return;
+  // Guests (visitors who joined through the invite link) are only asked on their own Jax phone.
+  if (member.role === 'guest' && !member.phoneDeviceId) return;
   const target = member.phoneDeviceId || clip.device_id;
   const { rows } = await pool.query(
     `SELECT COUNT(*)::int AS n FROM jax_ai_questions WHERE member_id=$1 AND created_at > NOW() - INTERVAL '1 day'`,
