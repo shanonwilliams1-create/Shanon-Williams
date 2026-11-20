@@ -16,7 +16,7 @@ Example: instead of "?" → "Probably a memory (about 60% sure). He said 'rememb
 
 ## Pages
 
-- [Good mood](good-mood.md) — draft 1
+- [Good mood](good-mood.md) — draft 2, 100 questions
 - Bad mood / tension — to write
 - Commotion / high energy — to write
 - Calm / quiet — to write
