@@ -149,6 +149,11 @@ module.exports.heldTest = async function () {
   const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.getTitle().includes('Held'));
   require('fs').writeFileSync(`${process.env.JAX_TEST_SHOTS}/held.png`, (await w.capturePage()).toPNG());
   log('held text:', (await w.webContents.executeJavaScript(`document.body.innerText`)).slice(0, 300).replace(/\n+/g, ' | '));
+  await w.webContents.executeJavaScript(`window.scrollTo(0, document.body.scrollHeight)`);
+  await wait(500);
+  require('fs').writeFileSync(`${process.env.JAX_TEST_SHOTS}/held-bottom.png`, (await w.capturePage()).toPNG());
+  // Send a note: the clip goes back to "checking again".
+  log('note result:', await w.webContents.executeJavaScript(`(async () => { document.querySelector('textarea').value = 'Nobody else was there. That was the TV.'; [...document.querySelectorAll('button')].find(b => b.textContent.startsWith('Send my note')).click(); await new Promise(r => setTimeout(r, 1500)); return document.querySelector('.ok')?.textContent || document.body.innerText.slice(-200); })()`));
 };
 
 // JAX_TEST_VIDEOS: a video is waiting in JAX_VIDEO_DIR. Check it is shrunk,

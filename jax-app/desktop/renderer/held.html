@@ -18,6 +18,8 @@
       button { flex: 1; min-width: 160px; border-radius: 10px; padding: 12px; font-size: 15px; font-weight: 700; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; }
       .go { background: #15803d; color: #fff; border: none; } .main { background: #1d4ed8; color: #fff; border: none; }
       .err { color: #b42318; font-weight: 600; } .ok { color: #15803d; font-weight: 700; }
+      .wrong { margin-top: 12px; padding-top: 12px; border-top: 1px dashed #cbd5e1; }
+      textarea { width: 100%; box-sizing: border-box; min-height: 80px; font: inherit; font-size: 16px; padding: 10px; border-radius: 10px; border: 1px solid #cbd5e1; margin: 6px 0; }
     </style>
   </head>
   <body>
@@ -70,6 +72,22 @@
           c.textContent = ''; c.appendChild(el('p', 'ok', 'Done. They\'re blacked out and the sound is removed. You keep your part.'));
         };
         row.appendChild(yes); row.appendChild(black); c.appendChild(row); c.appendChild(msg);
+        // "The AI got it wrong": write what it missed; the clip is checked again with the note.
+        const w = el('div', 'wrong');
+        w.appendChild(el('h2', null, 'Did the AI get it wrong?'));
+        w.appendChild(el('p', 'muted', 'Tell it what it got wrong. For example: "Nobody else was there. That was the TV." The AI looks again with your note. If it still sees someone, the clip stays held.'));
+        const box = el('textarea'); box.maxLength = 1000; box.placeholder = 'Write what the AI got wrong…';
+        const send = el('button', 'main', 'Send my note and check again');
+        const wmsg = el('p');
+        send.onclick = async () => {
+          const note = box.value.trim();
+          if (note.length < 3) { wmsg.className = 'err'; wmsg.textContent = 'Write a few words first.'; return; }
+          send.disabled = true;
+          const r = await window.jaxHeld.wrong(h.id, note);
+          if (r.error) { wmsg.className = 'err'; wmsg.textContent = r.error; send.disabled = false; return; }
+          c.textContent = ''; c.appendChild(el('p', 'ok', 'Thanks. Your note was sent and the clip is being checked again. If the AI agrees, it\'s kept. If not, it comes back here.'));
+        };
+        w.appendChild(box); w.appendChild(send); w.appendChild(wmsg); c.appendChild(w);
         c.appendChild(el('p', 'muted', 'After they join, describe them in the Family window so the AI knows them next time.'));
         return c;
       }
