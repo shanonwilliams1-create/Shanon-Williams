@@ -14,6 +14,11 @@ plus a few always-asked basics.
 
 Example: instead of "?" → "Probably a memory (about 60% sure). He said 'remember that summer' and was smiling while looking off to the side."
 
+## On every page
+
+- Introvert or extrovert — explain how you came to it.
+- Who is the positive person and who is the negative person — and is there enough positive to outweigh the negative? (Owner's view, which matches relationship research: a few positive things can't outweigh many negative ones; stable relationships tend to need several positives for every negative.)
+
 ## Pages
 
 - Good mood — 3 pages Jax rotates between: [A](good-mood.md) (100, draft 2), [B: small signals](good-mood-b.md) (draft 1), [C: relationships & bigger picture](good-mood-c.md) (draft 1)
