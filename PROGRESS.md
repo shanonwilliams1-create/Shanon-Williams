@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-20 — Jax computer v1.6.0 built and installed on the Windows PC._
+_Last updated: 2026-11-20 — kids kept with a verified parent's yes; parent sign-up + owner approval page._
 
 This repo holds several projects. Status below is per project.
 
@@ -66,6 +66,14 @@ This repo holds several projects. Status below is per project.
 - Tested against Postgres with stand-ins for Claude/Deepgram: visitor → held → still → release refused before join → guest joins via link (+referral) → release → kept; black out now (video re-encoded with no sound, visitor box black, family visible); sound-only expired → deleted; expired video → blacked out; mostly-unsure → deleted; kid → deleted; export locked. Held window rendered in Electron.
 - **Lawyer follow-up:** about a dozen states (e.g. California, Florida, Illinois, Pennsylvania, Washington) require ALL people in a conversation to agree to recording. Holding a visitor's voice even for 7 days may not be OK there. Until answered: Texas only.
 
+**Jax kids with a parent's yes (computer v1.6.1)**
+- Rule now: a child whose **parent agreed and was verified** is kept (like child actors). Any other child (e.g. a friend sleeping over) is **held** like a visitor (7 days) → parent signs up → kept; otherwise blacked out + sound removed, then **checked again** — if a child who didn't agree is still visible, deleted. Nudity/documents still deleted. The filter now reports `child_count`.
+- Sign-up page: after joining (also on someone else's phone — several sign-ups kept per phone, "Done — someone else can sign up on this phone"), a parent can **add their children** (name, age, description), tick "I am the parent or legal guardian", choose the child's money (all saved / half now, half saved), and prove they're the parent: **ID photo** (shrunk, encrypted, deleted on decision) or **phone call**; $1 card check and mailed form shown as coming soon.
+- Owner approval page **`/jax/admin/verify`** (needs `JAX_ADMIN_KEY` on Railway): shows each waiting parent with ID photo or phone number; Approve/Reject; ID and call details deleted immediately; ID views and decisions audited. Children count from the moment of approval.
+- When a parent leaves (or is removed), their children leave too. Observer never asks children questions.
+- Tested against Postgres with stand-ins for Claude: sleepover kid held; mom joins via invite link and adds her boy with ID; early release stays held; admin sees ID, approves, ID deleted; release → kept; new clips with him kept; extra unknown kid → blacked out → still visible → deleted; black-out worked → kept; call method + reject; parent leaves → child leaves.
+- Lawyer questions now include: parent consent for kids, kid money split, holding a non-consented child's clip for 7 days, ID handling.
+
 ## ⚠️ Broken or incomplete
 
 **LeadForge**
@@ -106,6 +114,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Kids: kept with a verified parent's yes, otherwise held/blacked out and rechecked; parents add kids on the sign-up page (ID photo or phone call); owner approval page /jax/admin/verify; sign-ups on someone else's phone.
 - 2026-11-20 — Built and installed Jax computer v1.6.0 on the Windows PC from `jax-app/desktop` on main (held clips with visitors, invite links, black-out after 7 days). Installed app reports 1.6.0; family kept.
 - 2026-11-20 — Visitor flow (hold 7 days → invite → release or black out + remove sound), permanent family invite links with planned $20 referral, selling lock (`JAX_SALES_UNLOCKED`), computer v1.6.0 (Held clips window, We have company pause).
 - 2026-11-20 — Built and installed Jax computer v1.5.0 on the Windows PC from `jax-app/desktop` on main (includes v1.4.0 notes window and the v1.3.1 Family window fix). Installed app reports 1.5.0; family of 3 kept.

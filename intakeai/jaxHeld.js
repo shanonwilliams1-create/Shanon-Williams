@@ -17,8 +17,8 @@
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { claude, FILTER_MODEL, run } from './jaxMedia.js';
-import { familyRoster } from './jaxFamily.js';
+import { claude, FILTER_MODEL, recheckClean, run } from './jaxMedia.js';
+import { familyCountsAt, familyRoster } from './jaxFamily.js';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { openBytes, sealBytes } from './jaxSecure.js';
 
@@ -61,7 +61,7 @@ async function findBoxes(frames, roster) {
   if (boxOverride) return boxOverride({ frames, roster });
   const client = await claude();
   if (!client) return null;
-  const keys = roster.map((m, i) => `m${i + 1}: ${m.look || '(no description given)'}`).join('\n');
+  const keys = roster.map((m, i) => `m${i + 1}: ${m.look || '(no description given)'}${m.isChild ? ` (a child, about ${m.age})` : ''}`).join('\n');
   const content = [];
   frames.forEach((f, i) => {
     content.push({ type: 'text', text: `Frame ${i}:` });
@@ -141,6 +141,11 @@ async function redactItem(pool, item, reason) {
   const r = await redact(bytes, item.mime, roster);
   if (!r) return null; // AI not available: stays held, tried again later
   if (!r.bytes) return del(`${reason}; too little left after blacking out, deleted`);
+  // Checked twice: anyone who didn't agree (a child above all) still visible → deleted.
+  const now = await familyCountsAt(pool, item.device_id, new Date());
+  const clean = await recheckClean({ kind: item.kind, mime: r.mime, bytes: r.bytes }, now.total, now.kids);
+  if (clean === null) return null;
+  if (!clean) return del(`${reason}; someone who didn't agree was still visible after blacking out, deleted`);
   await pool.query(
     `UPDATE jax_media SET status='clean', redacted=TRUE, bytes=$3, mime=$4, size_bytes=$5, hold_until=NULL, transcript_enc=NULL, description_enc=NULL,
        filter_note=$6, filtered_at=NOW() WHERE device_id=$1 AND media_id=$2`,
@@ -213,14 +218,23 @@ export function registerJaxHeldRoutes(app, { getPool, ingestKey, codeMatches }) 
     const d = await device(req, res); if (!d) return;
     const item = await getItem(d, req.params.id);
     if (!item) return res.status(404).json({ error: 'Not found' });
-    const roster = await familyRoster(d.pool, d.id);
+    // Someone new must have agreed since: an adult who joined, or a child whose parent was verified.
     const { rows } = await d.pool.query(
       `SELECT COUNT(*)::int AS n FROM jax_household_members m JOIN jax_households h USING (household_id)
-       WHERE h.owner_device=$1 AND h.ended_at IS NULL AND m.left_at IS NULL AND m.joined_at > $2`, [d.id, item.recorded_at]);
-    if (!rows[0].n) return res.status(400).json({ error: 'Nobody new has joined yet. Send them your invite link first.' });
+       WHERE h.owner_device=$1 AND h.ended_at IS NULL AND m.left_at IS NULL
+         AND ((NOT m.is_child AND m.joined_at > $2) OR (m.is_child AND m.verify_status='verified' AND m.verified_at > $2))`, [d.id, item.recorded_at]);
+    if (!rows[0].n) {
+      const { rows: p } = await d.pool.query(
+        `SELECT COUNT(*)::int AS n FROM jax_household_members m JOIN jax_households h USING (household_id)
+         WHERE h.owner_device=$1 AND h.ended_at IS NULL AND m.left_at IS NULL AND m.is_child AND m.verify_status='pending'`, [d.id]);
+      return res.status(400).json({ error: p[0].n
+        ? 'A parent has signed their child up. Brantvale is checking that they are the parent. Try again after that.'
+        : 'Nobody new has joined yet. Send them your invite link first.' });
+    }
+    const now = await familyCountsAt(d.pool, d.id, new Date());
     await d.pool.query(
-      `UPDATE jax_media SET status='pending', hold_until=NULL, filter_tries=0, consent_override_size=$3, filter_note='released: checking again'
-       WHERE device_id=$1 AND media_id=$2`, [d.id, item.media_id, roster.length]);
+      `UPDATE jax_media SET status='pending', hold_until=NULL, filter_tries=0, consent_override_size=$3, consent_override_kids=$4, filter_note='released: checking again'
+       WHERE device_id=$1 AND media_id=$2`, [d.id, item.media_id, now.total, now.kids]);
     res.json({ ok: true });
   }));
 

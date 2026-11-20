@@ -37447,7 +37447,7 @@ registerJaxStudyRoutes(app, {
 });
 registerJaxMediaRoutes(app, express, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxDataRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
-registerJaxFamilyRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
+registerJaxFamilyRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
 registerJaxNotesRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxHeldRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxObserverRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, makeDeviceAuth: makeJaxDeviceAuth });

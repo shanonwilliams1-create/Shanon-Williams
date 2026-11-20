@@ -26,7 +26,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
-import { familySizeAt } from './jaxFamily.js';
+import { familyCountsAt } from './jaxFamily.js';
 import { audit, isHealthMedia, isHealthSample, open, openBytes, seal, sealBytes } from './jaxSecure.js';
 
 const SAMPLE_KINDS = new Set(['location', 'steps', 'motion', 'wearable_heart_rate', 'wearable_steps', 'wearable_sleep']);
@@ -78,6 +78,7 @@ export async function ensureJaxMediaTables(pool) {
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS filter_prep_enc BYTEA;  -- transcript etc. needed to finish the check
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS hold_until TIMESTAMPTZ;   -- status 'held': visitor in it, waiting for them to join
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS consent_override_size INTEGER; -- people who agreed, after a release
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS consent_override_kids INTEGER; -- children with a verified parent, after a release
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS redacted BOOLEAN NOT NULL DEFAULT FALSE; -- visitors blacked out, sound removed
     `);
     // Encrypt anything stored before encryption was added.
@@ -105,9 +106,10 @@ export async function claude() {
 
 const FILTER_SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['child_present', 'people_count', 'nudity', 'personal_document', 'caption', 'tags', 'reason'],
+  required: ['child_present', 'child_count', 'people_count', 'nudity', 'personal_document', 'caption', 'tags', 'reason'],
   properties: {
     child_present: { type: 'boolean' },
+    child_count: { type: 'integer' },
     people_count: { type: 'integer' },
     nudity: { type: 'boolean' },
     personal_document: { type: 'boolean' },
@@ -120,7 +122,7 @@ const FILTER_SCHEMA = {
 const FILTER_SYSTEM =
   'You screen material for a consented adult research data program. Children must never be included. Report: whether anyone ' +
   'who appears under 18 is visible, or (from the transcript, if given) is speaking or is spoken to or about as present - if unsure, ' +
-  'true; how many different people are visible across all the pictures, counting partly-visible people and reflections (0 if there ' +
+  'true - and how many different children (0 if none; at least 1 if a child is only heard); how many different people are visible across all the pictures, counting partly-visible people and reflections (0 if there ' +
   'are no pictures); whether there is nudity or sexual content; and whether a readable ID, passport, bank or payment card, medical ' +
   'record or other personal document is visible. Then write a one-sentence caption of the scene and activity, and up to 8 short ' +
   'tags. Never name or identify anyone, never guess a person\'s race, religion, health or sexuality, and do not transcribe text ' +
@@ -219,7 +221,7 @@ const imageBlock = (bytes, mime = 'image/jpeg') => ({
 
 // Returns { verdict } (decided locally), { params, prep } (needs Claude), or
 // null when a needed service isn't available yet (stays pending).
-async function prepare(item, maxPeople) {
+async function prepare(item, maxPeople, maxKids = 0) {
   const content = [];
   let transcript = null, speakers = 0;
   const kind = IMAGE_KINDS.has(item.kind) ? 'image' : VIDEO_KINDS.has(item.kind) ? 'video' : (item.kind === 'microphone' || item.kind === 'sleep_sounds') ? 'audio' : null;
@@ -252,7 +254,7 @@ async function prepare(item, maxPeople) {
       system: FILTER_SYSTEM,
       messages: [{ role: 'user', content }],
     },
-    prep: { kind, maxPeople, speakers, transcript, extraVoices: speakers > maxPeople },
+    prep: { kind, maxPeople, maxKids, speakers, transcript, extraVoices: speakers > maxPeople },
   };
 }
 
@@ -264,7 +266,6 @@ function finish(prep, outcome) {
   try { o = JSON.parse(outcome.text); } catch { return { remove: true, note: 'unreadable answer; removed to be safe' }; }
   const visual = prep.kind !== 'audio';
   const why = [
-    o.child_present !== false && 'a child',
     visual && o.nudity && 'nudity',
     visual && o.personal_document && 'a personal document',
   ].filter(Boolean);
@@ -273,13 +274,18 @@ function finish(prep, outcome) {
   // HELD for 7 days. Not analyzed, not used, not sold. The family can invite them;
   // if they join, the item is released. If not, people who didn't agree are
   // blacked out and the sound removed (jaxHeld.js), or a sound-only item is deleted.
+  // Children count only if their parent agreed and was verified (prep.maxKids).
+  const kidsSeen = o.child_present !== false ? Math.max(1, Number(o.child_count) || 0) : 0;
+  const extraKids = kidsSeen > (prep.maxKids || 0);
   const extraPeople = visual && o.people_count > prep.maxPeople;
-  if (extraPeople || prep.extraVoices) {
-    const what = [extraPeople && `${o.people_count} people`, prep.extraVoices && `${prep.speakers} voices`].filter(Boolean).join(' and ');
-    return { hold: true, note: `held: ${what}, but only ${prep.maxPeople} agreed` };
+  if (extraPeople || prep.extraVoices || extraKids) {
+    const what = [extraKids && `${kidsSeen} child${kidsSeen > 1 ? 'ren' : ''} (${prep.maxKids || 0} with a parent's yes)`,
+      extraPeople && `${o.people_count} people`, prep.extraVoices && `${prep.speakers} voices`].filter(Boolean).join(', ');
+    return { hold: true, kids: extraKids, note: `held: ${what}; only ${prep.maxPeople} agreed` };
   }
   const people = prep.kind === 'audio' ? Math.max(1, prep.speakers) : Math.max(o.people_count || 0, prep.speakers);
-  const note = people > 1 ? `passed: ${people} family members, no child` : people === 1 ? 'passed: one person, no child' : 'passed: no people';
+  const kidNote = kidsSeen ? `, ${kidsSeen} child${kidsSeen > 1 ? 'ren' : ''} with a parent's yes` : ', no child';
+  const note = people > 1 ? `passed: ${people} family members${kidNote}` : people === 1 ? `passed: one person${kidNote}` : 'passed: no people';
   return {
     remove: false, note, transcript: prep.transcript,
     description: visual ? { caption: String(o.caption || '').slice(0, 300), tags: (o.tags || []).slice(0, 12).map(t => String(t).slice(0, 40)) } : null,
@@ -367,7 +373,7 @@ async function filterPending(pool) {
     if (!client) return; // not configured: everything stays pending, never used
     if (BATCH()) await collectBatches(pool, client);
     const { rows } = await pool.query(
-      `SELECT device_id, media_id, kind, mime, bytes, encrypted, metadata_stripped, recorded_at, consent_override_size FROM jax_media
+      `SELECT device_id, media_id, kind, mime, bytes, encrypted, metadata_stripped, recorded_at, consent_override_size, consent_override_kids FROM jax_media
        WHERE status='pending' AND filter_batch IS NULL AND filter_tries < 5 ORDER BY received_at LIMIT ${BATCH() ? 20 : 3}`
     );
     const toBatch = [];
@@ -383,9 +389,9 @@ async function filterPending(pool) {
       }
       try {
         // Family computers: as many people as family members who had agreed when it was recorded.
-        const family = await familySizeAt(pool, item.device_id, item.recorded_at).catch(() => 0);
-        // consent_override_size: a held item released after the visitor joined.
-        const p = await prepare(item, Math.max(1, family, item.consent_override_size || 0));
+        const fam = await familyCountsAt(pool, item.device_id, item.recorded_at).catch(() => ({ total: 0, kids: 0 }));
+        // consent_override_*: a held item released after the visitor (or child's parent) joined.
+        const p = await prepare(item, Math.max(1, fam.total, item.consent_override_size || 0), Math.max(fam.kids, item.consent_override_kids || 0));
         if (!p) continue; // e.g. no Deepgram key yet: stays pending
         if (p.verdict) { await saveVerdict(pool, item, p.verdict); continue; }
         if (BATCH()) { toBatch.push({ item, ...p }); continue; }
@@ -477,3 +483,14 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
 }
 
 export const runFilterOnce = filterPending; // tests and manual runs
+
+// Second check on a blacked-out item: is anyone still visible who didn't agree?
+// Returns true if it's clean, false if it must be deleted, null if the AI isn't available.
+export async function recheckClean(item, maxPeople, maxKids) {
+  const client = checkOverride ? {} : await claude();
+  if (!client) return null;
+  const p = await prepare(item, Math.max(1, maxPeople), maxKids);
+  if (!p) return null;
+  const v = p.verdict || finish(p.prep, await sendNow(client, p.params));
+  return !v.remove && !v.hold;
+}

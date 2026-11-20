@@ -22,8 +22,126 @@ const s = {
   li: { fontSize: 18, lineHeight: 1.6, color: c.muted, margin: '0 0 6px' },
 };
 
-function readSaved() {
-  try { return JSON.parse(localStorage.getItem(LEAVE_KEY) || 'null'); } catch { return null; }
+// Several people can sign up on one phone (e.g. a visiting parent using a
+// friend's phone), so every sign-up on this phone is kept in a list.
+function readAll() {
+  try {
+    const v = JSON.parse(localStorage.getItem(LEAVE_KEY) || 'null');
+    return Array.isArray(v) ? v : v ? [v] : [];
+  } catch { return []; }
+}
+const readSaved = () => readAll().at(-1) || null;
+function remember(v) {
+  try { localStorage.setItem(LEAVE_KEY, JSON.stringify([...readAll().filter(x => x.memberId !== v.memberId), v])); } catch {}
+}
+function forget(id) {
+  try { localStorage.setItem(LEAVE_KEY, JSON.stringify(readAll().filter(x => x.memberId !== id))); } catch {}
+}
+
+// Shrinks a photo so it uploads quickly (max 1600 px, JPEG).
+function shrink(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      resolve(cv.toDataURL('image/jpeg', 0.8));
+      URL.revokeObjectURL(img.src);
+    };
+    img.onerror = () => reject(new Error('Could not read that photo.'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+const METHODS = [
+  { id: 'id', label: 'Photo of my ID', note: 'Take a picture of your driver license or state ID. We check it, then delete it.' },
+  { id: 'call', label: 'A phone call with Brantvale', note: 'About 5 minutes. Leave a number and a good time to call.' },
+  { id: 'card', label: 'A $1 card check (coming soon)', note: 'A $1 charge on a debit or prepaid card, refunded.', soon: true },
+  { id: 'mail', label: 'A signed paper form by mail (coming soon)', note: 'For anyone without ID, card or internet.', soon: true },
+];
+
+function KidsForm({ who, post }) {
+  const [kids, setKids] = useState([{ name: '', age: '', look: '' }]);
+  const [guardian, setGuardian] = useState(false);
+  const [method, setMethod] = useState('');
+  const [idImage, setIdImage] = useState('');
+  const [phone, setPhone] = useState('');
+  const [bestTime, setBestTime] = useState('');
+  const [split, setSplit] = useState('save_all');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(null);
+  const setKid = (i, k, v) => setKids(kids.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const kidsOk = kids.every(k => k.name.trim() && k.age !== '' && Number(k.age) >= 0 && Number(k.age) < 18);
+  const ready = kidsOk && guardian && method && !METHODS.find(m => m.id === method)?.soon
+    && (method !== 'id' || idImage) && (method !== 'call' || phone.replace(/\D/g, '').length >= 10) && !busy;
+
+  async function send() {
+    setBusy(true); setError('');
+    try {
+      const j = await post('children', { memberId: who.memberId, leaveToken: who.leaveToken, guardian, method, split,
+        idImage: method === 'id' ? idImage : undefined, phone: method === 'call' ? phone : undefined, bestTime: method === 'call' ? bestTime : undefined,
+        children: kids.map(k => ({ name: k.name.trim(), age: Number(k.age), look: k.look.trim() })) });
+      setDone(j);
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  }
+
+  if (done) return (
+    <div style={s.card}>
+      <p style={{ ...s.p, color: c.green, fontWeight: 700, margin: 0 }}>
+        ✅ {done.children.map(k => k.name).join(' and ')} added. {done.verify === 'call' ? 'Brantvale will call you to check you are the parent.' : 'Brantvale will check your ID, then delete it.'} Until then, clips with them are held, not used.
+      </p>
+    </div>
+  );
+  return (
+    <div style={s.card}>
+      <b style={{ fontSize: 20 }}>Add your children (optional)</b>
+      <p style={{ ...s.p, marginTop: 8 }}>Only a parent or legal guardian can do this. Until Brantvale checks that you're the parent, clips with your child are held and not used.</p>
+      {kids.map((k, i) => (
+        <div key={i} style={{ borderTop: i ? `1px solid ${c.line}` : 'none', paddingTop: i ? 12 : 0 }}>
+          <label style={s.label}>Child's first name</label>
+          <input style={s.input} maxLength={40} value={k.name} onChange={e => setKid(i, 'name', e.target.value)} />
+          <label style={s.label}>Age</label>
+          <input style={s.input} inputMode="numeric" maxLength={2} value={k.age} onChange={e => setKid(i, 'age', e.target.value.replace(/\D/g, ''))} />
+          <label style={s.label}>How to tell them apart (optional)</label>
+          <input style={s.input} maxLength={200} placeholder="boy about 10, short brown hair" value={k.look} onChange={e => setKid(i, 'look', e.target.value)} />
+        </div>
+      ))}
+      {kids.length < 6 && <button style={{ ...s.btn(c.accent, false), background: 'transparent', color: c.accent, border: `1px solid ${c.accent}`, marginBottom: 16 }} onClick={() => setKids([...kids, { name: '', age: '', look: '' }])}>+ Add another child</button>}
+      <label style={s.check}><input type="checkbox" style={s.box} checked={guardian} onChange={e => setGuardian(e.target.checked)} /> I am this child's parent or legal guardian, and I agree for them to be recorded by this family's Jax computer.</label>
+      <b style={{ fontSize: 18 }}>How will you prove you're the parent?</b>
+      {METHODS.map(m => (
+        <label key={m.id} style={{ ...s.check, opacity: m.soon ? 0.5 : 1, marginTop: 10 }}>
+          <input type="radio" name="method" style={s.box} disabled={m.soon} checked={method === m.id} onChange={() => setMethod(m.id)} />
+          <span><b>{m.label}</b><br /><span style={{ color: c.muted, fontSize: 16 }}>{m.note}</span></span>
+        </label>
+      ))}
+      {method === 'id' && (
+        <>
+          <label style={s.label}>Photo of your ID</label>
+          <input type="file" accept="image/*" capture="environment" style={{ ...s.input, fontSize: 16 }}
+            onChange={async e => { const f = e.target.files?.[0]; if (f) { try { setIdImage(await shrink(f)); } catch (x) { setError(x.message); } } }} />
+          {idImage && <p style={{ ...s.p, color: c.green }}>Photo ready ✓</p>}
+        </>
+      )}
+      {method === 'call' && (
+        <>
+          <label style={s.label}>Phone number</label>
+          <input style={s.input} inputMode="tel" maxLength={30} value={phone} onChange={e => setPhone(e.target.value)} />
+          <label style={s.label}>Best time to call</label>
+          <input style={s.input} maxLength={100} placeholder="weekdays after 5 pm" value={bestTime} onChange={e => setBestTime(e.target.value)} />
+        </>
+      )}
+      <b style={{ fontSize: 18 }}>Your child's money</b>
+      <label style={{ ...s.check, marginTop: 10 }}><input type="radio" name="split" style={s.box} checked={split === 'save_all'} onChange={() => setSplit('save_all')} /> Save all of it for my child until they're 18</label>
+      <label style={s.check}><input type="radio" name="split" style={s.box} checked={split === 'half_now'} onChange={() => setSplit('half_now')} /> Half to me now for the family, half saved for my child</label>
+      {error && <p style={s.err}>{error}</p>}
+      <button style={s.btn(c.green, !ready)} disabled={!ready} onClick={send}>{busy ? 'Sending…' : 'Add my children'}</button>
+    </div>
+  );
 }
 
 export default function JaxFamilyPage() {
@@ -68,7 +186,7 @@ export default function JaxFamilyPage() {
         ? await post('join-invite', { invite: invite.code, name: name.trim(), adult, agree, phoneDeviceId: phoneId.trim() || undefined })
         : await post('join', { code, name: name.trim(), adult, agree, phoneDeviceId: phoneId.trim() || undefined });
       const v = { memberId: j.memberId, leaveToken: j.leaveToken, name: name.trim() };
-      try { localStorage.setItem(LEAVE_KEY, JSON.stringify(v)); } catch {}
+      remember(v);
       setSaved(v);
     } catch (e) { setError(e.message); }
     setBusy(false);
@@ -79,7 +197,7 @@ export default function JaxFamilyPage() {
     setBusy(true); setError('');
     try {
       await post('leave', { memberId: saved.memberId, leaveToken: saved.leaveToken });
-      try { localStorage.removeItem(LEAVE_KEY); } catch {}
+      forget(saved.memberId);
       setSaved(null);
     } catch (e) { setError(e.message); }
     setBusy(false);
@@ -90,10 +208,12 @@ export default function JaxFamilyPage() {
       <div style={s.page}><div style={s.wrap}>
         <h1 style={s.h1}>✅ You're in, {saved.name}</h1>
         <p style={s.p}>The family Jax computer can now keep recordings with you in them.</p>
+        <KidsForm who={saved} post={post} />
         <div style={s.card}>
-          <p style={{ ...s.p, margin: 0 }}>Want to stop? Press the button below at any time. To stop one recording right now, press the red <b>Stop</b> button on the computer screen.</p>
+          <p style={{ ...s.p, margin: 0 }}>Want to stop? Press the button below at any time, or email hello@brantvale.com. To stop one recording right now, press the red <b>Stop</b> button on the computer screen.</p>
         </div>
         {error && <p style={s.err}>{error}</p>}
+        <button style={{ ...s.btn(c.accent, busy), marginBottom: 12 }} disabled={busy} onClick={() => { setSaved(null); setName(''); setAdult(false); setAgree(false); setPhoneId(''); }}>Done — someone else can sign up on this phone</button>
         <button style={s.btn(c.red, busy)} disabled={busy} onClick={leave}>Leave the family</button>
       </div></div>
     );
