@@ -59,6 +59,7 @@
         }
       ],
       "react-native-health-connect",
+      "./plugins/withHealthConnectDelegate",
       [
         "expo-location",
         {

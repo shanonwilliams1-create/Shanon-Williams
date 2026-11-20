@@ -85,7 +85,7 @@ export function enableWithConsent(t: DataType): Promise<boolean> {
       if (await grantFor(t)) {
         await setOn(t, true);
         resolve(true);
-      } else {
+      } else if (t !== 'wearable') { // Wearable already showed its own, clearer message
         Alert.alert(
           'Permission not given',
           `${name} needs that permission. If you said no before, open your phone's Settings > Apps > Brantvale Jax > Permissions and allow it there.`
