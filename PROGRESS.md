@@ -23,7 +23,7 @@ This repo holds several projects. Status below is per project.
 - `desktop/` — Windows computer app (Electron tray app)
 
 **Jax computer version (Windows)**
-- v1.7.0 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.7.0.exe`); installed app reports 1.7.0. Built from branch `claude/charming-tesla-nlk74q` (not yet on main). Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
+- v1.7.0 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.7.0.exe`); installed app reports 1.7.0. Merged to main 2026-11-20. Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
 - Syncs to the same Railway backend as the phone every 15 minutes
 - Owner collection view shows the device platform (android/windows)
 - v1.3.0 code (includes the unreleased 1.2.0 camera/mic recording) adds **family recording**:
@@ -157,6 +157,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-20 — Merged branch `claude/charming-tesla-nlk74q` (computer v1.7.0, question pages) into main; main now matches the installed PC app.
 - 2026-11-20 — Built and installed Jax computer v1.7.0 on the Windows PC (from branch `claude/charming-tesla-nlk74q`; ran `npm install` for ffmpeg-static). Installed app reports 1.7.0; ffmpeg included; `iCloudDrive\Jax videos` folder (with Sent / Not sent) created; family kept.
 - 2026-11-20 — Built computer v1.7.0: "Jax videos" folder + Add videos button (iPhone videos via iCloud → shrunk → sent through the normal AI filter). Tested here; needs building/installing on the PC.
 - 2026-11-20 — Upgrade list: "Add videos" folder on the PC app so iPhone videos (via iCloud) go into Jax.
