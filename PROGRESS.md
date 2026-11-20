@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-20 — Jax computer v1.8.0 built and installed on the Windows PC (branch, not yet on main)._
+_Last updated: 2026-11-20 — Jax computer v1.8.0 built and installed on the Windows PC (merged into main)._
 
 This repo holds several projects. Status below is per project.
 
@@ -173,6 +173,7 @@ This repo holds several projects. Status below is per project.
 - 2026-11-20 — Phone build 7 built on EAS (questions button + 30-min reminders); download link /get now points to build 7 (after merge).
 - 2026-11-20 — Built and installed Jax computer v1.8.0 on the Windows PC from branch `claude/charming-tesla-nlk74q` (questions every 30 min, 9am–9pm defaults). Installed app reports 1.8.0; ffmpeg included; family kept. Old test copy's Windows startup entry removed.
 - 2026-11-20 — Questions every 30 min, 314-question pool that never runs out, AI questions 10/day, settings changeable from the server; computer v1.8.0, phone build 7.
+- 2026-11-20 — Built and installed Jax computer v1.7.1 on the Windows PC from main (held-clip "The AI got it wrong" note box). Installed app reports 1.7.1; ffmpeg included; family kept.
 - 2026-11-20 — Computer v1.7.1 = 1.7.0 + "Did the AI get it wrong?" box in Held clips. Merged into main.
 - 2026-11-20 — Held clips: "Did the AI get it wrong?" note + re-check (AI still decides, notes saved for improving the filter); filter stops counting people on TVs/photos and double-counting reflections. Server live after merge; computer part ships in **v1.7.1** (PC has 1.7.0 without it).
 - 2026-11-20 — Merged branch `claude/charming-tesla-nlk74q` (computer v1.7.0, question pages) into main; main now matches the installed PC app.
