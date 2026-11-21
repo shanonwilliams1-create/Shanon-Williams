@@ -224,9 +224,10 @@ export default function JaxPage() {
           <div style={s.badge}>📊 Brantvale Jax · Adults 18+ only</div>
           <h1 style={s.h1}>Get paid for your data</h1>
           <p style={s.sub}>
-            Brantvale Jax is a small app that records how you use your phone: when the screen is on, when it's
-            unlocked, and which apps you open. It records that only with your consent and sends it to the Brantvale
-            research platform. You're paid for taking part, and you can stop at any time.
+            Brantvale Jax is an app for your phone, tablet or family computer. With your consent, in plain words,
+            it records how you use your device and anything extra you choose to turn on. Brantvale sells sets of this
+            data to companies and researchers (never with your name), and you get half of what it earns after costs.
+            You can pause or stop at any time.
           </p>
         </header>
 
@@ -249,23 +250,28 @@ export default function JaxPage() {
                 <li>Photos and short videos you take in Jax</li>
                 <li>Heart rate, sleep and steps from a watch or band</li>
                 <li>Photos and videos you choose to share from your gallery</li>
+                <li>Your medicines and doctor visits (only with Health turned on)</li>
+                <li>On a family computer: short sound and video clips of the room, with a red sign and a Stop button every time</li>
               </ul>
             </div>
             <div>
               <h3 style={{ margin: 0, color: '#F87171' }}>✕ Never recorded</h3>
               <ul style={s.list}>
                 <li>Messages, emails, calls or contacts</li>
-                <li>Your photo gallery or files</li>
+                <li>Your photo gallery or files, unless you pick a photo to share</li>
                 <li>Passwords, typing, or what's on your screen</li>
                 <li>Anything inside other apps</li>
-                <li>Children: AI removes any child before data is used</li>
+                <li>Children, unless a parent signs them up and Brantvale checks they're the parent. Jax never asks children questions</li>
+                <li>Your name, phone, email or address in anything sold</li>
+                <li>Location sold on its own</li>
               </ul>
             </div>
           </div>
           <p style={{ ...s.sub, margin: '20px 0 0', textAlign: 'left', fontSize: 15 }}>
-            You give consent inside the app before anything is collected. Withdrawing consent in the app stops
-            collection immediately and deletes anything not yet sent. Payment terms are set out in the Brantvale Jax
-            participant agreement, which you'll receive before you start.
+            Before anything is collected, the app walks you through the agreement one part at a time, and you can tap
+            "Read it to me" to hear it out loud. When a set sells, the costs of running Jax are paid first, and half of
+            what's left goes to the people in the set. Before any health, religion or politics data is sold, Jax asks you
+            first, every time. Stopping in the app stops collection right away and deletes anything not yet sent.
           </p>
         </section>
 
