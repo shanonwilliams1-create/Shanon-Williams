@@ -151,6 +151,16 @@ async def jax_export_bridge():
     return RedirectResponse(url=f"{JAX_BASE}/jax/export", status_code=307)
 
 
+@app.get("/jax/all")
+@app.get("/jax/all/")
+@app.get("/all")
+@app.get("/all/")
+async def jax_all_bridge():
+    """Redirect to the live Jax 'everything stored' overview on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/jax/all", status_code=307)
+
+
 # ── Static Files (Serves Built Frontend) ────────────────────────────
 if os.path.isdir(FRONTEND_DIR):
     app.mount("/assets", StaticFiles(directory=os.path.join(FRONTEND_DIR, "assets")), name="assets")

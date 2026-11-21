@@ -661,6 +661,69 @@ document.getElementById('go').onclick=async function(){
 };
 </script></body></html>`;
 
+// Self-contained "everything on the server" overview — per device, with sizes.
+// Answers "where did it all go" and "how much storage do we need".
+const OVERVIEW_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — Everything stored</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(18px,env(safe-area-inset-left)) 18px 60px}
+  .card{max-width:620px;margin:24px auto;background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:22px}
+  h1{font-size:1.5rem;margin:0 0 6px;color:#103D3A}
+  p{color:#566562;line-height:1.5}
+  label{display:block;font-weight:700;margin:16px 0 6px}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  button{margin-top:18px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  .big{font-size:2.4rem;font-weight:800;color:#103D3A;margin:6px 0 0}
+  .sub{color:#566562;font-size:.9rem}
+  table{width:100%;border-collapse:collapse;margin-top:16px;font-size:.9rem}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #EDE7D9}
+  th{color:#566562;font-weight:700}
+  td.n,th.n{text-align:right}
+  .err{color:#9a1c1c;font-weight:700;margin-top:12px}
+  #out{display:none;margin-top:8px}
+</style></head><body>
+<div class="card">
+  <h1>Everything stored on the server</h1>
+  <p>Type your code to see every device, what it sent in, and how much space it&rsquo;s using &mdash; so we know where your recordings went and how big a Volume to buy.</p>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="owner code">
+  <button id="go">Show everything</button>
+  <div id="err" class="err" style="display:none"></div>
+  <div id="out">
+    <div class="big" id="totalgb">0 GB</div>
+    <div class="sub" id="totalitems">0 items total</div>
+    <table id="tbl"><thead><tr><th>Device</th><th class="n">Items</th><th class="n">Photos</th><th class="n">Videos</th><th class="n">Audio</th><th class="n">Size</th></tr></thead><tbody></tbody></table>
+    <p class="sub" id="hint" style="margin-top:14px"></p>
+  </div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),err=document.getElementById('err'),out=document.getElementById('out');
+function fmtSize(mb){return mb>=1024?((mb/1024).toFixed(1)+' GB'):(mb+' MB');}
+document.getElementById('go').onclick=async function(){
+  err.style.display='none';out.style.display='none';
+  var code=codeEl.value.trim();
+  if(!code){err.textContent='Enter your code first.';err.style.display='block';return;}
+  try{
+    var r=await fetch('/api/jax/web-overview',{method:'POST',headers:{'X-Jax-Upload-Code':code}});
+    var j=await r.json();
+    if(!r.ok){err.textContent=j.error||('Error '+r.status);err.style.display='block';return;}
+    document.getElementById('totalgb').textContent=(j.totalGB||0)+' GB';
+    document.getElementById('totalitems').textContent=(j.totalItems||0)+' items total  \\u00b7  '+fmtSize(j.totalMB||0);
+    var tb=document.querySelector('#tbl tbody');tb.innerHTML='';
+    (j.devices||[]).forEach(function(d){
+      var tr=document.createElement('tr');
+      tr.innerHTML='<td>'+d.device+'</td><td class="n">'+d.items+'</td><td class="n">'+d.photos+'</td><td class="n">'+d.videos+'</td><td class="n">'+d.audio+'</td><td class="n">'+fmtSize(d.mb)+'</td>';
+      tb.appendChild(tr);
+    });
+    var gb=j.totalGB||0;
+    document.getElementById('hint').textContent='That '+gb+' GB is what\\u2019s on the server now. Buy a Volume a bit bigger than this plus room to grow. If your phone videos aren\\u2019t showing here, they never uploaded \\u2014 they\\u2019re still on the phone.';
+    out.style.display='block';
+  }catch(e){err.textContent=''+e;err.style.display='block';}
+};
+</script></body></html>`;
+
 // Self-contained "download your set" page — type the owner code, get a ZIP:
 // a full manifest of everything + the actual photo files (capped for safety).
 const EXPORT_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
@@ -824,6 +887,33 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
       dollars: Math.round(cents) / 100,
       counts: { clean, pending, blocked, photos, videos, high, low },
       note: 'Estimate only — not money earned. When your data sells, you get half of what is left after costs.',
+    });
+  }));
+
+  // ── Owner overview: everything on the server, per device, with sizes ──────
+  app.get('/jax/all', (_req, res) => res.type('html').send(OVERVIEW_PAGE_HTML));
+
+  app.post('/api/jax/web-overview', wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    const { rows } = await pool.query(
+      `SELECT device_id,
+              COUNT(*)::int AS items,
+              COUNT(*) FILTER (WHERE kind ILIKE '%photo%')::int AS photos,
+              COUNT(*) FILTER (WHERE kind ILIKE '%video%')::int AS videos,
+              COUNT(*) FILTER (WHERE kind IN ('microphone','sleep_sounds') OR mime LIKE 'audio/%')::int AS audio,
+              COALESCE(SUM(size_bytes),0)::bigint AS bytes
+         FROM jax_media GROUP BY device_id ORDER BY bytes DESC`
+    );
+    let totalItems = 0, totalBytes = 0;
+    const devices = rows.map(r => {
+      totalItems += Number(r.items); totalBytes += Number(r.bytes);
+      return { device: r.device_id, items: Number(r.items), photos: Number(r.photos), videos: Number(r.videos), audio: Number(r.audio), mb: Math.round(Number(r.bytes) / 1048576) };
+    });
+    res.json({
+      devices, totalItems,
+      totalMB: Math.round(totalBytes / 1048576),
+      totalGB: Math.round(totalBytes / 1073741824 * 10) / 10,
     });
   }));
 
