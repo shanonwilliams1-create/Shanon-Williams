@@ -273,6 +273,9 @@ export default function JaxPage() {
             what's left goes to the people in the set. Before any health, religion or politics data is sold, Jax asks you
             first, every time. Stopping in the app stops collection right away and deletes anything not yet sent.
           </p>
+          <p style={{ ...s.sub, margin: '14px 0 0', textAlign: 'left', fontSize: 16 }}>
+            <a href="/jax/why-health" style={{ color: c.accent, fontWeight: 700 }}>Why we ask for your health information: a note from Shanon Williams →</a>
+          </p>
         </section>
 
         <section style={s.section}>

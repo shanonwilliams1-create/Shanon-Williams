@@ -32,4 +32,5 @@ const letter = JSON.stringify(blocks, null, 2);
 fs.writeFileSync(path.join(root, 'jax-app/mobile/src/whyHealth.ts'),
   `// Generated from jax-app/consent/why-health-data.md by sync.js. Do not edit here.\nexport const WHY_HEALTH: readonly { t: 'title' | 'h' | 'p' | 'li' | 'note'; text: string }[] = ${letter};\n`);
 fs.writeFileSync(path.join(root, 'jax-app/desktop/src/why-health.json'), letter + '\n');
-console.log('wrote health letter for phone and computer');
+fs.writeFileSync(path.join(root, 'intakeai/src/data/whyHealth.json'), letter + '\n');
+console.log('wrote health letter for phone, computer and website');
