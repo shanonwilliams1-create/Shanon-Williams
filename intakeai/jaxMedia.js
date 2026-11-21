@@ -35,7 +35,7 @@ const MEDIA_KINDS = new Set(['microphone', 'sleep_sounds', 'photo', 'video', 'ga
 const MEDIA_MIME = /^(audio\/(mp4|m4a|aac|mpeg|3gpp)|image\/(jpeg|png|webp)|video\/(mp4|3gpp|quicktime))$/;
 const IMAGE_KINDS = new Set(['photo', 'gallery_photo']);
 const VIDEO_KINDS = new Set(['video', 'gallery_video']);
-const MAX_MEDIA_BYTES = 80 * 1024 * 1024;
+const MAX_MEDIA_BYTES = 150 * 1024 * 1024;
 export const FILTER_MODEL = 'claude-opus-5-5';
 
 export async function ensureJaxMediaTables(pool) {
@@ -535,7 +535,7 @@ const UPLOAD_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
 </style></head><body>
 <div class="card">
   <h1>Send photos &amp; videos to Jax</h1>
-  <p>Pick from this device and they go straight in — through the same safety check as the app. Up to 80 MB each.</p>
+  <p>Pick from this device and they go straight in — through the same safety check as the app. Up to 150 MB each.</p>
   <label for="code">Your code</label>
   <input id="code" type="password" autocomplete="off" placeholder="owner code">
   <label for="files">Photos &amp; videos</label>
@@ -544,7 +544,7 @@ const UPLOAD_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
   <div id="log"></div>
 </div>
 <script>
-var codeEl=document.getElementById('code'),filesEl=document.getElementById('files'),log=document.getElementById('log'),MAX=80*1024*1024;
+var codeEl=document.getElementById('code'),filesEl=document.getElementById('files'),log=document.getElementById('log'),MAX=150*1024*1024;
 function line(t,s){var p=document.createElement('div');p.textContent=t;if(s===true)p.className='ok';if(s===false)p.className='err';log.appendChild(p);}
 document.getElementById('go').onclick=async function(){
   log.innerHTML='';
@@ -576,7 +576,7 @@ document.getElementById('go').onclick=async function(){
   for(var i=0;i<files.length;i++){
     var f=files[i],isImg=f.type.indexOf('image/')===0,isVid=f.type.indexOf('video/')===0;
     if(!isImg&&!isVid){line('Skipped '+f.name+' (not a photo or video)',false);bad++;continue;}
-    if(f.size>MAX){line('Skipped '+f.name+' (over 80 MB)',false);bad++;continue;}
+    if(f.size>MAX){line('Skipped '+f.name+' (over 150 MB)',false);bad++;continue;}
     line('Sending '+f.name+'\\u2026');
     try{
       var buf=await f.arrayBuffer();
