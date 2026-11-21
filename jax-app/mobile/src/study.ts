@@ -110,11 +110,12 @@ export const fetchHealth = async () => (await call<{ entries: HealthEntry[] }>('
 export const addHealth = (e: { kind: string; visitDate?: string; text: string; photo?: string }) => call<{ ok: boolean; id: string }>('POST', '/health', e);
 export const deleteHealth = (id: string) => call('DELETE', `/health/${encodeURIComponent(id)}`);
 // My medicines (Health topic on). Fields are all plain text; started is YYYY-MM-DD or ''.
-export type MedFields = { name: string; dose: string; how: string; often: string; why: string; started: string; notes: string };
+export type MedFields = { name: string; dose: string; how: string; often: string; why: string; started: string; notes: string;
+  pharmacy: string; filled: string; quantity: string; refills: string; prescriber: string };
 export type Med = MedFields & { id: string; hasPhoto: boolean; stoppedAt: string | null; createdAt: string };
 export const fetchMeds = async () => (await call<{ meds: Med[] }>('GET', '/health/meds')).meds;
-export const addMed = (m: MedFields, photo?: string) => call<{ ok: boolean; id: string }>('POST', '/health/meds', { ...m, photo });
-export const updateMed = (id: string, m: MedFields, photo?: string) => call('PUT', `/health/meds/${encodeURIComponent(id)}`, { ...m, photo });
+export const addMed = (m: MedFields, photo?: string) => call<{ ok: boolean; id: string; photoKept: boolean | null }>('POST', '/health/meds', { ...m, photo });
+export const updateMed = (id: string, m: MedFields, photo?: string) => call<{ ok: boolean; photoKept: boolean | null }>('PUT', `/health/meds/${encodeURIComponent(id)}`, { ...m, photo });
 export const stopMed = (id: string, stopped: boolean) => call('POST', `/health/meds/${encodeURIComponent(id)}/stop`, { stopped });
 export const deleteMed = (id: string) => call('DELETE', `/health/meds/${encodeURIComponent(id)}`);
 export const readMedLabel = async (photo: string) =>
