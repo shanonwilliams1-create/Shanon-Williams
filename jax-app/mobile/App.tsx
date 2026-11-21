@@ -46,6 +46,7 @@ import { RecordScreen } from './src/screens/RecordScreen';
 import { CameraScreen } from './src/screens/CameraScreen';
 import { SleepScreen } from './src/screens/SleepScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
+import { AboutMeScreen } from './src/screens/AboutMeScreen';
 import { GalleryScreen } from './src/screens/GalleryScreen';
 import { allOn, onDataTypeChange } from './src/prefs';
 import { dollars, fetchValue, syncSettings, type DataValue } from './src/study';
@@ -108,7 +109,7 @@ async function checkForUpdate(): Promise<{ build: number; url: string } | null> 
   }
 }
 
-const SCREENS: Screen[] = ['home', 'live', 'question', 'sensitive', 'sale', 'record', 'camera', 'sleep', 'profile', 'gallery', 'consent', 'health'];
+const SCREENS: Screen[] = ['home', 'live', 'question', 'sensitive', 'sale', 'record', 'camera', 'sleep', 'profile', 'gallery', 'consent', 'health', 'me'];
 
 // Every on/off change is sent to the server (logged with a date there), and the
 // Car switch is passed to the native trip recorder.
@@ -154,6 +155,7 @@ export default function App() {
       {screen === 'camera' && <CameraScreen onBack={home} />}
       {screen === 'sleep' && <SleepScreen onBack={home} />}
       {screen === 'profile' && <ProfileScreen onBack={home} />}
+      {screen === 'me' && <AboutMeScreen onBack={home} />}
       {screen === 'gallery' && <GalleryScreen onBack={home} />}
       {screen === 'start' && <StartScreen onOpen={home} />}
       {screen === 'health' && <HealthScreen onBack={home} />}
@@ -403,6 +405,7 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
           {(
             [
               ['live', 'Live view & pause', 'See what Jax collects and turn things off'],
+              ['me', 'About me', 'How to reach and pay you. Private, never sold'],
               ['profile', 'Your profile', 'Optional questions. Each one raises your data value'],
               ['health', 'My health / doctor visits', 'What the doctor said. Paid extra. Only with Health on'],
               ['question', 'Answer a question', 'Quick questions add to your payout'],
