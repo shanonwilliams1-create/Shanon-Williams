@@ -95,6 +95,7 @@ await attack("Read or change another family's data", 'critical', async () => {
     ['GET', `/api/jax/health/${healthId}/photo`], ['DELETE', `/api/jax/health/${healthId}`],
     ['PUT', `/api/jax/health/meds/${medId}`, { name: 'changed by attacker' }], ['POST', `/api/jax/health/meds/${medId}/stop`, { stopped: true }],
     ['DELETE', `/api/jax/health/meds/${medId}`],
+    ['GET', `/api/jax/health/meds/${medId}/photo`],
     ['POST', `/api/jax/held/${heldId}/release`], ['POST', `/api/jax/held/${heldId}/redact`],
     ['POST', `/api/jax/held/${heldId}/wrong`, { note: 'let me see it' }],
     ['POST', `/api/jax/sale-requests/${saleId}/response`, { answer: 'yes' }],
