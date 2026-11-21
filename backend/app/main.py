@@ -113,6 +113,24 @@ async def health_check():
     }
 
 
+# ── Jax uploader bridge ─────────────────────────────────────────────
+# This domain (brantvale.com) still points at the old LeadForge service,
+# whose SPA catch-all returns a blank page for /jax/upload. The real Jax
+# web uploader lives on the intakeai service. Bounce there so the short
+# brantvale.com/jax/upload address lands on the working uploader.
+JAX_UPLOADER_URL = "https://intakeai-production.up.railway.app/jax/upload"
+
+
+@app.get("/jax/upload")
+@app.get("/jax/upload/")
+@app.get("/upload")
+@app.get("/upload/")
+async def jax_upload_bridge():
+    """Redirect to the live Jax web uploader on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=JAX_UPLOADER_URL, status_code=307)
+
+
 # ── Static Files (Serves Built Frontend) ────────────────────────────
 if os.path.isdir(FRONTEND_DIR):
     app.mount("/assets", StaticFiles(directory=os.path.join(FRONTEND_DIR, "assets")), name="assets")
