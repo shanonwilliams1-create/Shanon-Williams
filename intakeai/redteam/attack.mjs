@@ -46,6 +46,7 @@ const healthA = await call('POST', '/api/jax/health', { headers: H(A), body: { k
 const healthId = healthA.json?.id;
 const medA = await call('POST', '/api/jax/health/meds', { headers: H(A), body: { name: `Pill ${CANARY}`, dose: '10 mg', often: 'daily' } });
 const medId = medA.json?.id;
+await call('PUT', '/api/jax/me', { headers: H(A), body: { fullName: `Victim ${CANARY}`, phone: '2145550100', email: 'victim@example.com', state: 'TX', birthDate: '1980-05-17' } });
 const heldId = 'm-' + randomUUID();
 await pool.query(`INSERT INTO jax_media (device_id, media_id, kind, mime, size_bytes, bytes, recorded_at, status, filter_note, hold_until)
   VALUES ($1,$2,'video','video/mp4',4,'\\x00000000',NOW(),'held','visitor',NOW()+interval '7 days')`, [A.id, heldId]);
@@ -61,7 +62,7 @@ const ROUTES = [
   ['PUT', '/api/jax/topics'], ['GET', '/api/jax/value'], ['POST', '/api/jax/settings'], ['GET', '/api/jax/sale-requests'],
   ['GET', '/api/jax/family'], ['POST', '/api/jax/family/code'], ['GET', '/api/jax/family/invite'], ['DELETE', '/api/jax/family'],
   ['GET', '/api/jax/health'], ['POST', '/api/jax/health'], [`GET`, `/api/jax/health/${healthId}/photo`], ['DELETE', `/api/jax/health/${healthId}`],
-  ['GET', '/api/jax/health/meds'], ['POST', '/api/jax/health/meds'], ['PUT', `/api/jax/health/meds/${medId}`], ['POST', `/api/jax/health/meds/${medId}/stop`],
+  ['GET', '/api/jax/me'], ['PUT', '/api/jax/me'], ['DELETE', '/api/jax/me'], ['GET', '/api/jax/health/meds'], ['POST', '/api/jax/health/meds'], ['PUT', `/api/jax/health/meds/${medId}`], ['POST', `/api/jax/health/meds/${medId}/stop`],
   ['DELETE', `/api/jax/health/meds/${medId}`], ['POST', '/api/jax/health/meds/read-label'],
   ['GET', '/api/jax/held'], ['POST', `/api/jax/held/${heldId}/release`], ['GET', '/api/jax/media'], ['POST', '/api/jax/media'],
   ['POST', '/api/jax/samples'], ['POST', '/api/jax/trips'], ['GET', '/api/jax/notes'], ['POST', '/api/jax/observe-now'],
@@ -111,7 +112,7 @@ await attack("Read or change another family's data", 'critical', async () => {
   if (!med.rows.length || med.rows[0].stopped_at) broke("The attacker deleted or stopped the victim's medicine.", 'Scope medicine changes to the asking device.');
   const sale = await pool.query(`SELECT status FROM jax_sale_requests WHERE request_id=$1`, [saleId]);
   if (sale.rows[0]?.status !== 'pending') broke("The attacker answered the victim's sale request.", 'Scope sale answers to the asking device.');
-  for (const p of ['/api/jax/health', '/api/jax/health/meds', '/api/jax/held', '/api/jax/family', '/api/jax/profile', '/api/jax/notes']) {
+  for (const p of ['/api/jax/me', '/api/jax/health', '/api/jax/health/meds', '/api/jax/held', '/api/jax/family', '/api/jax/profile', '/api/jax/notes']) {
     const r = await call('GET', p, { headers: H(B) });
     if (r.text.includes(CANARY) || r.text.includes('Victim Owner') || r.text.includes(heldId)) broke(`${p} showed the victim's data to the attacker.`, 'Filter by the asking device.');
   }
@@ -214,7 +215,7 @@ await attack('Error messages that give away inside details', 'medium', async () 
 });
 
 // ── 8. Is the stored data really locked? ─────────────────────────────────────
-await attack('Buy a set of just location data', 'critical', async () => {
+await attack('Buy location-only data, or names and phone numbers', 'critical', async () => {
   // Even a real, approved buyer with sales unlocked must never get location alone.
   const { seal } = await import('../jaxSecure.js');
   const { createHash } = await import('crypto');
@@ -236,6 +237,10 @@ await attack('Buy a set of just location data', 'critical', async () => {
     await pool.query(`UPDATE jax_media SET status='clean', location_enc=$2 WHERE media_id=$1`, [heldId, seal({ lat: 32.7767, lng: -96.797 })]);
     const m = await call('GET', '/api/jax/admin/export?kind=media&since=2000-01-01', { headers: { 'x-jax-system': 'rtbuyer', 'x-jax-system-key': buyerKey } });
     if (/32\.77|location/i.test(m.text)) broke('A media export included where a photo or video was taken.', 'Never put location_enc in any export.');
+    for (const kind of ['answers', 'samples', 'trips', 'media', 'groups', 'agent_findings']) {
+      const e = await call('GET', `/api/jax/admin/export?kind=${kind}&since=2000-01-01`, { headers: { 'x-jax-system': 'rtbuyer', 'x-jax-system-key': buyerKey } });
+      if (e.text.includes(CANARY) || e.text.includes('victim@example.com') || e.text.includes('2145550100')) broke(`A buyer's ${kind} export included a person's name, phone or email.`, 'Contact info must never be in any export.');
+    }
   } finally {
     if (before.sys === undefined) delete process.env.JAX_APPROVED_SYSTEMS; else process.env.JAX_APPROVED_SYSTEMS = before.sys;
     if (before.unlocked === undefined) delete process.env.JAX_SALES_UNLOCKED; else process.env.JAX_SALES_UNLOCKED = before.unlocked;
