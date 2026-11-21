@@ -41,6 +41,36 @@ function Person({ p, big }) {
   );
 }
 
+const KIND = { idea: '💡 Idea', problem: '⚠️ Problem', question: '❓ Question', other: '💬 Other' };
+function Feedback({ adminKey }) {
+  const [items, setItems] = useState(null);
+  const [error, setError] = useState('');
+  async function load() {
+    const r = await fetch('/api/jax/admin/feedback', { headers: { 'X-Jax-Admin': adminKey } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { setError(j.error || 'Could not load'); return; }
+    setItems(j.feedback);
+  }
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  async function mark(id, done) {
+    await fetch(`/api/jax/admin/feedback/${id}/done`, { method: 'POST', headers: { 'X-Jax-Admin': adminKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ done }) });
+    load();
+  }
+  if (error) return <p style={{ ...s.p, color: '#FCA5A5' }}>{error}</p>;
+  if (!items) return <p style={s.p}>Loading…</p>;
+  if (!items.length) return <p style={s.p}>Nothing yet. When members send ideas or problems from the app, they show up here.</p>;
+  return items.map(f => (
+    <div key={f.id} style={{ ...s.card, opacity: f.done ? 0.55 : 1 }}>
+      <div style={{ ...s.row, color: c.muted, fontSize: 15 }}>{KIND[f.kind] || f.kind} · {new Date(f.createdAt).toLocaleString()} · from the {f.app}</div>
+      <p style={{ ...s.p, color: c.text, whiteSpace: 'pre-wrap' }}>{f.text}</p>
+      {f.from
+        ? <div style={{ ...s.row, fontSize: 16 }}>👤 {f.from.fullName}{f.from.phone && <> · <a href={`tel:${f.from.phone}`} style={{ color: c.text }}>{phone(f.from.phone)}</a></>}{f.from.email && <> · {f.from.email}</>}</div>
+        : <div style={{ ...s.row, fontSize: 15, color: c.muted }}>{f.canReply ? 'OK to reply, but they haven\'t filled in About me' : 'Sent without contact info'}</div>}
+      <button style={{ ...s.small, marginTop: 8 }} onClick={() => mark(f.id, !f.done)}>{f.done ? 'Mark not done' : '✓ Mark done'}</button>
+    </div>
+  ));
+}
+
 export default function JaxOwnerPage() {
   const [key, setKey] = useState(() => { try { return sessionStorage.getItem(KEY) || ''; } catch { return ''; } });
   const [typed, setTyped] = useState('');
@@ -49,6 +79,7 @@ export default function JaxOwnerPage() {
   const [picked, setPicked] = useState(null);
   const [onlyPayable, setOnlyPayable] = useState(true);
   const [find, setFind] = useState('');
+  const [tab, setTab] = useState('members');
 
   async function load(k = key) {
     setError('');
@@ -79,7 +110,11 @@ export default function JaxOwnerPage() {
 
   return (
     <div style={s.page}><div style={s.wrap}>
-      <h1>Members</h1>
+      <div style={{ display: 'flex', gap: 10, margin: '0 0 16px' }}>
+        <button style={{ ...s.btn(tab === 'members' ? c.green : c.line), flex: 1, color: tab === 'members' ? '#04210F' : c.text }} onClick={() => setTab('members')}>Members</button>
+        <button style={{ ...s.btn(tab === 'feedback' ? c.green : c.line), flex: 1, color: tab === 'feedback' ? '#04210F' : c.text }} onClick={() => setTab('feedback')}>Ideas & problems</button>
+      </div>
+      {tab === 'feedback' ? <Feedback adminKey={key} /> : <>
       <p style={s.p}>{people.length} {people.length === 1 ? 'person has' : 'people have'} filled in About me. This list is private: it's never sold, and every time it's opened is logged.</p>
 
       <div style={s.card}>
@@ -95,6 +130,7 @@ export default function JaxOwnerPage() {
 
       <input style={s.input} placeholder="Find someone (name, phone, email...)" value={find} onChange={e => setFind(e.target.value)} />
       {shown.map(p => <Person key={p.deviceId} p={p} />)}
+      </>}
       <button style={{ ...s.small, marginTop: 10 }} onClick={() => { try { sessionStorage.removeItem(KEY); } catch {} setKey(''); setPeople(null); }}>Log out</button>
     </div></div>
   );

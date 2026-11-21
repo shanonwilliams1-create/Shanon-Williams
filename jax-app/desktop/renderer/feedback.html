@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <title>Brantvale Jax — Ideas & problems</title>
+    <style>
+      :root { color-scheme: light; }
+      body { font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #0f172a; }
+      .wrap { max-width: 500px; margin: 0 auto; padding: 22px; }
+      h1 { font-size: 24px; margin: 0 0 8px; }
+      p { font-size: 16px; line-height: 1.5; margin: 6px 0; }
+      .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 16px 18px; }
+      label { display: flex; gap: 10px; align-items: center; font-size: 16px; margin: 8px 0; cursor: pointer; }
+      input[type=radio], input[type=checkbox] { width: 20px; height: 20px; }
+      textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 10px; border-radius: 10px; border: 1px solid #cbd5e1; min-height: 150px; margin-top: 8px; }
+      button { width: 100%; border-radius: 10px; padding: 12px; font-size: 16px; font-weight: 700; cursor: pointer; border: none; background: #1d4ed8; color: #fff; margin-top: 12px; }
+      .err { color: #b42318; font-weight: 600; } .ok { color: #15803d; font-weight: 700; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>Ideas & problems</h1>
+      <p>See something we could do better, or something we should add? Tell us. Shanon reads every one.</p>
+      <div class="card">
+        <label><input type="radio" name="k" value="idea" checked /> An idea or something to add</label>
+        <label><input type="radio" name="k" value="problem" /> Something is wrong</label>
+        <label><input type="radio" name="k" value="question" /> A question</label>
+        <label><input type="radio" name="k" value="other" /> Something else</label>
+        <textarea id="text" maxlength="5000" placeholder="Write it here, in your own words."></textarea>
+        <label><input type="checkbox" id="reply" checked /> It's OK to contact me about this</label>
+        <button id="send">Send</button>
+        <p id="msg"></p>
+      </div>
+    </div>
+    <script>
+      const msg = document.getElementById('msg');
+      document.getElementById('send').onclick = async () => {
+        const text = document.getElementById('text').value.trim();
+        if (text.length < 3) { msg.className = 'err'; msg.textContent = 'Write a few words first.'; return; }
+        const kind = document.querySelector('input[name=k]:checked').value;
+        const r = await window.jaxFeedback.send({ kind, text, canReply: document.getElementById('reply').checked });
+        if (r.error) { msg.className = 'err'; msg.textContent = r.error; return; }
+        msg.className = 'ok'; msg.textContent = 'Thank you! Sent.';
+        document.getElementById('text').value = '';
+        setTimeout(() => window.jaxFeedback.close(), 1500);
+      };
+    </script>
+  </body>
+</html>

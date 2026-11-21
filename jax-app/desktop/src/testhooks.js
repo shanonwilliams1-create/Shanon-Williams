@@ -228,3 +228,13 @@ module.exports.healthTest = async function () {
   log('after stop:', (await js(`[...document.querySelectorAll('.card h2')].map(e => e.textContent).filter(t => /Metformin/.test(t)).join(' | ')`)));
   require('fs').writeFileSync(`${process.env.JAX_TEST_SHOTS}/health-meds.png`, (await w.capturePage()).toPNG());
 };
+
+module.exports.feedbackTest = async function () {
+  await wait(2000);
+  require('./feedback').open();
+  await wait(2500);
+  const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.getTitle().includes('Ideas'));
+  const js = (c) => w.webContents.executeJavaScript(c);
+  await js(`document.getElementById('text').value = 'Please add Zelle'; document.getElementById('send').click(); true`); await wait(1500);
+  log('feedback:', await js(`document.getElementById('msg').textContent`));
+};

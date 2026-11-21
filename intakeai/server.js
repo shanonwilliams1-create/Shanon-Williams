@@ -27,6 +27,7 @@ import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { ensureAuditTable, encryptionReady, seal as jaxSeal } from './jaxSecure.js';
 import { registerJaxGuards } from './jaxGuard.js';
 import { ensureJaxContactTable, registerJaxContactRoutes } from './jaxContact.js';
+import { ensureJaxFeedbackTable, registerJaxFeedbackRoutes } from './jaxFeedback.js';
 const require = createRequire(import.meta.url);
 const nodemailer = require('nodemailer');
 const { Pool } = pg;
@@ -37466,6 +37467,7 @@ registerJaxHeldRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_
 registerJaxConsentRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxHealthRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxContactRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
+registerJaxFeedbackRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
 registerJaxObserverRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, makeDeviceAuth: makeJaxDeviceAuth });
 startJaxObserver(() => dbPool);
 registerJaxAgentRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
@@ -37873,6 +37875,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureJaxConsentTable(dbPool))
     .then(() => ensureJaxHealthTables(dbPool))
     .then(() => ensureJaxContactTable(dbPool))
+    .then(() => ensureJaxFeedbackTable(dbPool))
     .then(() => ensureJaxObserverTables(dbPool))
     .then(() => ensureJaxAgentTables(dbPool))
     .then(() => startScheduler())
