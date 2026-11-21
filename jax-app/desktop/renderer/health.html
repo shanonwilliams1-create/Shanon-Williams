@@ -32,6 +32,7 @@
       const kindName = (k) => (KINDS.find(([v]) => v === k) || [0, k])[1];
       let photo = null;
       let flashMsg = null;
+      const fileToDataUrl = (f) => new Promise((res, rej) => { const rd = new FileReader(); rd.onload = () => res(rd.result); rd.onerror = rej; rd.readAsDataURL(f); });
 
       async function load() {
         const r = await window.jaxHealth.get();
@@ -123,6 +124,29 @@
         c.appendChild(el('p', 'muted', 'Pick a photo of the pill bottle and Jax fills it in. Names, address, phone and Rx number are blacked out; only that copy is kept.'));
         c.appendChild(el('label', null, 'Whose medicine?'));
         const who = el('select'); [...r.family, 'Someone else'].forEach((n) => { const o = el('option', null, n); o.value = n === 'Someone else' ? '' : n; who.appendChild(o); }); c.appendChild(who);
+        // Bulk: add many bottles at once
+        c.appendChild(el('label', null, 'Add several bottles at once (pick multiple photos)'));
+        const bulk = el('input'); bulk.type = 'file'; bulk.accept = 'image/jpeg,image/png'; bulk.multiple = true; c.appendChild(bulk);
+        const bulkMsg = el('p', 'muted'); c.appendChild(bulkMsg);
+        bulk.onchange = async () => {
+          const files = [...bulk.files]; if (!files.length) return;
+          bulk.disabled = true; let added = 0, failed = 0;
+          for (let i = 0; i < files.length; i++) {
+            bulkMsg.className = 'muted'; bulkMsg.textContent = `Reading ${i + 1} of ${files.length}…`;
+            try {
+              const dataUrl = await fileToDataUrl(files[i]);
+              const rl = await window.jaxHealth.readLabel(dataUrl);
+              const nm = rl.med && rl.med.name;
+              if (rl.error || !rl.med || !rl.med.readable || !nm) { failed++; continue; }
+              const v = { who: who.value, photo: dataUrl }; MED.forEach(([k]) => { v[k] = rl.med[k] || ''; });
+              const rr = await window.jaxHealth.addMed(v);
+              if (rr.error) failed++; else added++;
+            } catch (e) { failed++; }
+          }
+          flashMsg = { ok: added > 0, text: `✓ Added ${added} medicine${added === 1 ? '' : 's'}${failed ? ` — ${failed} couldn't be read; add those one at a time` : ''}` };
+          load();
+        };
+        c.appendChild(el('p', 'muted', 'Or add one carefully below — snap a single bottle to check each line before saving.'));
         c.appendChild(el('label', null, 'Photo of the pill bottle label'));
         const file = el('input'); file.type = 'file'; file.accept = 'image/jpeg,image/png'; c.appendChild(file);
         const prev = el('img'); prev.hidden = true; c.appendChild(prev);

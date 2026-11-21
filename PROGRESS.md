@@ -3,7 +3,7 @@
 _Last updated: 2026-11-21 — Jax computer v2.1.1: clear "✓ Added" / "Not added" confirmation when saving a medicine or health entry (code on branch claude/gifted-cray-wix3bk; needs merge + PC rebuild to take effect)._
 
 **Change-log (newest first)**
-- 2026-11-21 — Computer v2.1.1 (`jax-app/desktop/renderer/health.html`): saving a medicine or a health entry now shows an unmistakable green **"✓ Added"** banner at the top of the My health window, and failures show a red **"Not added — …"** message. Before, a successful save just silently reloaded the form, so the owner couldn't tell if it worked. Version bumped 2.1.0 → 2.1.1. Not yet built/installed on the PC; not yet merged to main.
+- 2026-11-21 — Computer v2.1.1 (`jax-app/desktop/renderer/health.html`): two My-health changes. (1) Saving a medicine or a health entry now shows an unmistakable green **"✓ Added"** banner at the top of the window, and failures show a red **"Not added — …"** message (before, a successful save just silently reloaded, so the owner couldn't tell it worked). (2) **Bulk add medicines** — a "pick multiple photos" input reads and saves many pill bottles in one go (reads each label, saves the ones it can, then flashes "✓ Added N medicines — X couldn't be read"); the single-bottle review flow stays below it. Version bumped 2.1.0 → 2.1.1. Not yet built/installed on the PC; not yet merged to main. Next (not done): same bulk add on the phone app; full edit (not just stop/delete) of a saved medicine.
 
 This repo holds several projects. Status below is per project.
 
