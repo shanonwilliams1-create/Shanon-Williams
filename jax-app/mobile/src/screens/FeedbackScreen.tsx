@@ -32,7 +32,7 @@ export function FeedbackScreen({ onBack }: { onBack: () => void }) {
   return (
     <Page title="Ideas & problems" onBack={onBack}>
       <Card>
-        <Text style={s.body}>See something we could do better, or something we should add? Tell us. We read everything.</Text>
+        <Text style={s.body}>See something we could do better, or something we should add? Tell us. We read everything. We're not like everybody else, and we appreciate everyone who's part of this.</Text>
         <Text style={[s.body, { fontWeight: '700' }]}>Got an idea for Jax? If Shanon uses your idea in the app, he'll pay you for it. How much is up to Shanon. By sending an idea, you agree Brantvale can use it.</Text>
       </Card>
       <Card>
