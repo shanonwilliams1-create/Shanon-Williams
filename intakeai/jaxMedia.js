@@ -22,6 +22,7 @@
 // Nobody at Brantvale views the files; only these automated checks touch them.
 
 import { spawn } from 'child_process';
+import JSZip from 'jszip';
 import exifr from 'exifr';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -660,6 +661,51 @@ document.getElementById('go').onclick=async function(){
 };
 </script></body></html>`;
 
+// Self-contained "download your set" page — type the owner code, get a ZIP:
+// a full manifest of everything + the actual photo files (capped for safety).
+const EXPORT_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — Download your set</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(18px,env(safe-area-inset-left)) 18px 60px}
+  .card{max-width:560px;margin:24px auto;background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:22px}
+  h1{font-size:1.5rem;margin:0 0 6px;color:#103D3A}
+  p{color:#566562;line-height:1.5}
+  label{display:block;font-weight:700;margin:16px 0 6px}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  button{margin-top:18px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  .note{margin-top:16px;font-size:.82rem;color:#7a857f;line-height:1.45}
+  .err{color:#9a1c1c;font-weight:700;margin-top:12px}
+  .ok{color:#1f7a3d;font-weight:700;margin-top:12px}
+</style></head><body>
+<div class="card">
+  <h1>Download your set</h1>
+  <p>Get a ZIP: a <b>manifest</b> listing everything you&rsquo;ve put in (your data card), plus the actual photo files bundled in. This is your dataset, in your hands.</p>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="owner code">
+  <button id="go">Build &amp; download my set</button>
+  <div id="msg"></div>
+  <div class="note">The photo files in the ZIP are capped at a safe size so the server doesn&rsquo;t choke mid-download &mdash; but the <b>manifest lists every item</b>. When bigger storage is set up, the full file export comes too. This is <b>your own copy</b>; selling is a separate step.</div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),msg=document.getElementById('msg');
+document.getElementById('go').onclick=function(){
+  msg.className='';msg.textContent='';
+  var code=codeEl.value.trim();
+  if(!code){msg.className='err';msg.textContent='Enter your code first.';return;}
+  msg.className='ok';msg.textContent='Building your set\\u2026 the download will start in a moment.';
+  window.location='/api/jax/web-export?code='+encodeURIComponent(code);
+};
+</script></body></html>`;
+
+function extForMime(mime) {
+  const m = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
+    'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/3gpp': '3gp',
+    'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/mpeg': 'mp3', 'audio/3gpp': '3gp' };
+  return m[mime] || 'bin';
+}
+
 export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeMatches, adminKey }) {
   const device = makeJaxDeviceAuth({ getPool, ingestKey, codeMatches });
   const wrap = fn => async (req, res) => {
@@ -779,6 +825,73 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
       counts: { clean, pending, blocked, photos, videos, high, low },
       note: 'Estimate only — not money earned. When your data sells, you get half of what is left after costs.',
     });
+  }));
+
+  // ── Owner "download your set" page + ZIP export ──────────────────────────
+  app.get('/jax/export', (_req, res) => res.type('html').send(EXPORT_PAGE_HTML));
+
+  app.get('/api/jax/web-export', wrap(async (req, res) => {
+    if (!adminKey || !adminKey()) return res.status(503).json({ error: 'Not set up (no owner key).' });
+    if (!codeMatches(String(req.query.code || ''), adminKey())) return res.status(401).json({ error: 'Wrong code.' });
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+
+    // Everything the owner has put in that isn't blocked by the safety check.
+    const { rows } = await pool.query(
+      `SELECT media_id, kind, mime, size_bytes, recorded_at, status,
+              COALESCE(value_tier,'normal') AS tier, bytes, encrypted
+         FROM jax_media
+        WHERE device_id=$1 AND status IN ('clean','pending')
+        ORDER BY recorded_at`,
+      [WEB_DEVICE]
+    );
+
+    const FILE_CAP_BYTES = 60 * 1024 * 1024; // keep server memory safe
+    const FILE_CAP_COUNT = 250;
+    const zip = new JSZip();
+    const folder = zip.folder('files');
+    const esc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const manifest = ['file,kind,recorded_at,size_bytes,value_tier,mime,in_zip'];
+    let packed = 0, packedBytes = 0, photos = 0, videos = 0, high = 0;
+
+    for (const r of rows) {
+      const ext = extForMime(r.mime);
+      const base = `${r.media_id}.${ext}`;
+      const isImg = String(r.kind).toLowerCase().includes('photo');
+      if (isImg) photos++; else videos++;
+      if (r.tier === 'high') high++;
+      let inZip = 'no';
+      // Bundle actual image files up to the cap (images only — videos too big).
+      if (isImg && packed < FILE_CAP_COUNT && (packedBytes + (r.size_bytes || 0)) <= FILE_CAP_BYTES && r.bytes) {
+        try {
+          const buf = r.encrypted ? openBytes(r.bytes) : r.bytes;
+          folder.file(base, buf);
+          packed++; packedBytes += buf.length; inZip = 'yes';
+        } catch { /* skip a file that won't decrypt */ }
+      }
+      const when = r.recorded_at ? new Date(r.recorded_at).toISOString() : '';
+      manifest.push([esc(base), esc(r.kind), esc(when), esc(r.size_bytes || 0), esc(r.tier), esc(r.mime), esc(inZip)].join(','));
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    zip.file('manifest.csv', manifest.join('\n'));
+    zip.file('README.txt',
+      `Brantvale Jax — data set\n` +
+      `Exported: ${today}\n\n` +
+      `Items in this set (your catalog): ${rows.length}\n` +
+      `  photos: ${photos}   videos: ${videos}   rated high value: ${high}\n` +
+      `Actual photo files bundled in this ZIP: ${packed}` +
+      ` (capped at ${Math.round(FILE_CAP_BYTES / 1024 / 1024)} MB for server safety)\n\n` +
+      `manifest.csv lists EVERY item, whether or not its file is in this ZIP.\n` +
+      `Videos and any files past the cap are listed in the manifest but not bundled yet;\n` +
+      `they stay safe on the server and can be exported once larger storage is set up.\n\n` +
+      `This is your own copy of your own data. Nothing has been sold. If/when it sells,\n` +
+      `the agreement is half of what is left after costs.\n`);
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="brantvale-jax-set-${today}.zip"`);
+    zip.generateNodeStream({ type: 'nodebuffer', streamFiles: true, compression: 'STORE' })
+      .on('error', e => { console.error('[jax] export zip', e.message); if (!res.headersSent) res.status(500).end('export failed'); })
+      .pipe(res);
   }));
 
   // Keep working through anything still waiting (e.g. after keys are added).
