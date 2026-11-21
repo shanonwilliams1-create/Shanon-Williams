@@ -79,15 +79,15 @@
     "scheme": "brantvalejax",
     "extra": {
       "eas": {
-        "projectId": "0b566701-6601-40a4-9c32-90978aebe70c"
+        "projectId": "1d886157-1511-48ab-b1a4-69ce5d686447"
       }
     },
-    "owner": "shanonglenwilliams",
+    "owner": "shanonglenwilliamss-team",
     "runtimeVersion": {
       "policy": "fingerprint"
     },
     "updates": {
-      "url": "https://u.expo.dev/0b566701-6601-40a4-9c32-90978aebe70c",
+      "url": "https://u.expo.dev/1d886157-1511-48ab-b1a4-69ce5d686447",
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0
     }
