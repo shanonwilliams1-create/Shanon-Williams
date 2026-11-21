@@ -494,7 +494,69 @@ async function filterPending(pool) {
 
 // ── Routes ─────────────────────────────────────────────────────────────────
 
-export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeMatches }) {
+// Self-contained owner upload page — works in any browser (incl. the iPhone),
+// no app needed. The owner types their code; files go straight into Jax and
+// through the same AI filter. For the owner's OWN material (they have consented).
+const UPLOAD_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — Upload</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(18px,env(safe-area-inset-left)) 18px 60px}
+  .card{max-width:560px;margin:24px auto;background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:22px}
+  h1{font-size:1.5rem;margin:0 0 6px;color:#103D3A}
+  p{color:#566562;line-height:1.5}
+  label{display:block;font-weight:700;margin:16px 0 6px}
+  input[type=password],input[type=file]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  button{margin-top:18px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  #log{margin-top:16px;font-size:14px}
+  #log div{padding:3px 0}
+  .ok{color:#1f7a3d;font-weight:700}
+  .err{color:#9a1c1c}
+</style></head><body>
+<div class="card">
+  <h1>Send photos &amp; videos to Jax</h1>
+  <p>Pick from this device and they go straight in — through the same safety check as the app. Up to 80 MB each.</p>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="owner code">
+  <label for="files">Photos &amp; videos</label>
+  <input id="files" type="file" accept="image/*,video/*" multiple>
+  <button id="go">Send to Jax</button>
+  <div id="log"></div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),filesEl=document.getElementById('files'),log=document.getElementById('log'),MAX=80*1024*1024;
+function line(t,s){var p=document.createElement('div');p.textContent=t;if(s===true)p.className='ok';if(s===false)p.className='err';log.appendChild(p);}
+document.getElementById('go').onclick=async function(){
+  log.innerHTML='';
+  var code=codeEl.value.trim();
+  if(!code){line('Enter your code first.',false);return;}
+  var files=filesEl.files;
+  if(!files.length){line('Pick some photos or videos.',false);return;}
+  var ok=0,bad=0;
+  for(var i=0;i<files.length;i++){
+    var f=files[i],isImg=f.type.indexOf('image/')===0,isVid=f.type.indexOf('video/')===0;
+    if(!isImg&&!isVid){line('Skipped '+f.name+' (not a photo or video)',false);bad++;continue;}
+    if(f.size>MAX){line('Skipped '+f.name+' (over 80 MB)',false);bad++;continue;}
+    line('Sending '+f.name+'…');
+    try{
+      var buf=await f.arrayBuffer();
+      var r=await fetch('/api/jax/web-upload',{method:'POST',headers:{
+        'Content-Type':f.type,
+        'X-Jax-Upload-Code':code,
+        'X-Jax-Media-Kind':isImg?'gallery_photo':'gallery_video',
+        'X-Jax-Media-Id':'web-'+Date.now()+'-'+i+'-'+Math.random().toString(36).slice(2,8),
+        'X-Jax-Recorded-At':String(f.lastModified||Date.now())
+      },body:buf});
+      if(r.ok){ok++;line('\\u2713 Sent '+f.name,true);}
+      else{var j=await r.json().catch(function(){return{};});bad++;line('\\u2717 '+f.name+': '+(j.error||r.status),false);}
+    }catch(e){bad++;line('\\u2717 '+f.name+': '+e,false);}
+  }
+  line('Done. '+ok+' sent'+(bad?(', '+bad+' skipped'):'')+'. The AI checks them next.',true);
+};
+</script></body></html>`;
+
+export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeMatches, adminKey }) {
   const device = makeJaxDeviceAuth({ getPool, ingestKey, codeMatches });
   const wrap = fn => async (req, res) => {
     try { await fn(req, res); } catch (e) { console.error('[jax]', e.message); if (!res.headersSent) res.status(500).json({ error: 'Server error' }); }
@@ -549,6 +611,35 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
       [d.id]
     );
     res.json({ media: rows });
+  }));
+
+  // ── Owner web uploader: send photos/videos from any browser (incl. iPhone) ──
+  const WEB_DEVICE = 'web-upload';
+  const ownerOK = (req, res) => {
+    if (!adminKey || !adminKey()) { res.status(503).json({ error: 'Uploader not set up (no owner key).' }); return false; }
+    if (!codeMatches(req.get('x-jax-upload-code') || '', adminKey())) { res.status(401).json({ error: 'Wrong code.' }); return false; }
+    return true;
+  };
+
+  app.get('/jax/upload', (_req, res) => res.type('html').send(UPLOAD_PAGE_HTML));
+
+  app.post('/api/jax/web-upload', express.raw({ type: () => true, limit: MAX_MEDIA_BYTES }), wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    const kind = req.get('x-jax-media-kind');
+    const id = req.get('x-jax-media-id') || '';
+    const mime = (req.get('content-type') || '').split(';')[0].trim();
+    const at = Number(req.get('x-jax-recorded-at'));
+    if (!['gallery_photo', 'gallery_video'].includes(kind) || !/^[\w.-]{1,120}$/.test(id) || !MEDIA_MIME.test(mime) || !Buffer.isBuffer(req.body) || !req.body.length) {
+      return res.status(400).json({ error: 'Bad upload (check the file type or size).' });
+    }
+    await pool.query(
+      `INSERT INTO jax_media (device_id, media_id, kind, mime, size_bytes, bytes, recorded_at, encrypted)
+       VALUES ($1,$2,$3,$4,$5,$6, to_timestamp($7 / 1000.0), TRUE) ON CONFLICT (device_id, media_id) DO NOTHING`,
+      [WEB_DEVICE, id, kind, mime, req.body.length, sealBytes(req.body), Number.isFinite(at) ? at : Date.now()]
+    );
+    res.json({ ok: true });
+    filterPending(getPool()).catch(e => console.error('[jax] filter', e.message));
   }));
 
   // Keep working through anything still waiting (e.g. after keys are added).
