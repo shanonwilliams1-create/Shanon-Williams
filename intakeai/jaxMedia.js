@@ -109,6 +109,11 @@ export async function ensureJaxMediaTables(pool) {
       );
       CREATE INDEX IF NOT EXISTS idx_jax_filter_feedback_item ON jax_filter_feedback(device_id, media_id);
     `);
+    // Run the columns the Volume uploader needs as their OWN statements, so a
+    // hiccup in the big block above can't leave them missing (that would make
+    // big-video inserts fail with a generic "Server error").
+    await pool.query(`ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS file_path TEXT`).catch(e => console.error('[jax] add file_path:', e.message));
+    await pool.query(`ALTER TABLE jax_media ALTER COLUMN size_bytes TYPE BIGINT`).catch(e => console.error('[jax] widen size_bytes:', e.message));
     // Encrypt anything stored before encryption was added.
     const { rows: s1 } = await pool.query(`SELECT device_id, sample_id, data FROM jax_samples WHERE data IS NOT NULL AND data_enc IS NULL`);
     for (const r of s1) await pool.query(`UPDATE jax_samples SET data_enc=$3, data=NULL WHERE device_id=$1 AND sample_id=$2`, [r.device_id, r.sample_id, seal(r.data)]);
