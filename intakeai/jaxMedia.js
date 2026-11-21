@@ -845,13 +845,13 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
       [WEB_DEVICE]
     );
 
-    const FILE_CAP_BYTES = 60 * 1024 * 1024; // keep server memory safe
+    const FILE_CAP_BYTES = 120 * 1024 * 1024; // keep server memory safe
     const FILE_CAP_COUNT = 250;
     const zip = new JSZip();
     const folder = zip.folder('files');
     const esc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
     const manifest = ['file,kind,recorded_at,size_bytes,value_tier,mime,in_zip'];
-    let packed = 0, packedBytes = 0, photos = 0, videos = 0, high = 0;
+    let packed = 0, packedBytes = 0, photos = 0, videos = 0, high = 0, packedVideos = 0;
 
     for (const r of rows) {
       const ext = extForMime(r.mime);
@@ -860,12 +860,14 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
       if (isImg) photos++; else videos++;
       if (r.tier === 'high') high++;
       let inZip = 'no';
-      // Bundle actual image files up to the cap (images only — videos too big).
-      if (isImg && packed < FILE_CAP_COUNT && (packedBytes + (r.size_bytes || 0)) <= FILE_CAP_BYTES && r.bytes) {
+      // Bundle actual files (photos AND videos) up to the cap. A single file
+      // bigger than the cap is listed in the manifest but not bundled.
+      if (packed < FILE_CAP_COUNT && (packedBytes + (r.size_bytes || 0)) <= FILE_CAP_BYTES && r.bytes) {
         try {
           const buf = r.encrypted ? openBytes(r.bytes) : r.bytes;
           folder.file(base, buf);
           packed++; packedBytes += buf.length; inZip = 'yes';
+          if (!isImg) packedVideos++;
         } catch { /* skip a file that won't decrypt */ }
       }
       const when = r.recorded_at ? new Date(r.recorded_at).toISOString() : '';
@@ -879,11 +881,12 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
       `Exported: ${today}\n\n` +
       `Items in this set (your catalog): ${rows.length}\n` +
       `  photos: ${photos}   videos: ${videos}   rated high value: ${high}\n` +
-      `Actual photo files bundled in this ZIP: ${packed}` +
+      `Actual files bundled in this ZIP: ${packed} (${packedVideos} of them video)` +
       ` (capped at ${Math.round(FILE_CAP_BYTES / 1024 / 1024)} MB for server safety)\n\n` +
       `manifest.csv lists EVERY item, whether or not its file is in this ZIP.\n` +
-      `Videos and any files past the cap are listed in the manifest but not bundled yet;\n` +
-      `they stay safe on the server and can be exported once larger storage is set up.\n\n` +
+      `Any single file bigger than the cap (big videos) is listed in the manifest but\n` +
+      `not bundled yet; it stays safe on the server and can be exported once larger\n` +
+      `storage is set up.\n\n` +
       `This is your own copy of your own data. Nothing has been sold. If/when it sells,\n` +
       `the agreement is half of what is left after costs.\n`);
 
