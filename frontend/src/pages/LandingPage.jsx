@@ -39,7 +39,7 @@ const DEPARTMENTS = [
   {
     group: 'Business',
     items: [
-      { icon: '📊', name: 'Brantvale Jax: Get Paid for Your Data', desc: 'Real consent, in plain words. Share how you use your phone or computer, your health and more, only what you choose, and get half of what it earns after costs. Stop any time. Android and Windows available now.', path: 'https://intakeai-production.up.railway.app/jax', status: 'live' },
+      { icon: '📊', name: 'Brantvale Jax: Get Paid for Your Data', desc: 'Real consent, in plain words. Share how you use your phone or computer, your health and more, only what you choose, and get half of what it earns after costs. Stop any time. Available now: Android phones, Android tablets (same app as the phone) and Windows computers. iPhone and iPad coming soon.', path: 'https://intakeai-production.up.railway.app/jax', status: 'live' },
       { icon: '💻', name: 'Software', desc: 'AI-powered automation tools for contractors and service businesses. Built and owned by BrantVale.', path: '/dashboard/software', status: 'live' },
       { icon: '🏛️', name: 'Government Contracting', desc: 'SAM.gov registered. Federal, state, and local government bids. Active and in process.', path: '/dashboard/gov-contracting', status: 'live' },
     ],
