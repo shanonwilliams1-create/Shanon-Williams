@@ -184,6 +184,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-21 — Owner created a Google Play Console developer account (individual, $25 paid). Next: finish identity/phone verification in the Console when asked; then register the Jax app's package (com.brantvale.jax) under it so Google recognizes Jax as his.
 - 2026-11-20 — Upgrade list: "Record for…" timer (1/2/4/8/12 h or 24/7); automatic phone updates (EAS Update); register as a verified Android developer before signing up more family.
 - 2026-11-20 — Phone build 8 built on EAS (Wearable fix); /get download link points to build 8 once merged.
 - 2026-11-20 — **Bug fix, phone build 8:** the Wearable switch could never turn on — the Health Connect permission window wasn't hooked into the app (`plugins/withHealthConnectDelegate.js` now registers it in MainActivity). Also no more double message when Health Connect is missing. Devices still need Health Connect installed/updated from the Play Store.
