@@ -20,6 +20,7 @@
 // the export, under the same health and sensitive-topic rules as raw data.
 
 import { audit, isHealthSample, isHealthTopic, open, seal } from './jaxSecure.js';
+import { AGENT_CATALOG } from './jaxAgentCatalog.js';
 
 const DAY = 86400000;
 const LOOKBACK_DAYS = 30;     // agents catch up on at most this many past days
@@ -73,7 +74,31 @@ export async function ensureJaxAgentTables(pool) {
         flags         INTEGER NOT NULL DEFAULT 0,
         error         TEXT
       );
+      CREATE TABLE IF NOT EXISTS jax_agents (
+        slug         TEXT PRIMARY KEY,
+        title        TEXT NOT NULL,
+        agent_group  TEXT NOT NULL DEFAULT 'other',
+        focus        TEXT,
+        anchors      JSONB NOT NULL DEFAULT '[]'::jsonb,
+        enabled      BOOLEAN NOT NULL DEFAULT TRUE,
+        cadence_min  INTEGER NOT NULL DEFAULT 180,
+        model        TEXT,
+        sort_order   INTEGER NOT NULL DEFAULT 0,
+        source       TEXT NOT NULL DEFAULT 'builtin',
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
     `);
+    // Seed the catalog once. ON CONFLICT DO NOTHING so the owner's own edits,
+    // toggles and added agents are never overwritten on restart.
+    for (let i = 0; i < AGENT_CATALOG.length; i++) {
+      const a = AGENT_CATALOG[i];
+      await pool.query(
+        `INSERT INTO jax_agents (slug, title, agent_group, focus, anchors, sort_order, source)
+         VALUES ($1,$2,$3,$4,$5::jsonb,$6,'builtin') ON CONFLICT (slug) DO NOTHING`,
+        [a.slug, a.title, a.grp, a.focus || '', JSON.stringify(a.anchors || []), i + 1]
+      );
+    }
   } catch (e) {
     console.error('[jax] agent table setup failed:', e.message);
   }
@@ -645,6 +670,65 @@ export function registerJaxAgentRoutes(app, { getPool, adminKey, codeMatches }) 
       dataTypesOn: await q(`SELECT data_type, COUNT(*)::int AS devices FROM jax_device_settings WHERE enabled GROUP BY 1 ORDER BY 1`),
       topicsOn: await q(`SELECT topic, COUNT(*)::int AS devices FROM jax_topic_consents WHERE enabled GROUP BY 1 ORDER BY 1`),
     });
+  }));
+
+  // ── The agent catalog in the database (data-driven; owner-managed) ──────────
+  // Read all agents, in order.
+  app.get('/api/jax/admin/agents/catalog', wrap(async (req, res) => {
+    const pool = admin(req, res); if (!pool) return;
+    const { rows } = await pool.query(`SELECT slug, title, agent_group, focus, anchors, enabled, cadence_min, model, sort_order, source FROM jax_agents ORDER BY sort_order, slug`);
+    res.json({ count: rows.length, enabled: rows.filter(r => r.enabled).length, agents: rows });
+  }));
+
+  // Edit or toggle one agent: enabled, title, focus, anchors[], cadence_min, model.
+  app.patch('/api/jax/admin/agents/catalog/:slug', wrap(async (req, res) => {
+    const pool = admin(req, res); if (!pool) return;
+    const b = req.body || {};
+    const sets = [], vals = []; let n = 1;
+    if (typeof b.enabled === 'boolean') { sets.push(`enabled=$${n++}`); vals.push(b.enabled); }
+    if (typeof b.title === 'string') { sets.push(`title=$${n++}`); vals.push(b.title.slice(0, 200)); }
+    if (typeof b.focus === 'string') { sets.push(`focus=$${n++}`); vals.push(b.focus.slice(0, 500)); }
+    if (Array.isArray(b.anchors)) { sets.push(`anchors=$${n++}::jsonb`); vals.push(JSON.stringify(b.anchors.slice(0, 40).map(s => String(s).slice(0, 400)))); }
+    if (Number.isInteger(b.cadence_min)) { sets.push(`cadence_min=$${n++}`); vals.push(Math.max(5, Math.min(b.cadence_min, 10080))); }
+    if (typeof b.model === 'string') { sets.push(`model=$${n++}`); vals.push(b.model.slice(0, 80)); }
+    if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+    sets.push('updated_at=NOW()');
+    vals.push(req.params.slug);
+    const { rowCount } = await pool.query(`UPDATE jax_agents SET ${sets.join(', ')} WHERE slug=$${n}`, vals);
+    if (!rowCount) return res.status(404).json({ error: 'No such agent' });
+    res.json({ ok: true });
+  }));
+
+  // Add a new custom agent.
+  app.post('/api/jax/admin/agents/catalog', wrap(async (req, res) => {
+    const pool = admin(req, res); if (!pool) return;
+    const b = req.body || {};
+    const slug = String(b.slug || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+    if (!slug) return res.status(400).json({ error: 'A slug (short id) is required' });
+    if (!b.title) return res.status(400).json({ error: 'A title is required' });
+    const anchors = Array.isArray(b.anchors) ? b.anchors.slice(0, 40).map(s => String(s).slice(0, 400)) : [];
+    const { rows: [mx] } = await pool.query(`SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM jax_agents`);
+    try {
+      await pool.query(
+        `INSERT INTO jax_agents (slug, title, agent_group, focus, anchors, enabled, cadence_min, model, sort_order, source)
+         VALUES ($1,$2,$3,$4,$5::jsonb,TRUE,$6,$7,$8,'custom')`,
+        [slug, String(b.title).slice(0, 200), String(b.agent_group || 'custom').slice(0, 40), String(b.focus || '').slice(0, 500),
+          JSON.stringify(anchors), Number.isInteger(b.cadence_min) ? Math.max(5, Math.min(b.cadence_min, 10080)) : 180,
+          typeof b.model === 'string' ? b.model.slice(0, 80) : null, mx.n]
+      );
+    } catch (e) {
+      if (String(e.message).includes('duplicate')) return res.status(409).json({ error: 'That slug already exists' });
+      throw e;
+    }
+    res.json({ ok: true, slug });
+  }));
+
+  // Delete a CUSTOM agent (builtins can be disabled, not deleted).
+  app.delete('/api/jax/admin/agents/catalog/:slug', wrap(async (req, res) => {
+    const pool = admin(req, res); if (!pool) return;
+    const { rowCount } = await pool.query(`DELETE FROM jax_agents WHERE slug=$1 AND source='custom'`, [req.params.slug]);
+    if (!rowCount) return res.status(404).json({ error: 'No such custom agent (builtins can be disabled, not deleted)' });
+    res.json({ ok: true });
   }));
 
   // Agent status: last run, findings and open flags per agent.
