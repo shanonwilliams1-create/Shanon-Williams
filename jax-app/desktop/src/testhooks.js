@@ -215,6 +215,7 @@ module.exports.healthTest = async function () {
   const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.getTitle().includes('My health'));
   const js = (c) => w.webContents.executeJavaScript(c);
   log('off screen:', (await js(`document.body.innerText`)).slice(0, 80).replace(/\n+/g, ' | '));
+  log('letter:', await js(`(() => { const d = document.querySelector('details'); d.open = true; return d.innerText.slice(0, 160).replace(/\\n+/g, ' | '); })()`));
   await js(`window.confirm = () => true; document.querySelector('button.go').click(); true`); await wait(2000);
   await js(`document.querySelector('textarea').value = 'Eye doctor said dry eye. Drops twice a day.'; [...document.querySelectorAll('button')].find(b => b.textContent === 'Save').click(); true`); await wait(2000);
   require('fs').writeFileSync(`${process.env.JAX_TEST_SHOTS}/health.png`, (await w.capturePage()).toPNG());

@@ -41,12 +41,13 @@ function init(h) {
   };
   ipcMain.handle('health-get', guard(async () => {
     const { topics } = await api('/topics');
-    if (!topics?.health) return { on: false };
+    const letter = require('./why-health.json');
+    if (!topics?.health) return { on: false, letter };
     const [{ entries }, checkin] = await Promise.all([api('/health'), api('/health/checkin')]);
     let family = [];
     try { family = ((await api('/family')).household?.members || []).filter((m) => !m.isChild).map((m) => m.name); } catch { /* no family yet */ }
     const { meds } = await api('/health/meds').catch(() => ({ meds: [] }));
-    return { on: true, entries, meds, due: !!checkin.due, family };
+    return { on: true, entries, meds, due: !!checkin.due, family, letter: require('./why-health.json') };
   }));
   ipcMain.handle('health-on', guard(() => api('/topics', 'PUT', { topics: { health: true } })));
   ipcMain.handle('health-add', guard((v) => api('/health', 'POST', {

@@ -36,6 +36,20 @@
         const r = await window.jaxHealth.get();
         view.textContent = '';
         if (r.error) return view.appendChild(el('p', 'err', `Could not load: ${r.error}`));
+        // "Why we ask": Shanon's note, folded until clicked; can be read aloud.
+        if (r.letter) {
+          const d = el('details', 'card'); const sm = el('summary', null, 'Why we ask (a note from Shanon)'); sm.style.fontWeight = '700'; sm.style.cursor = 'pointer'; d.appendChild(sm);
+          const say = el('button', null, '🔊 Read it to me');
+          say.onclick = () => { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(r.letter.map((b) => b.text).join('. ')); u.rate = 0.9; speechSynthesis.speak(u); };
+          d.appendChild(say);
+          r.letter.forEach((b) => {
+            if (b.t === 'title') return;
+            const e = el(b.t === 'h' ? 'h2' : 'p', b.t === 'note' ? 'muted' : null, b.t === 'li' ? '• ' + b.text : b.text);
+            if (b.t === 'h') e.style.marginTop = '12px';
+            d.appendChild(e);
+          });
+          view.appendChild(d);
+        }
         if (!r.on) {
           const c = el('div', 'card');
           c.appendChild(el('p', null, 'Write down what happened at the doctor: something new they found, a new medicine, or test results. You can add a photo of the visit summary.'));

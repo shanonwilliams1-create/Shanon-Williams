@@ -9,6 +9,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { addHealth, answerHealthCheckin, deleteHealth, fetchHealth, fetchTopics, healthCheckin, setTopic, type HealthEntry } from '../study';
 import { Button, Card, Page, colors, s } from '../ui';
 import { MedsScreen } from './MedsScreen';
+import { WhyHealthScreen } from './WhyHealthScreen';
 
 const KINDS: [string, string][] = [
   ['visit', 'Doctor visit'],
@@ -32,6 +33,7 @@ export function HealthScreen({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showMeds, setShowMeds] = useState(false);
+  const [showWhy, setShowWhy] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -72,6 +74,7 @@ export function HealthScreen({ onBack }: { onBack: () => void }) {
     }
   };
 
+  if (showWhy) return <WhyHealthScreen onBack={() => setShowWhy(false)} />;
   if (on === null) return <Page title="My health" onBack={onBack}><ActivityIndicator /></Page>;
   if (!on) {
     return (
@@ -79,6 +82,7 @@ export function HealthScreen({ onBack }: { onBack: () => void }) {
         <Card>
           <Text style={s.body}>Here you can write down what happened at the doctor: something new they found, a new medicine, or test results. You can add a photo of the visit summary.</Text>
           <Text style={s.body}>This is the most valuable kind of data, and it's paid extra. It's kept locked, only with your yes, and you can delete it any time. Jax never tells anyone what the AI thinks you have.</Text>
+          <Button label="Why we ask (a note from Shanon)" kind="secondary" onPress={() => setShowWhy(true)} />
           <Text style={s.muted}>It needs the Health topic turned on.</Text>
           {error && <Text style={{ color: colors.red }}>{error}</Text>}
           <Button
@@ -100,6 +104,7 @@ export function HealthScreen({ onBack }: { onBack: () => void }) {
   return (
     <Page title="My health" onBack={onBack}>
       <Button label="💊 My medicines" onPress={() => setShowMeds(true)} />
+      <Button label="Why we ask (a note from Shanon)" kind="secondary" onPress={() => setShowWhy(true)} />
       {due && (
         <Card>
           <Text style={[s.body, { fontWeight: '700', fontSize: 18 }]}>Did you see a doctor this month? Anything new?</Text>
