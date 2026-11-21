@@ -119,7 +119,7 @@ await attack("Read or change another family's data", 'critical', async () => {
 });
 
 // ── 4. The owner tools ───────────────────────────────────────────────────────
-const ADMIN = ['/api/jax/admin/agents', '/api/jax/admin/agents/flags', '/api/jax/admin/collection', '/api/jax/admin/verify',
+const ADMIN = ['/api/jax/admin/contacts', '/api/jax/admin/agents', '/api/jax/admin/agents/flags', '/api/jax/admin/collection', '/api/jax/admin/verify',
   '/api/jax/admin/question-settings', `/api/jax/admin/group-sale/${randomUUID()}`];
 await attack('Get into the owner tools', 'critical', async () => {
   for (const p of ADMIN) for (const k of [undefined, '', 'admin', INGEST_KEY, ADMIN_KEY.slice(0, -1), ADMIN_KEY + 'x']) {

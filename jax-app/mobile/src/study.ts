@@ -110,7 +110,7 @@ export const fetchHealth = async () => (await call<{ entries: HealthEntry[] }>('
 export const addHealth = (e: { kind: string; visitDate?: string; text: string; photo?: string }) => call<{ ok: boolean; id: string }>('POST', '/health', e);
 export const deleteHealth = (id: string) => call('DELETE', `/health/${encodeURIComponent(id)}`);
 // About me: how to reach and pay this person. Private: never in anything sold.
-export type Me = { fullName: string; phone: string; email: string; street: string; city: string; state: string; zip: string; birthDate: string };
+export type Me = { fullName: string; phone: string; email: string; street: string; city: string; state: string; zip: string; birthDate: string; payMethod: string; payHandle: string };
 export const fetchMe = async () => (await call<{ me: Me | null }>('GET', '/me')).me;
 export const saveMe = (me: Me) => call('PUT', '/me', me);
 // My medicines (Health topic on). Fields are all plain text; started is YYYY-MM-DD or ''.

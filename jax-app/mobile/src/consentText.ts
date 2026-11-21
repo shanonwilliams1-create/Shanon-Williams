@@ -1,6 +1,6 @@
 // Generated from jax-app/consent/consent-v2.json by sync.js. Do not edit here.
 export const CONSENT_TEXT = {
-  "version": "2.3",
+  "version": "2.4",
   "readingWordsPerMinute": 110,
   "maxWaitSeconds": 45,
   "note": {
@@ -48,7 +48,7 @@ export const CONSENT_TEXT = {
         "An AI checks every recording first. It deletes anything with nudity or personal papers like IDs or bank cards, and it holds anything with someone who hasn't signed up.",
         "No one at Brantvale watches or listens to your recordings, with one exception: if our safety system flags a clip that may show someone, especially a child, being seriously hurt, one person at Brantvale reviews that clip, and the few minutes before and after it, to decide if it must be reported as the law requires.",
         "Everything is stored locked (encrypted), including where photos and videos were taken. You are known by a code, not your name. We never sell location data alone, and we never sell sets of just location data.",
-        "We ask for your name, phone, email, mailing address and birth date so we can reach you and pay you. These are kept locked and are never sold. Only your age range (like 35 to 44) and your state can go into a set, along with your other data."
+        "We ask for your name, phone, email, mailing address, birth date and how you want to be paid (like Venmo or PayPal) so we can reach you and pay you. These are kept locked and are never sold. Only your age range (like 35 to 44) and your state can go into a set, along with your other data."
       ]
     },
     {

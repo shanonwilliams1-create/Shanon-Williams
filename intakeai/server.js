@@ -37465,7 +37465,7 @@ registerJaxNotesRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST
 registerJaxHeldRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxConsentRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxHealthRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
-registerJaxContactRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
+registerJaxContactRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
 registerJaxObserverRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, makeDeviceAuth: makeJaxDeviceAuth });
 startJaxObserver(() => dbPool);
 registerJaxAgentRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
