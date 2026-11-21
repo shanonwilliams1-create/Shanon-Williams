@@ -13,7 +13,7 @@ const DEVICES = [
   { id: 'android-phone', icon: '📱', name: 'Android phones', status: 'live', note: 'Samsung, Pixel, Motorola, OnePlus, Xiaomi, OPPO, vivo and more. Android 7 or newer.' },
   { id: 'android-tablet', icon: '📲', name: 'Android tablets', status: 'live', note: 'Galaxy Tab, Lenovo Tab, Pixel Tablet, Xiaomi Pad and more. Same app, same steps as phones.' },
   { id: 'iphone', icon: '🍎', name: 'iPhone & iPad', status: 'coming', note: 'Coming soon. Apple limits what apps may collect, so the iPhone version will collect less.' },
-  { id: 'computer', icon: '💻', name: 'Windows & Mac computers', status: 'coming', note: 'Coming soon.' },
+  { id: 'computer', icon: '💻', name: 'Windows & Mac computers', status: 'coming', note: 'Windows: in testing with our first families. Mac: coming later.' },
 ];
 
 // Steps every Android device shares. Brand-specific menu paths are filled in
@@ -157,7 +157,7 @@ const BRANDS = [
 const UNSUPPORTED = [
   { hints: ['iphone', 'ipad', 'ios', 'apple'], msg: 'iPhone and iPad aren\'t supported yet. They\'re coming soon.' },
   { hints: ['fire', 'kindle', 'amazon'], msg: 'Amazon Fire tablets aren\'t supported. Fire OS doesn\'t give apps usage access.' },
-  { hints: ['windows', 'mac', 'macbook', 'chromebook', 'laptop', 'pc', 'computer'], msg: 'Computers aren\'t supported yet. They\'re coming soon.' },
+  { hints: ['windows', 'mac', 'macbook', 'chromebook', 'laptop', 'pc', 'computer'], msg: 'The Windows family computer is in testing with our first families, and Mac is coming later. For now, use an Android phone.' },
 ];
 
 function findBrand(q) {
