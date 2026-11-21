@@ -522,7 +522,7 @@ export async function markupBatch(pool, limit = 5) {
 // Idles when nothing is clean to process; pauses itself when markups start
 // failing (usually the API budget is spent) so it doesn't thrash.
 const SET_SIZE = Number(process.env.JAX_SET_SIZE || 100);
-let managerPaused = false, managerBusy = false, lastManager = null;
+let managerPaused = false, managerBusy = false, lastManager = null, managerNotify = null;
 async function ensureSetsTable(pool) {
   await pool.query(`CREATE TABLE IF NOT EXISTS jax_sets (set_no INT PRIMARY KEY, item_count INT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
 }
@@ -535,6 +535,9 @@ async function managerTick(pool) {
     if ((res.done || 0) === 0 && (res.failed || 0) > 0) {
       managerPaused = true;
       console.warn('[jax] manager paused — markups failing (API budget spent?)');
+      const { rows: [t] } = await pool.query(`SELECT COUNT(*)::int n FROM jax_markup`);
+      const { rows: [s] } = await pool.query(`SELECT COUNT(*)::int n FROM jax_sets`);
+      try { managerNotify && managerNotify('Brantvale Jax — processing done', `The markup manager has stopped — the API budget looks spent.\n\nMarked up so far: ${t.n || 0} items\nComplete sets: ${s.n || 0}\n\nLook here: /jax/manager`); } catch {}
     }
     const { rows: [c] } = await pool.query(`SELECT COUNT(*)::int n FROM jax_markup`);
     const marked = c.n || 0, ready = Math.floor(marked / SET_SIZE);
@@ -542,6 +545,7 @@ async function managerTick(pool) {
     for (let k = (m.mx || 0) + 1; k <= ready; k++) {
       await pool.query(`INSERT INTO jax_sets (set_no, item_count) VALUES ($1,$2) ON CONFLICT (set_no) DO NOTHING`, [k, SET_SIZE]);
       console.log(`[jax] MANAGER: SET ${k} READY — ${SET_SIZE} items marked up`);
+      try { managerNotify && managerNotify(`Brantvale Jax — Set ${k} ready`, `Set ${k} is ready: ${SET_SIZE} items marked up.\n\nLook here: /jax/manager`); } catch {}
     }
     lastManager = { at: new Date().toISOString(), marked, setsReady: ready, lastBatch: res, paused: managerPaused };
   } catch (e) {
@@ -550,7 +554,8 @@ async function managerTick(pool) {
     managerBusy = false;
   }
 }
-export function startJaxManager(getPool) {
+export function startJaxManager(getPool, opts = {}) {
+  managerNotify = typeof opts.notify === 'function' ? opts.notify : null;
   setInterval(() => managerTick(getPool()).catch(e => console.error('[jax] manager', e.message)), 2 * 60 * 1000).unref();
 }
 export function resumeManager() { managerPaused = false; }

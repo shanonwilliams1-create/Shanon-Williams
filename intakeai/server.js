@@ -37472,7 +37472,7 @@ registerJaxContactRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGE
 registerJaxFeedbackRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
 registerJaxObserverRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, makeDeviceAuth: makeJaxDeviceAuth, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
 startJaxObserver(() => dbPool);
-startJaxManager(() => dbPool);
+startJaxManager(() => dbPool, { notify: (subject, body) => { try { if (emailConfigured() && NOTIFY_EMAIL) sendNotification(NOTIFY_EMAIL, subject, body).catch(() => {}); } catch {} } });
 registerJaxAgentRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
 
 // ── Static frontend ───────────────────────────────────────────────────────────
