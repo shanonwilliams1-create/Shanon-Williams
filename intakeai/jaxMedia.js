@@ -878,7 +878,7 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
     return true;
   };
 
-  app.get('/jax/upload', (_req, res) => res.type('html').send(UPLOAD_PAGE_HTML));
+  app.get('/jax/upload', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(UPLOAD_PAGE_HTML));
 
   app.post('/api/jax/web-upload', express.raw({ type: () => true, limit: MAX_MEDIA_BYTES }), wrap(async (req, res) => {
     if (!ownerOK(req, res)) return;
@@ -998,7 +998,7 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
   }));
 
   // ── Owner "see your data" page + its totals ──────────────────────────────
-  app.get('/jax/data', (_req, res) => res.type('html').send(DATA_PAGE_HTML));
+  app.get('/jax/data', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(DATA_PAGE_HTML));
 
   app.post('/api/jax/web-data', wrap(async (req, res) => {
     if (!ownerOK(req, res)) return;
@@ -1031,7 +1031,7 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
   }));
 
   // ── Owner overview: everything on the server, per device, with sizes ──────
-  app.get('/jax/all', (_req, res) => res.type('html').send(OVERVIEW_PAGE_HTML));
+  app.get('/jax/all', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(OVERVIEW_PAGE_HTML));
 
   app.post('/api/jax/web-overview', wrap(async (req, res) => {
     if (!ownerOK(req, res)) return;
@@ -1058,7 +1058,7 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
   }));
 
   // ── Owner "download your set" page + ZIP export ──────────────────────────
-  app.get('/jax/export', (_req, res) => res.type('html').send(EXPORT_PAGE_HTML));
+  app.get('/jax/export', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(EXPORT_PAGE_HTML));
 
   app.get('/api/jax/web-export', wrap(async (req, res) => {
     if (!adminKey || !adminKey()) return res.status(503).json({ error: 'Not set up (no owner key).' });
