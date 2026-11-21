@@ -1,9 +1,10 @@
 // My medicines: what the person takes, how, how often and what for. Snap the
-// pill bottle and the AI fills in the form (the photo isn't kept, and the AI
-// leaves out names, pharmacy and Rx number); the person checks it and saves.
+// pill bottle and the AI fills in the form (it leaves names, pharmacy and Rx
+// number out of the form); the person checks it and saves. The label photo is
+// kept locked with the medicine, shown only to them, and never sold.
 // Stopping a medicine keeps it in the list as history. Health topic must be on.
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Text, TextInput } from 'react-native';
+import { ActivityIndicator, Alert, Image, Text, TextInput } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { addMed, deleteMed, fetchMeds, readMedLabel, stopMed, updateMed, type Med, type MedFields } from '../study';
 import { Button, Card, Page, colors, s } from '../ui';
@@ -26,6 +27,7 @@ export function MedsScreen({ onBack }: { onBack: () => void }) {
   const [editing, setEditing] = useState<string | null>(null); // med id, or 'new'
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -38,10 +40,12 @@ export function MedsScreen({ onBack }: { onBack: () => void }) {
     const r = camera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
     const a = r.canceled ? null : r.assets[0];
     if (!a?.base64) return;
+    const pic = `data:${a.mimeType === 'image/png' ? 'image/png' : 'image/jpeg'};base64,${a.base64}`;
+    setPhoto(pic);
     setBusy('Reading the label…');
     setError(null);
     try {
-      const m = await readMedLabel(`data:${a.mimeType === 'image/png' ? 'image/png' : 'image/jpeg'};base64,${a.base64}`);
+      const m = await readMedLabel(pic);
       if (!m.readable) { setError("Couldn't read that label. Try a closer, brighter photo, or type it in."); return; }
       setForm((f) => ({ ...f, ...Object.fromEntries(Object.entries(m).filter(([k, v]) => k !== 'readable' && v)) }));
       setEditing((e) => e ?? 'new');
@@ -57,8 +61,9 @@ export function MedsScreen({ onBack }: { onBack: () => void }) {
     setBusy('Saving…');
     setError(null);
     try {
-      if (editing && editing !== 'new') await updateMed(editing, form); else await addMed(form);
+      if (editing && editing !== 'new') await updateMed(editing, form, photo ?? undefined); else await addMed(form, photo ?? undefined);
       setForm(EMPTY);
+      setPhoto(null);
       setEditing(null);
       await load();
     } catch (e) {
@@ -72,11 +77,12 @@ export function MedsScreen({ onBack }: { onBack: () => void }) {
 
   if (editing) {
     return (
-      <Page title={editing === 'new' ? 'Add a medicine' : 'Change a medicine'} onBack={() => { setEditing(null); setForm(EMPTY); }}>
+      <Page title={editing === 'new' ? 'Add a medicine' : 'Change a medicine'} onBack={() => { setEditing(null); setForm(EMPTY); setPhoto(null); }}>
         <Card>
           <Button label="📷 Snap the pill bottle label" kind="secondary" onPress={() => void snap(true)} />
           <Button label="🖼 Choose a photo of the label" kind="secondary" onPress={() => void snap(false)} />
-          <Text style={s.muted}>The photo isn't kept. The AI only fills in the medicine details below.</Text>
+          {photo && <Image source={{ uri: photo }} style={{ width: '100%', height: 180, borderRadius: 10 }} resizeMode="contain" />}
+          <Text style={s.muted}>The photo is kept locked with this medicine. Only you can see it, and it's never sold.</Text>
           {FIELDS.map(([k, label, hint]) => (
             <TextInput key={k} value={form[k]} onChangeText={(v) => setForm((f) => ({ ...f, [k]: v }))} placeholder={`${label}: ${hint}`}
               accessibilityLabel={label} multiline={k === 'notes'} style={[box, k === 'notes' ? { minHeight: 80, textAlignVertical: 'top' } : null]} />
@@ -98,7 +104,8 @@ export function MedsScreen({ onBack }: { onBack: () => void }) {
       {!!m.why && <Text style={s.muted}>For: {m.why}</Text>}
       {!!m.started && <Text style={s.muted}>Started {m.started}</Text>}
       {!!m.notes && <Text style={s.muted}>{m.notes}</Text>}
-      <Button label="Change" kind="secondary" onPress={() => { setForm({ ...EMPTY, ...m }); setEditing(m.id); }} />
+      {m.hasPhoto && <Text style={s.muted}>📎 Label photo saved</Text>}
+      <Button label="Change" kind="secondary" onPress={() => { setForm(Object.fromEntries(Object.keys(EMPTY).map((k) => [k, m[k as keyof MedFields] ?? ''])) as MedFields); setPhoto(null); setEditing(m.id); }} />
       <Button label={m.stoppedAt ? 'I take it again' : 'I stopped taking it'} kind="secondary" onPress={() => void stopMed(m.id, !m.stoppedAt).then(load)} />
       <Button label="Delete" kind="danger" onPress={() => Alert.alert('Delete this medicine?', 'It is deleted for good.', [
         { text: 'Cancel', style: 'cancel' },
@@ -111,7 +118,7 @@ export function MedsScreen({ onBack }: { onBack: () => void }) {
     <Page title="My medicines" onBack={onBack}>
       <Card>
         <Text style={s.body}>List what you take. Snap the pill bottle and Jax fills it in for you. It's kept locked, and you can change or delete it any time.</Text>
-        <Button label="+ Add a medicine" onPress={() => { setForm(EMPTY); setEditing('new'); }} />
+        <Button label="+ Add a medicine" onPress={() => { setForm(EMPTY); setPhoto(null); setEditing('new'); }} />
         {error && <Text style={{ color: colors.red }}>{error}</Text>}
       </Card>
       {taking.length === 0 && <Text style={s.muted}>No medicines listed yet.</Text>}

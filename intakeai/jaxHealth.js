@@ -45,6 +45,9 @@ export async function ensureJaxHealthTables(pool) {
       updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_jax_health_meds_device ON jax_health_meds(device_id, created_at);
+    ALTER TABLE jax_health_meds ADD COLUMN IF NOT EXISTS photo_enc BYTEA;    -- pill bottle label photo, sealed; never sold
+    ALTER TABLE jax_health_meds ADD COLUMN IF NOT EXISTS photo_mime TEXT;
+    ALTER TABLE jax_health_meds ADD COLUMN IF NOT EXISTS location_enc BYTEA; -- where that photo was taken, sealed; never sold
     CREATE TABLE IF NOT EXISTS jax_health_checkins (
       device_id   TEXT NOT NULL,
       answered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -163,9 +166,9 @@ export function registerJaxHealthRoutes(app, { getPool, ingestKey, codeMatches }
   app.get('/api/jax/health/meds', wrap(async (req, res) => {
     const d = await gate(req, res); if (!d) return;
     const { rows } = await d.pool.query(
-      `SELECT med_id, data_enc, stopped_at, created_at FROM jax_health_meds WHERE device_id=$1 ORDER BY stopped_at IS NOT NULL, created_at DESC LIMIT 300`, [d.id]);
+      `SELECT med_id, data_enc, stopped_at, created_at, photo_enc IS NOT NULL AS has_photo FROM jax_health_meds WHERE device_id=$1 ORDER BY stopped_at IS NOT NULL, created_at DESC LIMIT 300`, [d.id]);
     if (rows.length) await audit(d.pool, { actor: `device:${d.id}`, action: 'read', dataKind: 'medicines', deviceId: d.id, records: rows.length, detail: 'own medicine list' });
-    res.json({ meds: rows.map(r => ({ id: r.med_id, ...open(r.data_enc), stoppedAt: r.stopped_at, createdAt: r.created_at })) });
+    res.json({ meds: rows.map(r => ({ id: r.med_id, ...open(r.data_enc), hasPhoto: r.has_photo, stoppedAt: r.stopped_at, createdAt: r.created_at })) });
   }));
 
   // POST /api/jax/health/meds { name, dose, how, often, why, started, notes } — add one.
@@ -173,8 +176,11 @@ export function registerJaxHealthRoutes(app, { getPool, ingestKey, codeMatches }
     const d = await gate(req, res); if (!d) return;
     const med = cleanMed(req.body);
     if (!med.name) return res.status(400).json({ error: 'Write the name of the medicine.' });
+    const pic = await medPhoto(req.body?.photo);
+    if (pic?.error) return res.status(400).json({ error: pic.error });
     const id = randomUUID();
-    await d.pool.query(`INSERT INTO jax_health_meds (med_id, device_id, data_enc) VALUES ($1,$2,$3)`, [id, d.id, seal(med)]);
+    await d.pool.query(`INSERT INTO jax_health_meds (med_id, device_id, data_enc, photo_enc, photo_mime, location_enc) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [id, d.id, seal(med), pic ? sealBytes(pic.bytes) : null, pic ? pic.mime : null, pic?.where ? seal(pic.where) : null]);
     await audit(d.pool, { actor: `device:${d.id}`, action: 'write', dataKind: 'medicines', deviceId: d.id, detail: 'medicine added' });
     res.json({ ok: true, id });
   }));
@@ -184,10 +190,24 @@ export function registerJaxHealthRoutes(app, { getPool, ingestKey, codeMatches }
     const d = await gate(req, res); if (!d) return;
     const med = cleanMed(req.body);
     if (!med.name) return res.status(400).json({ error: 'Write the name of the medicine.' });
-    const r = await d.pool.query(`UPDATE jax_health_meds SET data_enc=$3, updated_at=NOW() WHERE device_id=$1 AND med_id=$2`, [d.id, String(req.params.id), seal(med)]);
+    const pic = await medPhoto(req.body?.photo);
+    if (pic?.error) return res.status(400).json({ error: pic.error });
+    const r = pic
+      ? await d.pool.query(`UPDATE jax_health_meds SET data_enc=$3, photo_enc=$4, photo_mime=$5, location_enc=$6, updated_at=NOW() WHERE device_id=$1 AND med_id=$2`,
+        [d.id, String(req.params.id), seal(med), sealBytes(pic.bytes), pic.mime, pic.where ? seal(pic.where) : null])
+      : await d.pool.query(`UPDATE jax_health_meds SET data_enc=$3, updated_at=NOW() WHERE device_id=$1 AND med_id=$2`, [d.id, String(req.params.id), seal(med)]);
     if (!r.rowCount) return res.status(404).json({ error: 'Not found' });
     await audit(d.pool, { actor: `device:${d.id}`, action: 'write', dataKind: 'medicines', deviceId: d.id, detail: 'medicine changed' });
     res.json({ ok: true });
+  }));
+
+  // GET /api/jax/health/meds/:id/photo — the person's own pill bottle photo back.
+  app.get('/api/jax/health/meds/:id/photo', wrap(async (req, res) => {
+    const d = await gate(req, res); if (!d) return;
+    const { rows } = await d.pool.query(`SELECT photo_enc, photo_mime FROM jax_health_meds WHERE device_id=$1 AND med_id=$2`, [d.id, String(req.params.id)]);
+    if (!rows[0]?.photo_enc) return res.status(404).json({ error: 'Not found' });
+    await audit(d.pool, { actor: `device:${d.id}`, action: 'read', dataKind: 'medicines', deviceId: d.id, detail: 'own pill bottle photo' });
+    res.json({ photo: `data:${rows[0].photo_mime};base64,${openBytes(rows[0].photo_enc).toString('base64')}` });
   }));
 
   // POST /api/jax/health/meds/:id/stop { stopped: true|false } — "I stopped taking it" (or undo).
@@ -210,9 +230,10 @@ export function registerJaxHealthRoutes(app, { getPool, ingestKey, codeMatches }
   }));
 
   // POST /api/jax/health/meds/read-label { photo } — the AI reads a pill bottle
-  // label and fills in the form. Nothing is saved: the person checks the answer
-  // and taps Save. The photo is thrown away, and the AI is told to leave out the
-  // patient's name, the pharmacy, addresses, phone numbers and the Rx number.
+  // label and fills in the form. Nothing is saved here: the person checks the
+  // answer and taps Save, which sends the photo again to be kept (sealed, never
+  // sold). The AI is told to leave the patient's name, pharmacy, addresses,
+  // phone numbers and Rx number out of the form fields.
   app.post('/api/jax/health/meds/read-label', wrap(async (req, res) => {
     const d = await gate(req, res); if (!d) return;
     const m = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body?.photo || ''));
@@ -224,6 +245,20 @@ export function registerJaxHealthRoutes(app, { getPool, ingestKey, codeMatches }
     if (!fields) return res.status(503).json({ error: "Couldn't read the label right now. Type it in instead." });
     res.json({ med: fields });
   }));
+}
+
+// Pill bottle label photo (optional): the label has the person's name, doctor,
+// pharmacy and Rx number, so it is kept sealed, only shown back to that person,
+// and never sold. Location is read first (kept sealed), then hidden file data removed.
+async function medPhoto(photo) {
+  if (!photo) return null;
+  const m = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(String(photo));
+  if (!m) return { error: 'The photo must be a JPEG or PNG picture.' };
+  const bytes = Buffer.from(m[2], 'base64');
+  if (bytes.length > MAX_PHOTO) return { error: 'The photo is too big (4 MB at most).' };
+  const where = await readLocation(bytes, m[1]);
+  const clean = await cleanPhoto(bytes, m[1]);
+  return { ...clean, where };
 }
 
 const MED_FIELDS = { name: 120, dose: 120, how: 300, often: 200, why: 300, started: 10, notes: 1000 };
