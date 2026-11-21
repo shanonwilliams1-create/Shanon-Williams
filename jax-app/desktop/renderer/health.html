@@ -31,10 +31,18 @@
       const KINDS = [['visit', 'Doctor visit'], ['diagnosis', 'Something new found'], ['medicine', 'New or changed medicine'], ['test', 'Test results'], ['other', 'Something else']];
       const kindName = (k) => (KINDS.find(([v]) => v === k) || [0, k])[1];
       let photo = null;
+      let flashMsg = null;
 
       async function load() {
         const r = await window.jaxHealth.get();
         view.textContent = '';
+        if (flashMsg) {
+          const fb = el('p', null, flashMsg.text);
+          fb.style.fontWeight = '700'; fb.style.fontSize = '16px'; fb.style.padding = '10px 14px';
+          fb.style.borderRadius = '8px'; fb.style.margin = '0 0 10px';
+          fb.style.background = flashMsg.ok ? '#1f7a3d' : '#9a1c1c'; fb.style.color = '#fff';
+          view.appendChild(fb); flashMsg = null;
+        }
         if (r.error) return view.appendChild(el('p', 'err', `Could not load: ${r.error}`));
         // "Why we ask": Shanon's note, folded until clicked; can be read aloud.
         if (r.letter) {
@@ -88,8 +96,8 @@
           save.disabled = true;
           const res = await window.jaxHealth.add({ who: who.value, kind: kind.value, visitDate: date.value, text: text.value.trim(), photo });
           save.disabled = false;
-          if (res.error) { msg.className = 'err'; msg.textContent = res.error; return; }
-          photo = null; load();
+          if (res.error) { msg.className = 'err'; msg.textContent = 'Not added — ' + res.error; return; }
+          photo = null; flashMsg = { ok: true, text: '✓ Added to My health' }; load();
         };
         f.appendChild(save); f.appendChild(msg);
         view.appendChild(medsCard(r)); // medicines first
@@ -138,13 +146,14 @@
         };
         const save = el('button', 'go', 'Save medicine');
         save.onclick = async () => {
-          if (!inputs.name.value.trim()) { msg.className = 'err'; msg.textContent = 'Write the name of the medicine.'; return; }
+          if (!inputs.name.value.trim()) { msg.className = 'err'; msg.textContent = 'Not added — write the medicine name first.'; return; }
           save.disabled = true;
           const v = { who: who.value, photo: medPhoto }; MED.forEach(([k]) => { v[k] = inputs[k].value.trim(); });
           const res = await window.jaxHealth.addMed(v);
           save.disabled = false;
-          if (res.error) { msg.className = 'err'; msg.textContent = res.error; return; }
+          if (res.error) { msg.className = 'err'; msg.textContent = 'Not added — ' + res.error; return; }
           if (medPhoto && res.photoKept === false) alert("Saved without the photo: Jax couldn't black out every name and number on that label for sure. The medicine details are saved.");
+          flashMsg = { ok: true, text: '✓ Added: ' + v.name };
           load();
         };
         c.appendChild(save); c.appendChild(msg); box.appendChild(c);

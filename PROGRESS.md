@@ -1,6 +1,9 @@
 # PROGRESS
 
-_Last updated: 2026-11-20 — Jax computer v1.8.0 built and installed on the Windows PC (merged into main)._
+_Last updated: 2026-11-21 — Jax computer v2.1.1: clear "✓ Added" / "Not added" confirmation when saving a medicine or health entry (code on branch claude/gifted-cray-wix3bk; needs merge + PC rebuild to take effect)._
+
+**Change-log (newest first)**
+- 2026-11-21 — Computer v2.1.1 (`jax-app/desktop/renderer/health.html`): saving a medicine or a health entry now shows an unmistakable green **"✓ Added"** banner at the top of the My health window, and failures show a red **"Not added — …"** message. Before, a successful save just silently reloaded the form, so the owner couldn't tell if it worked. Version bumped 2.1.0 → 2.1.1. Not yet built/installed on the PC; not yet merged to main.
 
 This repo holds several projects. Status below is per project.
 
