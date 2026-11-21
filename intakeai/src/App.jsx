@@ -41,6 +41,7 @@ import AdvertisePage from './pages/AdvertisePage.jsx';
 import JaxPage from './pages/JaxPage.jsx';
 import JaxFamilyPage from './pages/JaxFamilyPage.jsx';
 import JaxVerifyPage from './pages/JaxVerifyPage.jsx';
+import JaxOwnerPage from './pages/JaxOwnerPage.jsx';
 
 export default function App() {
   return (
@@ -68,6 +69,7 @@ export default function App() {
         <Route path="/jax"            element={<JaxPage />} />
         <Route path="/jax/family"     element={<JaxFamilyPage />} />
         <Route path="/jax/admin/verify" element={<JaxVerifyPage />} />
+        <Route path="/jax/admin/members" element={<JaxOwnerPage />} />
         <Route path="/advertise"       element={<AdvertisePage />} />
         <Route path="/refer"          element={<ReferralPage />} />
         <Route path="/order-cover"    element={<CoverOrderPage />} />
