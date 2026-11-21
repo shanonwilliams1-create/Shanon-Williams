@@ -501,6 +501,9 @@ registerJaxGuards(app);
 
 // Brantvale Jax phone app sends up to 500 events per request (~150 KB), over
 // the default 100 KB limit. Must be registered before the global parser.
+// Health photos (visit summaries, pill bottle labels) are up to 4 MB, which is
+// about 5.5 MB once sent as text; give those routes room.
+app.use('/api/jax/health', express.json({ limit: '6mb' }));
 app.use('/api/jax', express.json({ limit: '2mb' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: false })); // Twilio webhooks send form-encoded POST

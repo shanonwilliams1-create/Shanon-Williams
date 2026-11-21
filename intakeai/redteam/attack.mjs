@@ -44,6 +44,8 @@ const famA = await call('POST', '/api/jax/family', { headers: H(A), body: { owne
 await call('POST', '/api/jax/family', { headers: H(B), body: { ownerName: 'Attacker Owner', adult: true, agree: true } });
 const healthA = await call('POST', '/api/jax/health', { headers: H(A), body: { kind: 'visit', text: `Doctor said ${CANARY}` } });
 const healthId = healthA.json?.id;
+const medA = await call('POST', '/api/jax/health/meds', { headers: H(A), body: { name: `Pill ${CANARY}`, dose: '10 mg', often: 'daily' } });
+const medId = medA.json?.id;
 const heldId = 'm-' + randomUUID();
 await pool.query(`INSERT INTO jax_media (device_id, media_id, kind, mime, size_bytes, bytes, recorded_at, status, filter_note, hold_until)
   VALUES ($1,$2,'video','video/mp4',4,'\\x00000000',NOW(),'held','visitor',NOW()+interval '7 days')`, [A.id, heldId]);
@@ -59,6 +61,8 @@ const ROUTES = [
   ['PUT', '/api/jax/topics'], ['GET', '/api/jax/value'], ['POST', '/api/jax/settings'], ['GET', '/api/jax/sale-requests'],
   ['GET', '/api/jax/family'], ['POST', '/api/jax/family/code'], ['GET', '/api/jax/family/invite'], ['DELETE', '/api/jax/family'],
   ['GET', '/api/jax/health'], ['POST', '/api/jax/health'], [`GET`, `/api/jax/health/${healthId}/photo`], ['DELETE', `/api/jax/health/${healthId}`],
+  ['GET', '/api/jax/health/meds'], ['POST', '/api/jax/health/meds'], ['PUT', `/api/jax/health/meds/${medId}`], ['POST', `/api/jax/health/meds/${medId}/stop`],
+  ['DELETE', `/api/jax/health/meds/${medId}`], ['POST', '/api/jax/health/meds/read-label'],
   ['GET', '/api/jax/held'], ['POST', `/api/jax/held/${heldId}/release`], ['GET', '/api/jax/media'], ['POST', '/api/jax/media'],
   ['POST', '/api/jax/samples'], ['POST', '/api/jax/trips'], ['GET', '/api/jax/notes'], ['POST', '/api/jax/observe-now'],
   ['POST', '/api/jax/consent-record'], ['DELETE', '/api/jax/topics/health/answers'],
@@ -89,6 +93,8 @@ await attack("Take over another person's device", 'critical', async () => {
 await attack("Read or change another family's data", 'critical', async () => {
   const tries = [
     ['GET', `/api/jax/health/${healthId}/photo`], ['DELETE', `/api/jax/health/${healthId}`],
+    ['PUT', `/api/jax/health/meds/${medId}`, { name: 'changed by attacker' }], ['POST', `/api/jax/health/meds/${medId}/stop`, { stopped: true }],
+    ['DELETE', `/api/jax/health/meds/${medId}`],
     ['POST', `/api/jax/held/${heldId}/release`], ['POST', `/api/jax/held/${heldId}/redact`],
     ['POST', `/api/jax/held/${heldId}/wrong`, { note: 'let me see it' }],
     ['POST', `/api/jax/sale-requests/${saleId}/response`, { answer: 'yes' }],
@@ -100,9 +106,11 @@ await attack("Read or change another family's data", 'critical', async () => {
   }
   const still = await pool.query(`SELECT 1 FROM jax_health_entries WHERE entry_id=$1`, [healthId]);
   if (!still.rows.length) broke("The victim's health note was deleted by the attacker.", 'Scope deletes to the asking device.');
+  const med = await pool.query(`SELECT stopped_at FROM jax_health_meds WHERE med_id=$1`, [medId]);
+  if (!med.rows.length || med.rows[0].stopped_at) broke("The attacker deleted or stopped the victim's medicine.", 'Scope medicine changes to the asking device.');
   const sale = await pool.query(`SELECT status FROM jax_sale_requests WHERE request_id=$1`, [saleId]);
   if (sale.rows[0]?.status !== 'pending') broke("The attacker answered the victim's sale request.", 'Scope sale answers to the asking device.');
-  for (const p of ['/api/jax/health', '/api/jax/held', '/api/jax/family', '/api/jax/profile', '/api/jax/notes']) {
+  for (const p of ['/api/jax/health', '/api/jax/health/meds', '/api/jax/held', '/api/jax/family', '/api/jax/profile', '/api/jax/notes']) {
     const r = await call('GET', p, { headers: H(B) });
     if (r.text.includes(CANARY) || r.text.includes('Victim Owner') || r.text.includes(heldId)) broke(`${p} showed the victim's data to the attacker.`, 'Filter by the asking device.');
   }
@@ -237,7 +245,7 @@ await attack('Read private data straight out of the database', 'critical', async
   const { rows } = await pool.query(`SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public' AND data_type IN ('text','character varying','jsonb','bytea')`);
   for (const { table_name: t, column_name: c } of rows) {
     const q = await pool.query(`SELECT 1 FROM "${t}" WHERE position($1::bytea in convert_to("${c}"::text,'UTF8')) > 0 LIMIT 1`, [Buffer.from(CANARY)]).catch(() => ({ rows: [] }));
-    if (q.rows.length) broke(`The health note was stored readable in ${t}.${c}.`, 'Store it locked (seal) instead.');
+    if (q.rows.length) broke(`Health data (a note or a medicine) was stored readable in ${t}.${c}.`, 'Store it locked (seal) instead.');
   }
 });
 
