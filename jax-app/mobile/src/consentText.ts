@@ -2,6 +2,7 @@
 export const CONSENT_TEXT = {
   "version": "2.0",
   "readingWordsPerMinute": 110,
+  "maxWaitSeconds": 45,
   "note": {
     "id": "note",
     "title": "A note from Shanon",

@@ -17,7 +17,7 @@ const PARTS: Part[] = [
   ...CONSENT_TEXT.sections.map((sec) => ({ id: sec.id, title: sec.title, body: Array.isArray(sec.body) ? (sec.body as readonly string[]) : (sec.body as { phone: readonly string[] }).phone })),
 ];
 const pace = (body: readonly string[]) =>
-  Math.max(4, Math.round((body.join(' ').split(/\s+/).filter(Boolean).length / CONSENT_TEXT.readingWordsPerMinute) * 60));
+  Math.min(CONSENT_TEXT.maxWaitSeconds, Math.max(4, Math.round((body.join(' ').split(/\s+/).filter(Boolean).length / CONSENT_TEXT.readingWordsPerMinute) * 60)));
 
 export function ConsentScreen({ onBack, onAgree }: { onBack: () => void; onAgree: (r: ConsentReadRecord) => Promise<void> }) {
   const [i, setI] = useState(0);

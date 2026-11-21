@@ -20,7 +20,8 @@ const parts = (kind) => [
 ];
 // Least time a part must be open: half of a slow reading pace (the apps hold
 // "Next" for the full pace; this only rejects records that skipped through).
-export const minSeconds = (w) => Math.max(3, Math.round((w / CONSENT_TEXT.readingWordsPerMinute) * 60 * 0.5));
+// No part ever waits more than maxWaitSeconds (45), however long it is.
+export const minSeconds = (w) => Math.max(3, Math.round(Math.min(CONSENT_TEXT.maxWaitSeconds || 45, (w / CONSENT_TEXT.readingWordsPerMinute) * 60) * 0.5));
 
 // Returns { record } (cleaned) or { error }.
 export function checkConsentRecord(rec, kind) {

@@ -42,7 +42,7 @@
       const canSpeak = 'speechSynthesis' in window;
       const words = (paras) => paras.join(' ').split(/\s+/).filter(Boolean).length;
       let pace = (paras) => // "let" only so tests can shorten the wait
-        Math.max(4, Math.round((words(paras) / T.readingWordsPerMinute) * 60));
+        Math.min(T.maxWaitSeconds || 45, Math.max(4, Math.round((words(paras) / T.readingWordsPerMinute) * 60)));
       const stopSpeaking = () => { if (canSpeak) speechSynthesis.cancel(); };
       const leavePart = () => { if (i < parts.length) log[i].seconds += Math.round((Date.now() - opened) / 1000); stopSpeaking(); clearInterval(timer); };
 

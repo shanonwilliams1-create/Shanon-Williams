@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import TEXT from '../data/jaxConsentText.json';
 
 const words = (paras) => paras.join(' ').split(/\s+/).filter(Boolean).length;
-const paceSeconds = (paras) => Math.max(4, Math.round((words(paras) / TEXT.readingWordsPerMinute) * 60));
+const paceSeconds = (paras) => Math.min(TEXT.maxWaitSeconds || 45, Math.max(4, Math.round((words(paras) / TEXT.readingWordsPerMinute) * 60)));
 
 export function consentParts(kind) {
   return [
