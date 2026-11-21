@@ -40,6 +40,7 @@ export async function startTarget(port = Number(process.env.REDTEAM_PORT || 4777
   // Same order as production (server.js): proxy trust, guards, then body limits.
   app.set('trust proxy', 1);
   registerJaxGuards(app);
+  app.use('/api/jax/health', express.json({ limit: '6mb' }));
   app.use('/api/jax', express.json({ limit: '2mb' }));
   app.use(express.json());
   const o = { getPool: () => pool, ingestKey: () => INGEST_KEY, adminKey: () => ADMIN_KEY, codeMatches };

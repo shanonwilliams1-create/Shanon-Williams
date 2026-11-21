@@ -8,6 +8,7 @@ import { ActivityIndicator, Alert, Image, Text, TextInput, View } from 'react-na
 import * as ImagePicker from 'expo-image-picker';
 import { addHealth, answerHealthCheckin, deleteHealth, fetchHealth, fetchTopics, healthCheckin, setTopic, type HealthEntry } from '../study';
 import { Button, Card, Page, colors, s } from '../ui';
+import { MedsScreen } from './MedsScreen';
 
 const KINDS: [string, string][] = [
   ['visit', 'Doctor visit'],
@@ -30,6 +31,7 @@ export function HealthScreen({ onBack }: { onBack: () => void }) {
   const [photo, setPhoto] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showMeds, setShowMeds] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -93,8 +95,11 @@ export function HealthScreen({ onBack }: { onBack: () => void }) {
     );
   }
 
+  if (showMeds) return <MedsScreen onBack={() => setShowMeds(false)} />;
+
   return (
     <Page title="My health" onBack={onBack}>
+      <Button label="💊 My medicines" onPress={() => setShowMeds(true)} />
       {due && (
         <Card>
           <Text style={[s.body, { fontWeight: '700', fontSize: 18 }]}>Did you see a doctor this month? Anything new?</Text>
