@@ -17,6 +17,7 @@ import { ensureJaxStudyTables, registerJaxStudyRoutes } from './jaxStudy.js';
 import { ensureJaxMediaTables, registerJaxMediaRoutes } from './jaxMedia.js';
 import { ensureJaxDataTables, registerJaxDataRoutes } from './jaxData.js';
 import { ensureJaxAgentTables, registerJaxAgentRoutes } from './jaxAgents.js';
+import { registerJaxWorkupRoutes } from './jaxWorkup.js';
 import { ensureJaxFamilyTables, registerJaxFamilyRoutes } from './jaxFamily.js';
 import { registerJaxNotesRoutes } from './jaxNotes.js';
 import { registerJaxHeldRoutes } from './jaxHeld.js';
@@ -37464,6 +37465,7 @@ registerJaxDataRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_
 registerJaxFamilyRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
 registerJaxNotesRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxHeldRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
+registerJaxWorkupRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxConsentRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxHealthRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxContactRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
