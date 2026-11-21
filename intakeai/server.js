@@ -23,7 +23,7 @@ import { registerJaxNotesRoutes } from './jaxNotes.js';
 import { registerJaxHeldRoutes } from './jaxHeld.js';
 import { ensureJaxConsentTable, registerJaxConsentRoutes } from './jaxConsent.js';
 import { ensureJaxHealthTables, registerJaxHealthRoutes } from './jaxHealth.js';
-import { ensureJaxObserverTables, registerJaxObserverRoutes, startJaxObserver } from './jaxObserver.js';
+import { ensureJaxObserverTables, registerJaxObserverRoutes, startJaxObserver, startJaxManager } from './jaxObserver.js';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { ensureAuditTable, encryptionReady, seal as jaxSeal } from './jaxSecure.js';
 import { registerJaxGuards } from './jaxGuard.js';
@@ -37472,6 +37472,7 @@ registerJaxContactRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGE
 registerJaxFeedbackRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
 registerJaxObserverRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, makeDeviceAuth: makeJaxDeviceAuth, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
 startJaxObserver(() => dbPool);
+startJaxManager(() => dbPool);
 registerJaxAgentRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
 
 // ── Static frontend ───────────────────────────────────────────────────────────

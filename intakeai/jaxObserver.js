@@ -516,6 +516,124 @@ export async function markupBatch(pool, limit = 5) {
   return tally;
 }
 
+// ── Manager agent ────────────────────────────────────────────────────────────
+// Oversees the markup workers: on a timer it marks up a batch of clean items,
+// and declares a "set" ready each time the marked-up count crosses SET_SIZE.
+// Idles when nothing is clean to process; pauses itself when markups start
+// failing (usually the API budget is spent) so it doesn't thrash.
+const SET_SIZE = Number(process.env.JAX_SET_SIZE || 100);
+let managerPaused = false, managerBusy = false, lastManager = null;
+async function ensureSetsTable(pool) {
+  await pool.query(`CREATE TABLE IF NOT EXISTS jax_sets (set_no INT PRIMARY KEY, item_count INT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+}
+async function managerTick(pool) {
+  if (!pool || managerBusy || managerPaused) return;
+  managerBusy = true;
+  try {
+    await ensureSetsTable(pool);
+    const res = await markupBatch(pool, 10);
+    if ((res.done || 0) === 0 && (res.failed || 0) > 0) {
+      managerPaused = true;
+      console.warn('[jax] manager paused — markups failing (API budget spent?)');
+    }
+    const { rows: [c] } = await pool.query(`SELECT COUNT(*)::int n FROM jax_markup`);
+    const marked = c.n || 0, ready = Math.floor(marked / SET_SIZE);
+    const { rows: [m] } = await pool.query(`SELECT COALESCE(MAX(set_no),0)::int mx FROM jax_sets`);
+    for (let k = (m.mx || 0) + 1; k <= ready; k++) {
+      await pool.query(`INSERT INTO jax_sets (set_no, item_count) VALUES ($1,$2) ON CONFLICT (set_no) DO NOTHING`, [k, SET_SIZE]);
+      console.log(`[jax] MANAGER: SET ${k} READY — ${SET_SIZE} items marked up`);
+    }
+    lastManager = { at: new Date().toISOString(), marked, setsReady: ready, lastBatch: res, paused: managerPaused };
+  } catch (e) {
+    console.error('[jax] manager tick', e.message);
+  } finally {
+    managerBusy = false;
+  }
+}
+export function startJaxManager(getPool) {
+  setInterval(() => managerTick(getPool()).catch(e => console.error('[jax] manager', e.message)), 2 * 60 * 1000).unref();
+}
+export function resumeManager() { managerPaused = false; }
+export async function managerStatus(pool) {
+  if (!pool) return { error: 'no db' };
+  await ensureSetsTable(pool);
+  const one = async sql => { try { return (await pool.query(sql)).rows[0]?.n || 0; } catch { return 0; } };
+  const marked = await one(`SELECT COUNT(*)::int n FROM jax_markup`);
+  const cleanReady = await one(`SELECT COUNT(*)::int n FROM jax_media WHERE status='clean' AND bytes IS NOT NULL AND NOT EXISTS (SELECT 1 FROM jax_markup k WHERE k.device_id=jax_media.device_id AND k.media_id=jax_media.media_id)`);
+  const pendingSafety = await one(`SELECT COUNT(*)::int n FROM jax_media WHERE status='pending'`);
+  const high = await one(`SELECT COUNT(*)::int n FROM jax_markup WHERE value_tier='high'`);
+  const { rows: sets } = await pool.query(`SELECT set_no, item_count, created_at FROM jax_sets ORDER BY set_no`);
+  return { markedUp: marked, highValue: high, cleanWaitingForMarkup: cleanReady, stillInSafetyCheck: pendingSafety, setSize: SET_SIZE, setsReady: sets.length, sets, paused: managerPaused, last: lastManager };
+}
+
+const MANAGER_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — Manager</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(18px,env(safe-area-inset-left)) 18px 60px}
+  .card{max-width:600px;margin:24px auto;background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:22px}
+  h1{font-size:1.5rem;margin:0 0 6px;color:#103D3A}
+  p{color:#566562;line-height:1.5}
+  label{display:block;font-weight:700;margin:16px 0 6px}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  button{margin-top:14px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+  .tile{background:#F4F0E6;border:1px solid #E4DDCE;border-radius:12px;padding:12px}
+  .tile .n{font-size:1.5rem;font-weight:800;color:#103D3A}
+  .tile .l{font-size:.82rem;color:#566562}
+  .sets{margin-top:16px}
+  .set{background:#103D3A;color:#fff;border-radius:10px;padding:10px 12px;margin:6px 0;font-weight:700}
+  .paused{color:#9a1c1c;font-weight:700;margin-top:12px}
+  .err{color:#9a1c1c;font-weight:700;margin-top:12px}
+  #out{display:none;margin-top:8px}
+  .sub{color:#7a857f;font-size:.82rem;margin-top:14px}
+</style></head><body>
+<div class="card">
+  <h1>Manager</h1>
+  <p>The manager runs the markup workers through your data and calls a <b>set</b> ready every ${'$' + '{setSizePlaceholder}'} items. This page refreshes on its own.</p>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="owner code">
+  <button id="go">Show manager</button>
+  <div id="err" class="err" style="display:none"></div>
+  <div id="out">
+    <div class="grid">
+      <div class="tile"><div class="n" id="marked">0</div><div class="l">Marked up</div></div>
+      <div class="tile"><div class="n" id="sets">0</div><div class="l">Sets ready</div></div>
+      <div class="tile"><div class="n" id="high">0</div><div class="l">Rare / high value</div></div>
+      <div class="tile"><div class="n" id="waiting">0</div><div class="l">Waiting for markup</div></div>
+      <div class="tile"><div class="n" id="safety">0</div><div class="l">In safety check</div></div>
+    </div>
+    <div class="sets" id="setlist"></div>
+    <div class="paused" id="paused" style="display:none">Manager paused — markups are failing (the API budget is likely spent). <button id="resume" style="margin-top:8px">Resume</button></div>
+    <div class="sub" id="last"></div>
+  </div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),err=document.getElementById('err'),out=document.getElementById('out'),timer=null;
+async function refresh(){
+  var code=codeEl.value.trim();
+  if(!code){err.textContent='Enter your code first.';err.style.display='block';return;}
+  try{
+    var r=await fetch('/api/jax/admin/manager',{headers:{'X-Jax-Admin':code}});
+    var j=await r.json();
+    if(!r.ok){err.textContent=j.error||('Error '+r.status);err.style.display='block';return;}
+    err.style.display='none';out.style.display='block';
+    document.getElementById('marked').textContent=j.markedUp||0;
+    document.getElementById('sets').textContent=j.setsReady||0;
+    document.getElementById('high').textContent=j.highValue||0;
+    document.getElementById('waiting').textContent=j.cleanWaitingForMarkup||0;
+    document.getElementById('safety').textContent=j.stillInSafetyCheck||0;
+    var sl=document.getElementById('setlist');sl.innerHTML='';
+    (j.sets||[]).forEach(function(s){var d=document.createElement('div');d.className='set';d.textContent='\\u2713 Set '+s.set_no+' \\u2014 '+s.item_count+' items ready';sl.appendChild(d);});
+    document.getElementById('paused').style.display=j.paused?'block':'none';
+    document.getElementById('last').textContent=j.last?('Last run: '+j.last.at+' \\u00b7 batch: '+(j.last.lastBatch? (j.last.lastBatch.done+' done, '+j.last.lastBatch.failed+' failed'):'-')):'';
+  }catch(e){err.textContent=''+e;err.style.display='block';}
+}
+document.getElementById('go').onclick=function(){refresh();if(timer)clearInterval(timer);timer=setInterval(refresh,10000);};
+document.addEventListener('click',function(e){ if(e.target&&e.target.id==='resume'){ fetch('/api/jax/admin/manager/resume',{method:'POST',headers:{'X-Jax-Admin':codeEl.value.trim()}}).then(refresh); }});
+</script></body></html>`.replace('${setSizePlaceholder}', String(SET_SIZE));
+
 // POST /api/jax/observe-now — a family computer asks the observer to run now
 // instead of waiting for its 10-minute timer (still under the daily limit).
 export function registerJaxObserverRoutes(app, { getPool, ingestKey, codeMatches, makeDeviceAuth, adminKey }) {
@@ -539,7 +657,17 @@ export function registerJaxObserverRoutes(app, { getPool, ingestKey, codeMatches
     } catch (e) { console.error('[jax] markup read', e.message); if (!res.headersSent) res.status(500).json({ error: 'Server error' }); }
   });
   // The markup viewer page (enter code, trigger a batch, see the results).
-  app.get('/jax/markup', (_req, res) => res.type('html').send(MARKUP_PAGE_HTML));
+  app.get('/jax/markup', (_req, res) => res.set('Cache-Control', 'no-store').type('html').send(MARKUP_PAGE_HTML));
+
+  // Manager: status, resume, and its page.
+  app.get('/api/jax/admin/manager', async (req, res) => {
+    try { if (!owner(req, res)) return; res.json(await managerStatus(getPool())); }
+    catch (e) { console.error('[jax] manager status', e.message); if (!res.headersSent) res.status(500).json({ error: 'Server error' }); }
+  });
+  app.post('/api/jax/admin/manager/resume', (req, res) => {
+    if (!owner(req, res)) return; resumeManager(); res.json({ ok: true, paused: false });
+  });
+  app.get('/jax/manager', (_req, res) => res.set('Cache-Control', 'no-store').type('html').send(MANAGER_PAGE_HTML));
 
   app.post('/api/jax/observe-now', async (req, res) => {
     try {
