@@ -43,21 +43,26 @@ export function registerJaxWorkupRoutes(app, { getPool, ingestKey, codeMatches }
     const medicines = Number((await one(`SELECT COUNT(*)::int AS n FROM jax_health_meds WHERE device_id=$1`)).n || 0);
     const aboutMe = ((await rows(`SELECT 1 FROM jax_contacts WHERE device_id=$1 LIMIT 1`)).length > 0);
 
-    // Kept media, split into photos vs clips (video/sound).
-    const media = await rows(`SELECT kind, status, COUNT(*)::int AS n FROM jax_media WHERE device_id=$1 GROUP BY 1,2`);
-    let photos = 0, clips = 0, held = 0, mediaTotal = 0;
+    // Kept media, split into photos vs clips, and weighted by the AI's value
+    // rating (rare/odd = high, common = low). The weight is what makes "odd shit
+    // is high value" show up in the estimate.
+    const TIER_WEIGHT = { high: 3, normal: 1, low: 0.3 };
+    const media = await rows(`SELECT kind, status, COALESCE(value_tier,'normal') AS tier, COUNT(*)::int AS n FROM jax_media WHERE device_id=$1 GROUP BY 1,2,3`);
+    let photos = 0, clips = 0, held = 0, mediaTotal = 0, highValue = 0, lowValue = 0, mediaCents = 0;
     for (const m of media) {
       const n = Number(m.n || 0); mediaTotal += n;
       if (m.status === 'held') held += n;
       if (m.status !== 'clean') continue;
-      if (String(m.kind).toLowerCase() === 'photo') photos += n; else clips += n;
+      const isPhoto = String(m.kind).toLowerCase() === 'photo';
+      if (isPhoto) photos += n; else clips += n;
+      if (m.tier === 'high') highValue += n; else if (m.tier === 'low') lowValue += n;
+      mediaCents += n * (isPhoto ? VALUE_CENTS.photo : VALUE_CENTS.clip) * (TIER_WEIGHT[m.tier] ?? 1);
     }
 
     const cents =
       events * VALUE_CENTS.event +
       answered * VALUE_CENTS.answer +
-      photos * VALUE_CENTS.photo +
-      clips * VALUE_CENTS.clip +
+      mediaCents +
       samples * VALUE_CENTS.sample +
       trips * VALUE_CENTS.trip +
       healthEntries * VALUE_CENTS.healthEntry +
@@ -81,7 +86,7 @@ export function registerJaxWorkupRoutes(app, { getPool, ingestKey, codeMatches }
       },
       paidSoFarCents: 0, // real money paid; stays 0 until payouts exist
       completion: { percent, items },
-      counts: { events, answered, skipped, photos, clips, held, samples, trips, healthEntries, medicines },
+      counts: { events, answered, skipped, photos, clips, held, highValue, lowValue, samples, trips, healthEntries, medicines },
     });
   }));
 }

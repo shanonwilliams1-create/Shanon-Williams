@@ -120,7 +120,7 @@ export type Workup = {
   estimate: { cents: number; dollars: number; note: string };
   paidSoFarCents: number;
   completion: { percent: number; items: { key: string; label: string; done: boolean; hint: string }[] };
-  counts: { events: number; answered: number; skipped: number; photos: number; clips: number; held: number; samples: number; trips: number; healthEntries: number; medicines: number };
+  counts: { events: number; answered: number; skipped: number; photos: number; clips: number; held: number; highValue: number; lowValue: number; samples: number; trips: number; healthEntries: number; medicines: number };
 };
 export const fetchWorkup = () => call<Workup>('GET', '/me/workup');
 // My medicines (Health topic on). Fields are all plain text; started is YYYY-MM-DD or ''.

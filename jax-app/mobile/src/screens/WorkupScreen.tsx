@@ -20,6 +20,7 @@ export function WorkupScreen({ onBack }: { onBack: () => void }) {
   if (!w) return <Page title="Your data" onBack={onBack}><ActivityIndicator /></Page>;
 
   const rows: [string, number][] = [
+    ['⭐ High-value items (rare/odd)', w.counts.highValue],
     ['Questions answered', w.counts.answered],
     ['Photos kept', w.counts.photos],
     ['Clips kept', w.counts.clips],
