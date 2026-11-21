@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-11-20 — Jax computer v1.8.0 built and installed on the Windows PC (merged into main)._
+_Last updated: 2026-11-21 — Jax computer v2.1.0 built and installed on the Windows PC._
 
 This repo holds several projects. Status below is per project.
 
@@ -23,7 +23,7 @@ This repo holds several projects. Status below is per project.
 - `desktop/` — Windows computer app (Electron tray app)
 
 **Jax computer version (Windows)**
-- v1.8.0 installer built and installed on the Windows PC (`BrantvaleJax-Setup-1.8.0.exe`); installed app reports 1.8.0. Built from branch `claude/charming-tesla-nlk74q`; its server changes (question pool, settings) are not on main or Railway yet. Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
+- v2.1.0 installer built and installed on the Windows PC (`BrantvaleJax-Setup-2.1.0.exe`) from main; installed app reports 2.1.0. Waiting for the owner to read through and agree to agreement v2.4 (saved consent was 1.1). Family is set up with 3 people and a clip has recorded. Earlier v1.1.0: consent screen, tray app, tracks which app is in front, idle/away, lock/unlock, startup/shutdown, sleep/wake
 - Syncs to the same Railway backend as the phone every 15 minutes
 - Owner collection view shows the device platform (android/windows)
 - v1.3.0 code (includes the unreleased 1.2.0 camera/mic recording) adds **family recording**:
@@ -193,6 +193,7 @@ This repo holds several projects. Status below is per project.
 - **Blur/cut out non-consenting people and voices instead of deleting** (match against family faces/voiceprints): legal question first. Texas biometric law (CUBI) names face geometry and voiceprints. Ask a free clinic (Texas A&M Entrepreneurship Law Clinic, UT Austin clinic, Texas Lawyers for Texas Veterans) before building.
 
 ## Change log
+- 2026-11-21 — Built and installed Jax computer v2.1.0 on the Windows PC from main (read-through consent v2.4, My health with medicines, Ideas & problems, health letter). Installed app reports 2.1.0; ffmpeg included; family kept. Collection waits until the owner agrees to v2.4.
 - 2026-11-21 — Health letter on the website: https://intakeai-production.up.railway.app/jax/why-health (Read it to me), linked from the /jax page. sync.js also writes `intakeai/src/data/whyHealth.json`.
 - 2026-11-21 — Health letter approved by owner (keeps "Army veteran" and "bipolar") and now in the apps: phone My health → "Why we ask (a note from Shanon)" with Read it to me; computer My health window has the same note (fold-out, Read it to me). Source stays `jax-app/consent/why-health-data.md`; `node jax-app/consent/sync.js` copies it into `mobile/src/whyHealth.ts` and `desktop/src/why-health.json`. Tested on the computer under xvfb.
 - 2026-11-21 — Owner applied tonight for Velocity Credit Union membership ($5 Membership Savings only, eStatements, no overdraft protection). Application is under review; they will contact him. Next month after payday: Classic Business Checking for Brantvale.
