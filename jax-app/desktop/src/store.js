@@ -89,7 +89,7 @@ function getDeviceSecret() {
 // Recording settings. All off by default.
 //   microphone / camera: may the person make Start/Stop recordings
 //   background: 'off' | 'audio' | 'video'
-const RECORDING_DEFAULTS = { microphone: false, camera: false, background: 'off' };
+const RECORDING_DEFAULTS = { microphone: false, camera: false, background: 'off', until: null }; // until: "Record for…" timer end (ms), null = 24/7
 const getRecording = () => ({ ...RECORDING_DEFAULTS, ...readJson('recording.json', {}) });
 const setRecording = (v) => writeJson('recording.json', { ...getRecording(), ...v, updatedAt: Date.now() });
 

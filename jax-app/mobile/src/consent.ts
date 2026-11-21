@@ -3,11 +3,14 @@ import { resetCollectionState, setConsent } from './storage';
 import { registerBackgroundCollection, unregisterBackgroundCollection } from './backgroundTask';
 import { clearStudyPrefs } from './prefs';
 import { clearSamplesAndMedia } from './samples';
+import { queueConsentRecord } from './study';
 
 export { hasActiveConsent } from './storage';
 
-export async function grantConsent(): Promise<void> {
+// record: the read-through (how long each part was open, read aloud, ticked).
+export async function grantConsent(record: unknown): Promise<void> {
   await setConsent({ granted: true, version: CONSENT_VERSION, updatedAt: Date.now() });
+  await queueConsentRecord(record).catch(() => {});
   await registerBackgroundCollection();
 }
 

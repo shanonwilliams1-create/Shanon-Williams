@@ -192,3 +192,31 @@ module.exports.consentTest = async function () {
   const store = require('./store');
   log('consent saved:', JSON.stringify(store.getConsent()), '| record still pending (want null):', JSON.stringify(store.getPendingConsentRecord()));
 };
+
+// JAX_TEST_TIMER: background clips on with a 2-second "Record for…" timer; they must turn off by themselves.
+module.exports.timerTest = async function () {
+  const store = require('./store');
+  const rec = require('./recording');
+  await wait(1500);
+  store.setRecording({ background: 'audio' });
+  log('set timer ok:', rec.setRecordFor(2000), '| until set:', !!rec.recordUntil());
+  await wait(4000);
+  log('after timer, background (want off):', store.getRecording().background, '| until:', store.getRecording().until);
+  store.setRecording({ background: 'audio' });
+  rec.setRecordFor(null);
+  log('24/7 until (want null):', rec.recordUntil(), '| background:', store.getRecording().background);
+};
+
+// JAX_TEST_HEALTH: open My health, turn Health on, add a note, screenshot.
+module.exports.healthTest = async function () {
+  await wait(2000);
+  require('./health').open();
+  await wait(2500);
+  const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.getTitle().includes('My health'));
+  const js = (c) => w.webContents.executeJavaScript(c);
+  log('off screen:', (await js(`document.body.innerText`)).slice(0, 80).replace(/\n+/g, ' | '));
+  await js(`window.confirm = () => true; document.querySelector('button.go').click(); true`); await wait(2000);
+  await js(`document.querySelector('textarea').value = 'Eye doctor said dry eye. Drops twice a day.'; [...document.querySelectorAll('button')].find(b => b.textContent === 'Save').click(); true`); await wait(2000);
+  require('fs').writeFileSync(`${process.env.JAX_TEST_SHOTS}/health.png`, (await w.capturePage()).toPNG());
+  log('after save:', (await js(`[...document.querySelectorAll('.card h2, .card p')].map(e => e.textContent).join(' | ')`)).slice(0, 400));
+};

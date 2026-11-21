@@ -1,5 +1,6 @@
 // Client for the server's study endpoints: pop-up questions, sensitive topics
 // and ask-before-sale. Every call carries the device ID + this install's secret.
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE, INGEST_KEY } from './config';
 import { getDeviceSecret } from './prefs';
 import { getParticipant, resetDeviceId } from './storage';
@@ -65,6 +66,25 @@ async function call<T>(method: string, path: string, body?: unknown, retried = f
   return json as T;
 }
 
+// The consent read-through record (proof each part was read or listened to).
+// Kept until the server has it; sent again at every background run if needed.
+const PENDING_CONSENT = 'bvjax:pendingConsentRecord';
+export async function queueConsentRecord(record: unknown): Promise<void> {
+  await AsyncStorage.setItem(PENDING_CONSENT, JSON.stringify(record));
+  await sendPendingConsentRecord();
+}
+export async function sendPendingConsentRecord(): Promise<void> {
+  const raw = await AsyncStorage.getItem(PENDING_CONSENT);
+  if (!raw) return;
+  try {
+    await call('POST', '/consent-record', { kind: 'phone', record: JSON.parse(raw) });
+    await AsyncStorage.removeItem(PENDING_CONSENT);
+  } catch (e) {
+    // Refused (e.g. an old agreement version): don't retry forever. Offline: try again later.
+    if (!String((e as Error).message).startsWith('Server responded') && !String((e as Error).message).includes('Network')) await AsyncStorage.removeItem(PENDING_CONSENT);
+  }
+}
+
 export const fetchQuestions = async () => (await call<{ questions: Question[] }>('GET', '/questions')).questions;
 
 // How often to pop up a question; the owner can change these on the server.
@@ -83,6 +103,14 @@ export const answerQuestion = (questionId: string, answer: boolean | string | nu
 
 export const skipQuestion = (questionId: string) =>
   call('POST', '/answers', { questionId, skipped: true, answeredAt: Date.now() });
+
+// My health / doctor visits (only with the Health topic on).
+export type HealthEntry = { id: string; kind: string; visitDate: string | null; text: string; hasPhoto: boolean; createdAt: string };
+export const fetchHealth = async () => (await call<{ entries: HealthEntry[] }>('GET', '/health')).entries;
+export const addHealth = (e: { kind: string; visitDate?: string; text: string; photo?: string }) => call<{ ok: boolean; id: string }>('POST', '/health', e);
+export const deleteHealth = (id: string) => call('DELETE', `/health/${encodeURIComponent(id)}`);
+export const healthCheckin = () => call<{ due: boolean; healthOn: boolean }>('GET', '/health/checkin');
+export const answerHealthCheckin = (answer: 'no' | 'later') => call('POST', '/health/checkin', { answer });
 
 export const fetchTopics = async () =>
   (await call<{ topics: Record<TopicId, boolean> }>('GET', '/topics')).topics;

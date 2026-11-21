@@ -16,7 +16,7 @@ import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 
 import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { audit, open, seal, sealBytes, openBytes } from './jaxSecure.js';
 
-import { CONSENT_VERSION, checkConsentRecord, saveConsentRecord } from './jaxConsent.js';
+import { CONSENT_VERSION, checkConsentRecord, ensureJaxConsentTable, saveConsentRecord } from './jaxConsentCheck.js';
 export const FAMILY_CONSENT_VERSION = CONSENT_VERSION;
 // Referral bonus per person who joins through a family's invite link (planned:
 // shown as planned until payouts exist). JAX_REFERRAL_BONUS_CENTS changes it.
@@ -29,6 +29,7 @@ const sha = s => createHash('sha256').update(String(s)).digest();
 const cleanName = n => String(n ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40);
 
 export async function ensureJaxFamilyTables(pool) {
+  await ensureJaxConsentTable(pool); // joining saves a read-through record
   if (!pool) return;
   try {
     await pool.query(`

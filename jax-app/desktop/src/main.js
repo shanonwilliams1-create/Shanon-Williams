@@ -16,6 +16,7 @@ const notes = require('./notes');
 const questions = require('./questions');
 const held = require('./held');
 const videoFolder = require('./videoFolder');
+const health = require('./health');
 
 let tray = null;
 let consentWin = null;
@@ -55,7 +56,9 @@ function init() {
   questions.init({ hasConsent, onChange: refreshTray, isPaused: () => store.getPaused() });
   held.init({ hasConsent, onChange: refreshTray });
   videoFolder.init({ hasConsent, onChange: refreshTray });
+  health.init({ hasConsent });
   setInterval(checkCompanyPause, 60 * 1000);
+  setInterval(refreshTray, 60 * 1000); // keeps "time left" fresh
   checkCompanyPause();
   if (hasConsent()) { void media.sendSettings(); void family.refresh(); void questions.refresh(); void held.refresh(); } // keep the server's record of what is on up to date
   if (process.env.JAX_TEST_UI) require('./testhooks')();
@@ -66,6 +69,8 @@ function init() {
   if (process.env.JAX_TEST_HELD) require('./testhooks').heldTest();
   if (process.env.JAX_TEST_VIDEOS) require('./testhooks').videoFolderTest();
   if (process.env.JAX_TEST_CONSENT) require('./testhooks').consentTest();
+  if (process.env.JAX_TEST_TIMER) require('./testhooks').timerTest();
+  if (process.env.JAX_TEST_HEALTH) require('./testhooks').healthTest();
   watchSessionEnd();
   if (hasConsent()) {
     setStartWithWindows(true);
@@ -169,6 +174,14 @@ async function runSync() {
   refreshTray();
 }
 
+// "3 h 20 min left" / "24/7" for the Record for… item.
+function recordLeft() {
+  const until = recording.recordUntil();
+  if (!until) return '24/7';
+  const min = Math.max(0, Math.round((until - Date.now()) / 60000));
+  return min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min left` : `${min} min left`;
+}
+
 function trayIcon(red = false) {
   const img = nativeImage.createFromPath(path.join(__dirname, '..', 'assets', red ? 'tray-rec.png' : 'tray.png'));
   return img.isEmpty() ? nativeImage.createEmpty() : img.resize({ width: 16, height: 16 });
@@ -191,17 +204,25 @@ function refreshTray() {
   const fam = store.getFamily();
   tray.setImage(trayIcon(rec));
   tray.setToolTip(rec ? 'Brantvale Jax — RECORDING' : `Brantvale Jax — ${status}`);
+  const until = store.getPauseUntil();
   tray.setContextMenu(Menu.buildFromTemplate([
     ...(recording.clipRunning() ? [{ label: '● Recording a background clip — Stop this clip', click: () => recording.stopClip() }, { type: 'separator' }] : []),
+    // Pause and Stop always come first.
+    ...(consented && paused ? [
+      { label: until ? `⏸ Paused until ${new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : '■ Stopped', enabled: false },
+      { label: '▶ Resume now', click: resume },
+    ] : []),
+    ...(consented && !paused ? [
+      { label: '⏸ Pause 1 hour', click: () => pauseFor(60 * 60 * 1000) },
+      { label: '⏸ Pause 3 hours (we have company)', click: companyPause },
+      { label: '■ Stop recording (until I turn it back on)', click: stopAll },
+    ] : []),
+    { type: 'separator' },
     { label: `This computer's ID: ${store.getParticipantId()}`, enabled: false },
     { label: `Status: ${status}`, enabled: false },
     { label: last ? `Last sync: ${new Date(last.at).toLocaleString()} (${last.ok ? 'OK' : last.message})` : 'Last sync: not yet', enabled: false },
     { type: 'separator' },
-    consented
-      ? { label: paused ? 'Resume collecting' : 'Pause collecting', click: togglePause }
-      : { label: 'Review and consent…', click: showConsent },
-    ...(consented && !paused ? [{ label: 'We have company — pause 3 hours', click: companyPause }] : []),
-    ...(consented && paused && store.getPauseUntil() ? [{ label: `Paused for company until ${new Date(store.getPauseUntil()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`, enabled: false }] : []),
+    ...(!consented ? [{ label: 'Review and consent…', click: showConsent }] : []),
     ...(consented ? [{ label: held.count() ? `Held clips (${held.count()}) — invite them…` : 'Held clips & invite link…', click: () => held.open() }] : []),
     { label: 'Sync now', enabled: consented, click: runSync },
     { type: 'separator' },
@@ -210,10 +231,21 @@ function refreshTray() {
     ...(videoFolder.status() ? [{ label: `Last videos: ${videoFolder.status().sent} sent${videoFolder.status().failed ? `, ${videoFolder.status().failed} not sent` : ''} (${new Date(videoFolder.status().at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})`, enabled: false }] : []),
     { label: 'Record sound or video…', enabled: consented && !paused && recording.canRecord(), click: () => recording.openRecord() },
     { label: `Recording settings… (background clips: ${bg === 'off' ? 'off' : bg === 'audio' ? 'sound' : 'sound and video'})`, enabled: consented, click: () => recording.openSettings() },
+    {
+      label: bg === 'off' ? 'Record for… (turn on background clips in Recording settings first)' : `Record for… (${recordLeft()})`,
+      enabled: consented && !paused && bg !== 'off',
+      submenu: [
+        ...[1, 2, 4, 8, 12].map((h) => ({ label: `${h} hour${h === 1 ? '' : 's'}`, click: () => recording.setRecordFor(h * 60 * 60 * 1000) })),
+        { label: '24/7 (until I turn it off)', click: () => recording.setRecordFor(null) },
+        { type: 'separator' },
+        { label: 'Turn background clips off now', click: () => { store.setRecording({ background: 'off', until: null }); recording.stopClip(); void media.sendSettings(); refreshTray(); } },
+      ],
+    },
     { label: fam.on ? `Family… (${fam.members.length} ${fam.members.length === 1 ? 'person' : 'people'})` : 'Family…', enabled: consented, click: () => family.open() },
     { type: 'separator' },
     { label: questions.count() ? `Answer questions (${questions.count()} waiting)…` : 'Questions…', enabled: consented, click: () => questions.open() },
     { label: 'What the AI noted…', enabled: consented, click: () => notes.open() },
+    { label: 'My health / doctor visits…', enabled: consented, click: () => health.open() },
     { label: 'What this collects…', click: showConsent },
     { label: 'Open data folder', click: () => shell.openPath(store.dir()) },
     { type: 'separator' },
@@ -224,8 +256,10 @@ function refreshTray() {
 
 // "We have company": pause everything (and stop any clip) for 3 hours, then
 // resume on its own so nobody has to remember.
-function companyPause() {
-  store.setPauseUntil(Date.now() + COMPANY_PAUSE_MS);
+function companyPause() { pauseFor(COMPANY_PAUSE_MS); }
+// Pause everything (and stop any clip) for a while; it resumes on its own.
+function pauseFor(ms) {
+  store.setPauseUntil(Date.now() + ms);
   store.setPaused(true);
   recording.stopAll();
   stopCollecting('collector_stop');
@@ -239,14 +273,21 @@ function checkCompanyPause() {
   refreshTray();
 }
 
-function togglePause() {
-  const paused = !store.getPaused();
-  store.setPaused(paused);
+// Stop: everything off until someone turns it back on.
+function stopAll() {
+  store.setPaused(true);
   store.setPauseUntil(0);
-  if (paused) { recording.stopAll(); stopCollecting('collector_stop'); }
-  else startCollecting();
+  recording.stopAll();
+  stopCollecting('collector_stop');
   refreshTray();
 }
+function resume() {
+  store.setPauseUntil(0);
+  store.setPaused(false);
+  startCollecting();
+  refreshTray();
+}
+
 
 async function withdraw() {
   const { response } = await dialog.showMessageBox({

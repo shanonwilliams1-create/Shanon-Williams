@@ -86,7 +86,29 @@ function scheduleFirst() {
   nextClipAt = Date.now() + cfg.BG_FIRST_DELAY_MS;
 }
 
+// "Record for…" timer: background clips stay on until this time, then turn
+// off by themselves. until = null means 24/7 (until someone turns them off).
+function setRecordFor(ms) {
+  const s = store.getRecording();
+  if (s.background === 'off') return false;
+  store.setRecording({ until: ms === null ? null : Date.now() + ms });
+  hooks.onChange();
+  return true;
+}
+function timerEnded() {
+  const s = store.getRecording();
+  return s.background !== 'off' && s.until && Date.now() >= s.until;
+}
+
 function tick() {
+  if (timerEnded()) {
+    store.setRecording({ background: 'off', until: null });
+    stopClip();
+    void media.sendSettings();
+    if (Notification.isSupported()) new Notification({ title: 'Brantvale Jax', body: 'The recording timer ran out, so background clips are off now. Turn them on again with Record for… in the tray.' }).show();
+    hooks.onChange();
+    return;
+  }
   const s = store.getRecording();
   if (s.background === 'off' || !allowed() || isRecording()) return;
   // Only while the person is at the keyboard; in family mode, whenever the
@@ -159,7 +181,7 @@ function init(h) {
   ipcMain.handle('rec-set-settings', (_e, v) => {
     const bg = ['off', 'audio', 'video'].includes(v?.background) ? v.background : 'off';
     const before = store.getRecording();
-    store.setRecording({ microphone: !!v?.microphone, camera: !!v?.camera, background: bg });
+    store.setRecording({ microphone: !!v?.microphone, camera: !!v?.camera, background: bg, ...(bg === 'off' ? { until: null } : {}) });
     if (bg !== before.background) {
       if (bg === 'off') stopClip();
       else scheduleFirst();
@@ -190,7 +212,7 @@ function stopAll() {
 // Withdrawing consent: everything off, unsent recordings deleted.
 function withdraw() {
   stopAll();
-  store.setRecording({ microphone: false, camera: false, background: 'off' });
+  store.setRecording({ microphone: false, camera: false, background: 'off', until: null });
   void media.sendSettings();
   store.clearMedia();
   bgWin?.destroy();
@@ -201,4 +223,6 @@ module.exports = {
   clipRunning: () => clipRunning,
   canRecord: () => { const s = store.getRecording(); return s.microphone || s.camera; },
   background: () => store.getRecording().background,
+  setRecordFor,
+  recordUntil: () => store.getRecording().until || null,
 };
