@@ -10,6 +10,8 @@
 //      jax_audit_log: who (system or device), what (kind, records), when.
 
 import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from 'crypto';
+import { createReadStream, createWriteStream } from 'fs';
+import { open as fsOpen, stat } from 'fs/promises';
 
 const VERSION = 1;
 let cachedKey = null;
