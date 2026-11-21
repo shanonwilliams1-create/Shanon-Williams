@@ -83,6 +83,8 @@ export async function ensureJaxMediaTables(pool) {
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS consent_override_kids INTEGER; -- children with a verified parent, after a release
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS redacted BOOLEAN NOT NULL DEFAULT FALSE; -- visitors blacked out, sound removed
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS owner_note_enc BYTEA; -- family's "the AI got it wrong" note, used on the re-check
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS value_tier TEXT;  -- AI's value rating: 'high' (rare/odd/unusual), 'normal', or 'low' (common). Weights the estimate. Set by the agent runner.
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS value_reason TEXT; -- one line on WHY it's rated that way
       -- Every "the AI got it wrong" note, kept so the filter can be improved.
       CREATE TABLE IF NOT EXISTS jax_filter_feedback (
         id          BIGSERIAL PRIMARY KEY,

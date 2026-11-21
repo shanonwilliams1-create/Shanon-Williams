@@ -38,9 +38,12 @@ export function cleanContact(b) {
   if (me.payMethod && !me.payHandle) return { error: 'Write your Venmo or PayPal name.' };
   if (!me.payMethod) me.payHandle = '';
   if (me.birthDate) {
+    // Accept the natural American way (2/11/1957 or 02/11/1957) and store it as year-month-day.
+    const us = /^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/.exec(String(me.birthDate).trim());
+    if (us) me.birthDate = `${us[3]}-${us[1].padStart(2, '0')}-${us[2].padStart(2, '0')}`;
     const t = Date.parse(me.birthDate + 'T00:00:00Z');
     const age = ageOn(me.birthDate, new Date());
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(me.birthDate) || Number.isNaN(t) || age === null) return { error: 'Birth date should look like 1980-05-17.' };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(me.birthDate) || Number.isNaN(t) || age === null) return { error: 'Birth date should look like 2/11/1957.' };
     if (age < 18) return { error: 'Jax is only for people 18 and older.' };
     if (age > 120) return { error: 'Check the birth year.' };
   }
