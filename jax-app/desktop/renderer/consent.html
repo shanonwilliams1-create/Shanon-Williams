@@ -8,19 +8,21 @@
       :root { color-scheme: light; }
       [hidden] { display: none !important; }
       body { font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #0f172a; }
-      .wrap { max-width: 640px; margin: 0 auto; padding: 28px 28px 36px; }
+      .wrap { max-width: 640px; margin: 0 auto; padding: 24px 26px 32px; }
       h1 { font-size: 22px; margin: 0 0 4px; }
-      .id { color: #64748b; font-size: 13px; margin-bottom: 18px; }
-      .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px 18px; margin-bottom: 16px; }
-      h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .5px; color: #64748b; margin: 0 0 8px; }
-      ul { margin: 6px 0; padding-left: 20px; line-height: 1.6; }
-      .good li::marker { color: #1a7f37; }
-      .never { color: #b42318; }
-      p { line-height: 1.6; }
-      .row { display: flex; gap: 12px; margin-top: 8px; }
-      button { flex: 1; border-radius: 10px; padding: 13px; font-size: 15px; font-weight: 600; cursor: pointer; border: 1px solid #cbd5e1; }
-      .agree { background: #1d4ed8; color: #fff; border: none; }
-      .decline { background: #fff; color: #0f172a; }
+      .id { color: #64748b; font-size: 13px; margin-bottom: 14px; }
+      .step { color: #64748b; font-size: 14px; margin: 0 0 6px; }
+      .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px 20px; margin-bottom: 14px; }
+      h2 { font-size: 21px; margin: 0 0 6px; }
+      .label { font-style: italic; color: #64748b; margin: 0 0 8px; }
+      p { line-height: 1.6; font-size: 16.5px; margin: 0 0 11px; }
+      .row { display: flex; gap: 12px; margin-top: 10px; }
+      button { flex: 1; border-radius: 10px; padding: 13px; font-size: 16px; font-weight: 700; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; }
+      button:disabled { background: #e2e8f0; color: #94a3b8; border-color: #e2e8f0; cursor: default; }
+      .go { background: #1d4ed8; color: #fff; border: none; }
+      .speak { background: #0ea5e9; color: #fff; border: none; width: 100%; margin: 4px 0 6px; }
+      label.tick { display: flex; gap: 10px; align-items: flex-start; font-size: 16.5px; margin-top: 10px; cursor: pointer; }
+      label.tick input { width: 22px; height: 22px; flex-shrink: 0; margin-top: 2px; }
       .small { color: #64748b; font-size: 13px; }
     </style>
   </head>
@@ -28,62 +30,96 @@
     <div class="wrap">
       <h1>Brantvale Jax for Windows</h1>
       <div class="id">This computer's ID: <b id="deviceId">…</b></div>
-
-      <div class="card">
-        <h2>What this collects</h2>
-        <ul class="good">
-          <li>Which app is in front, and for how long. Only the app's name, such as "chrome" or "WINWORD".</li>
-          <li>Time spent in a web browser. Only which browser, never which websites.</li>
-          <li>Whether you are at the keyboard or away (no input for 5 minutes counts as away).</li>
-          <li>When the computer starts up, shuts down, sleeps, wakes, locks and unlocks.</li>
-        </ul>
-      </div>
-
-      <div class="card">
-        <h2 class="never">What it never collects</h2>
-        <ul>
-          <li>Anything you type (it only checks <i>when</i> you last used the keyboard or mouse)</li>
-          <li>Pictures of your screen, or window titles</li>
-          <li>Files, documents, or their contents</li>
-          <li>Which websites you visit or page titles (browser time only)</li>
-          <li>Passwords</li>
-          <li>Your location</li>
-        </ul>
-      </div>
-
-      <div class="card">
-        <h2>Optional: camera and microphone</h2>
-        <ul>
-          <li>Off unless you turn them on in <b>Recording settings</b> (tray icon).</li>
-          <li>You can make sound or video recordings yourself, up to 10 minutes each.</li>
-          <li>You can also choose background clips: 1 minute, at most every 30 minutes, only while you are at the keyboard. The tray icon turns red and a notice appears each time.</li>
-          <li>An AI filter deletes any recording with a child, more than one person, or more than one voice.</li>
-        </ul>
-      </div>
-
-      <p>It runs quietly in the background with a tray icon, and sends this data to the Brantvale research platform about every 15 minutes. You can pause it or withdraw at any time from the tray icon. Withdrawing stops collection and deletes anything on this computer not yet sent.</p>
-      <p class="small" id="agreeNote">By choosing "I consent" you agree to take part on this computer.</p>
-
-      <div class="row" id="ask">
-        <button class="decline" id="no">Not now</button>
-        <button class="agree" id="yes">I consent</button>
-      </div>
-      <div class="row" id="done" hidden>
-        <button class="agree" id="close">Close</button>
-      </div>
+      <div id="view"></div>
     </div>
     <script>
-      window.jax.getInfo().then(({ id, consented }) => {
-        document.getElementById('deviceId').textContent = id;
-        if (consented) {
-          document.getElementById('ask').hidden = true;
-          document.getElementById('done').hidden = false;
-          document.getElementById('agreeNote').textContent = 'You are taking part on this computer. Use the tray icon to pause or withdraw.';
+      // The agreement one part at a time (same words as the phone and the family page).
+      // "Next" waits long enough to read at a slow pace, or until "Read it to me" finishes,
+      // and each part needs its tick. The record goes to the server as proof.
+      const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+      const view = document.getElementById('view');
+      let T, parts, log, i = 0, opened = 0, timer = null, agreed = false;
+      const canSpeak = 'speechSynthesis' in window;
+      const words = (paras) => paras.join(' ').split(/\s+/).filter(Boolean).length;
+      let pace = (paras) => // "let" only so tests can shorten the wait
+        Math.max(4, Math.round((words(paras) / T.readingWordsPerMinute) * 60));
+      const stopSpeaking = () => { if (canSpeak) speechSynthesis.cancel(); };
+      const leavePart = () => { if (i < parts.length) log[i].seconds += Math.round((Date.now() - opened) / 1000); stopSpeaking(); clearInterval(timer); };
+
+      function render() {
+        view.textContent = '';
+        if (i >= parts.length) return renderAgree();
+        const p = parts[i], L = log[i];
+        opened = Date.now();
+        view.appendChild(el('p', 'step', `Part ${i + 1} of ${parts.length}`));
+        const card = el('div', 'card');
+        card.appendChild(el('h2', null, p.title));
+        if (p.label) card.appendChild(el('p', 'label', p.label));
+        p.body.forEach((t) => card.appendChild(el('p', null, t)));
+        if (canSpeak) {
+          const sp = el('button', 'speak', '🔊 Read it to me');
+          sp.onclick = () => {
+            if (speechSynthesis.speaking) { stopSpeaking(); sp.textContent = '🔊 Read it to me'; return; }
+            const u = new SpeechSynthesisUtterance([p.title, p.label, ...p.body].filter(Boolean).join('. '));
+            u.rate = 0.9;
+            u.onend = () => { L.listened = true; sp.textContent = '🔊 Read it to me'; update(); };
+            speechSynthesis.speak(u); sp.textContent = '■ Stop reading';
+          };
+          card.appendChild(sp);
         }
+        const lab = el('label', 'tick'); const box = el('input'); box.type = 'checkbox'; box.checked = L.ticked;
+        box.onchange = () => { L.ticked = box.checked; update(); };
+        lab.appendChild(box); lab.appendChild(document.createTextNode(' I read or listened to this part.'));
+        card.appendChild(lab);
+        view.appendChild(card);
+        const row = el('div', 'row');
+        const back = el('button', null, 'Back'); back.disabled = i === 0; back.onclick = () => { leavePart(); i--; render(); };
+        const next = el('button', 'go', 'Next'); next.id = 'next';
+        next.onclick = () => { leavePart(); i++; render(); };
+        row.appendChild(back); row.appendChild(next); view.appendChild(row);
+        if (i === 0) { const no = el('button', null, 'Not now'); no.style.marginTop = '10px'; no.style.width = '100%'; no.onclick = () => { stopSpeaking(); window.jax.answer(false); }; view.appendChild(no); }
+        timer = setInterval(update, 500); update();
+      }
+      function update() {
+        const n = document.getElementById('next'); if (!n || i >= parts.length) return;
+        const L = log[i];
+        const wait = Math.max(0, Math.ceil(pace(parts[i].body) - (L.seconds + (Date.now() - opened) / 1000)));
+        n.disabled = !(L.ticked && (wait === 0 || L.listened));
+        n.textContent = !L.ticked ? 'Tick the box to go on' : (wait > 0 && !L.listened ? `Next (in ${wait} s)` : 'Next');
+      }
+      function renderAgree() {
+        const card = el('div', 'card');
+        card.appendChild(el('h2', null, 'Last step'));
+        const lab = el('label', 'tick'); const box = el('input'); box.type = 'checkbox';
+        lab.appendChild(box); lab.appendChild(document.createTextNode(' ' + T.agree));
+        card.appendChild(lab); view.appendChild(card);
+        const row = el('div', 'row');
+        const back = el('button', null, 'Back'); back.onclick = () => { i--; render(); };
+        const yes = el('button', 'go', 'I agree'); yes.disabled = true;
+        box.onchange = () => { agreed = box.checked; yes.disabled = !agreed; };
+        yes.onclick = () => window.jax.answer(true, { version: T.version, agreed: true, agreedAt: Date.now(), sections: log });
+        row.appendChild(back); row.appendChild(yes); view.appendChild(row);
+        const no = el('button', null, 'Not now'); no.style.marginTop = '10px'; no.style.width = '100%'; no.onclick = () => window.jax.answer(false); view.appendChild(no);
+      }
+      // Already taking part: show the whole agreement on one page, with Close.
+      function renderAll() {
+        parts.forEach((p) => {
+          const card = el('div', 'card'); card.appendChild(el('h2', null, p.title));
+          if (p.label) card.appendChild(el('p', 'label', p.label));
+          p.body.forEach((t) => card.appendChild(el('p', null, t)));
+          view.appendChild(card);
+        });
+        view.appendChild(el('p', 'small', 'You are taking part on this computer. Use the tray icon to pause, stop or withdraw.'));
+        const c = el('button', 'go', 'Close'); c.style.width = '100%'; c.onclick = () => window.jax.close(); view.appendChild(c);
+      }
+      window.jax.getInfo().then(({ id, consented, text }) => {
+        document.getElementById('deviceId').textContent = id;
+        T = text;
+        parts = [{ id: T.note.id, title: T.note.title, label: T.note.label, body: T.note.body },
+          ...T.sections.map((s) => ({ id: s.id, title: s.title, body: Array.isArray(s.body) ? s.body : s.body.computer }))];
+        log = parts.map((p) => ({ id: p.id, seconds: 0, listened: false, ticked: false }));
+        if (consented) renderAll(); else render();
       });
-      document.getElementById('no').onclick = () => window.jax.answer(false);
-      document.getElementById('yes').onclick = () => window.jax.answer(true);
-      document.getElementById('close').onclick = () => window.jax.answer(true);
     </script>
   </body>
 </html>

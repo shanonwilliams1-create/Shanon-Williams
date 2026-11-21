@@ -65,6 +65,7 @@ function init() {
   if (process.env.JAX_TEST_SHOTS_ALL) require('./testhooks').allWindowsTest();
   if (process.env.JAX_TEST_HELD) require('./testhooks').heldTest();
   if (process.env.JAX_TEST_VIDEOS) require('./testhooks').videoFolderTest();
+  if (process.env.JAX_TEST_CONSENT) require('./testhooks').consentTest();
   watchSessionEnd();
   if (hasConsent()) {
     setStartWithWindows(true);
@@ -94,7 +95,7 @@ function watchSessionEnd() {
 function showConsent() {
   if (consentWin) return consentWin.focus();
   consentWin = new BrowserWindow({
-    width: 680, height: 800, resizable: false, title: 'Brantvale Jax',
+    width: 700, height: 860, resizable: true, title: 'Brantvale Jax',
     icon: path.join(__dirname, '..', 'assets', 'tray.png'),
     webPreferences: { preload: path.join(__dirname, '..', 'renderer', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
@@ -107,10 +108,28 @@ function showConsent() {
   });
 }
 
-ipcMain.handle('get-info', () => ({ id: store.getParticipantId(), consented: hasConsent() }));
-ipcMain.on('consent-result', (_e, granted) => {
+ipcMain.handle('get-info', () => ({ id: store.getParticipantId(), consented: hasConsent(), text: require('./consent-text.json') }));
+ipcMain.on('consent-close', () => { if (consentWin) consentWin.close(); });
+
+// Send the read-through record (proof each part was read or listened to) to the
+// server; kept on disk and retried at every sync until it goes through.
+async function sendConsentRecord() {
+  const rec = store.getPendingConsentRecord();
+  if (!rec) return;
+  try {
+    const res = await fetch(`${require('./config').API_BASE}/consent-record`, {
+      method: 'POST', headers: media.headers({ 'Content-Type': 'application/json' }), body: JSON.stringify({ kind: 'computer', record: rec }),
+    });
+    if (res.ok || res.status === 400) store.setPendingConsentRecord(null); // 400 = record refused; don't retry forever
+  } catch { /* offline: try again at the next sync */ }
+}
+
+ipcMain.on('consent-result', (_e, granted, record) => {
   const already = hasConsent();
+  if (granted && !already && !record) return; // the read-through has to be finished first
   if (granted && !already) {
+    store.setPendingConsentRecord(record);
+    void sendConsentRecord();
     store.setConsent(true, CONSENT_VERSION);
     store.setPaused(false);
     setStartWithWindows(true);
@@ -141,6 +160,7 @@ function stopCollecting(tag) {
 
 async function runSync() {
   if (!hasConsent()) return;
+  await sendConsentRecord();
   await sync();
   await media.uploadMedia().catch(() => {});
   await family.refresh();

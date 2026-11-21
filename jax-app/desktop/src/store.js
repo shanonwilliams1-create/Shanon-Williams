@@ -120,6 +120,10 @@ const getImportedVideos = () => readJson('importedVideos.json', []);
 const isVideoImported = (key) => getImportedVideos().includes(key);
 const markVideoImported = (key) => writeJson('importedVideos.json', [...getImportedVideos(), key].slice(-2000));
 
+// The consent read-through record, until the server has it.
+const getPendingConsentRecord = () => readJson('consentRecord.json', null);
+const setPendingConsentRecord = (v) => writeJson('consentRecord.json', v);
+
 const getLastSync = () => readJson('lastSync.json', null);
 const setLastSync = (v) => writeJson('lastSync.json', v);
 
@@ -131,5 +135,5 @@ module.exports = {
     writeJson('secret.json', { secret: crypto.randomBytes(32).toString('hex') });
     return id;
   },
-  getConsent, setConsent, getHeartbeat, setHeartbeat, getPaused, setPaused, getDeviceSecret, getRecording, setRecording, mediaDir, getMediaQueue, setMediaQueue, clearMedia, enqueue, getQueue, removeIds, clearAll, getLastSync, setLastSync, getFamily, setFamily, getPauseUntil, setPauseUntil, isVideoImported, markVideoImported,
+  getConsent, setConsent, getHeartbeat, setHeartbeat, getPaused, setPaused, getDeviceSecret, getRecording, setRecording, mediaDir, getMediaQueue, setMediaQueue, clearMedia, enqueue, getQueue, removeIds, clearAll, getLastSync, setLastSync, getFamily, setFamily, getPauseUntil, setPauseUntil, isVideoImported, markVideoImported, getPendingConsentRecord, setPendingConsentRecord,
 };

@@ -2,5 +2,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('jax', {
   getInfo: () => ipcRenderer.invoke('get-info'),
-  answer: (granted) => ipcRenderer.send('consent-result', !!granted),
+  answer: (granted, record) => ipcRenderer.send('consent-result', !!granted, record || null),
+  close: () => ipcRenderer.send('consent-close'),
 });

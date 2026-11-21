@@ -170,3 +170,25 @@ module.exports.videoFolderTest = async function () {
   await wait(3000);
   log('still queued to upload (want 0):', require('./store').getMediaQueue().length);
 };
+
+// JAX_TEST_CONSENT: go through the read-through on a fresh computer (wait shortened).
+module.exports.consentTest = async function () {
+  await wait(2500);
+  const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.isVisible() && x.getTitle().includes('Brantvale Jax'));
+  const js = (code) => w.webContents.executeJavaScript(code);
+  require('fs').writeFileSync(`${process.env.JAX_TEST_SHOTS}/consent1.png`, (await w.capturePage()).toPNG());
+  log('first part:', await js(`document.querySelector('h2').textContent + ' | next: ' + document.getElementById('next').textContent`));
+  await js(`pace = () => 0; true`);
+  for (let k = 0; k < 7; k++) {
+    await js(`document.querySelector('label.tick input').click()`); await wait(700);
+    await js(`document.getElementById('next').click()`); await wait(300);
+  }
+  log('last step:', await js(`document.querySelector('h2').textContent`));
+  await js(`log.forEach((l) => { l.seconds = 300; }); true`); // as if each part was read at a normal pace
+  await js(`document.querySelector('label.tick input').click()`); await wait(300);
+  require('fs').writeFileSync(`${process.env.JAX_TEST_SHOTS}/consent2.png`, (await w.capturePage()).toPNG());
+  await js(`[...document.querySelectorAll('button')].find(b => b.textContent === 'I agree').click()`);
+  await wait(2000);
+  const store = require('./store');
+  log('consent saved:', JSON.stringify(store.getConsent()), '| record still pending (want null):', JSON.stringify(store.getPendingConsentRecord()));
+};

@@ -20,6 +20,8 @@ import { ensureJaxAgentTables, registerJaxAgentRoutes } from './jaxAgents.js';
 import { ensureJaxFamilyTables, registerJaxFamilyRoutes } from './jaxFamily.js';
 import { registerJaxNotesRoutes } from './jaxNotes.js';
 import { registerJaxHeldRoutes } from './jaxHeld.js';
+import { ensureJaxConsentTable, registerJaxConsentRoutes } from './jaxConsent.js';
+import { ensureJaxHealthTables, registerJaxHealthRoutes } from './jaxHealth.js';
 import { ensureJaxObserverTables, registerJaxObserverRoutes, startJaxObserver } from './jaxObserver.js';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { ensureAuditTable, encryptionReady, seal as jaxSeal } from './jaxSecure.js';
@@ -37450,6 +37452,8 @@ registerJaxDataRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_
 registerJaxFamilyRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
 registerJaxNotesRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxHeldRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
+registerJaxConsentRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
+registerJaxHealthRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxObserverRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, makeDeviceAuth: makeJaxDeviceAuth });
 startJaxObserver(() => dbPool);
 registerJaxAgentRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
@@ -37854,6 +37858,8 @@ httpServer.listen(PORT, () => {
     .then(() => ensureJaxMediaTables(dbPool))
     .then(() => ensureJaxDataTables(dbPool))
     .then(() => ensureJaxFamilyTables(dbPool))
+    .then(() => ensureJaxConsentTable(dbPool))
+    .then(() => ensureJaxHealthTables(dbPool))
     .then(() => ensureJaxObserverTables(dbPool))
     .then(() => ensureJaxAgentTables(dbPool))
     .then(() => startScheduler())

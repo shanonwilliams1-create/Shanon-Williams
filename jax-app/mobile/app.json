@@ -82,6 +82,14 @@
         "projectId": "0b566701-6601-40a4-9c32-90978aebe70c"
       }
     },
-    "owner": "shanonglenwilliams"
+    "owner": "shanonglenwilliams",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/0b566701-6601-40a4-9c32-90978aebe70c",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    }
   }
 }

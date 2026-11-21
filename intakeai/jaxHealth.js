@@ -1,0 +1,145 @@
+// "My health / doctor visits": members write down what happened at the doctor
+// (a new diagnosis, a new medicine, test results) and can add a photo of the
+// after-visit summary. This is the "what it really was" that makes health data
+// worth the most, so it is handled with the strongest protection Jax has:
+//   - only when that device has turned on the Health topic,
+//   - text and photos are encrypted, photos are re-saved with no hidden data
+//     (location, camera details),
+//   - every read and write is written to the audit log,
+//   - the person can delete any entry, and Jax never tells anyone what the AI
+//     thinks they have.
+// A monthly check-in ("Did you see a doctor this month? Anything new?") keeps it current.
+import { randomUUID } from 'crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { audit, open, openBytes, seal, sealBytes } from './jaxSecure.js';
+import { makeJaxDeviceAuth } from './jaxStudy.js';
+import { run } from './jaxMedia.js';
+
+const KINDS = ['visit', 'diagnosis', 'medicine', 'test', 'other'];
+const MAX_PHOTO = 4 * 1024 * 1024;
+const PROMPT_EVERY_DAYS = 30;
+
+export async function ensureJaxHealthTables(pool) {
+  if (!pool) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS jax_health_entries (
+      entry_id    TEXT PRIMARY KEY,
+      device_id   TEXT NOT NULL,
+      kind        TEXT NOT NULL,
+      visit_date  DATE,
+      text_enc    BYTEA,
+      photo_enc   BYTEA,
+      photo_mime  TEXT,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_jax_health_entries_device ON jax_health_entries(device_id, created_at);
+    CREATE TABLE IF NOT EXISTS jax_health_checkins (
+      device_id   TEXT NOT NULL,
+      answered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      answer      TEXT NOT NULL
+    );
+  `);
+}
+
+const healthOn = async (pool, id) => (await pool.query(
+  `SELECT 1 FROM jax_topic_consents WHERE device_id=$1 AND topic='health' AND enabled`, [id])).rows.length > 0;
+
+let stripOverride = null;
+export const setHealthPhotoStripper = (fn) => { stripOverride = fn; }; // tests
+// Re-save the picture so no hidden data (GPS, phone model, time) is kept.
+async function cleanPhoto(bytes, mime) {
+  if (stripOverride) return stripOverride(bytes, mime);
+  const dir = await mkdtemp(join(tmpdir(), 'jaxh-'));
+  try {
+    const src = join(dir, mime === 'image/png' ? 'in.png' : 'in.jpg');
+    const out = join(dir, 'out.jpg');
+    await writeFile(src, bytes);
+    await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', src, '-map_metadata', '-1', '-vf', "scale='min(2000,iw)':-2", '-q:v', '3', out]);
+    return { bytes: await readFile(out), mime: 'image/jpeg' };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+export function registerJaxHealthRoutes(app, { getPool, ingestKey, codeMatches }) {
+  const device = makeJaxDeviceAuth({ getPool, ingestKey, codeMatches });
+  const wrap = (fn) => async (req, res) => {
+    try { await fn(req, res); } catch (e) { console.error('[jax] health', e.message); if (!res.headersSent) res.status(500).json({ error: 'Server error' }); }
+  };
+  const gate = async (req, res) => {
+    const d = await device(req, res); if (!d) return null;
+    if (!(await healthOn(d.pool, d.id))) { res.status(403).json({ error: 'Turn on the Health topic first (Sensitive topics). Health notes are only kept with your yes.' }); return null; }
+    return d;
+  };
+
+  // GET /api/jax/health — this device's own entries (text only; photo shown as "has photo").
+  app.get('/api/jax/health', wrap(async (req, res) => {
+    const d = await gate(req, res); if (!d) return;
+    const { rows } = await d.pool.query(
+      `SELECT entry_id, kind, to_char(visit_date, 'YYYY-MM-DD') AS visit_date, text_enc, photo_enc IS NOT NULL AS has_photo, created_at FROM jax_health_entries WHERE device_id=$1 ORDER BY created_at DESC LIMIT 200`, [d.id]);
+    if (rows.length) await audit(d.pool, { actor: `device:${d.id}`, action: 'read', dataKind: 'health_notes', deviceId: d.id, records: rows.length, detail: 'own health notes' });
+    res.json({ entries: rows.map((r) => ({ id: r.entry_id, kind: r.kind, visitDate: r.visit_date, text: r.text_enc ? open(r.text_enc) : '', hasPhoto: r.has_photo, createdAt: r.created_at })) });
+  }));
+
+  // POST /api/jax/health { kind, visitDate?, text, photo? (data URL) }
+  app.post('/api/jax/health', wrap(async (req, res) => {
+    const d = await gate(req, res); if (!d) return;
+    const kind = KINDS.includes(req.body?.kind) ? req.body.kind : 'other';
+    const text = String(req.body?.text || '').trim().slice(0, 5000);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.visitDate || '')) ? req.body.visitDate : null;
+    let photo = null;
+    if (req.body?.photo) {
+      const m = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body.photo));
+      if (!m) return res.status(400).json({ error: 'The photo must be a JPEG or PNG picture.' });
+      const bytes = Buffer.from(m[2], 'base64');
+      if (bytes.length > MAX_PHOTO) return res.status(400).json({ error: 'The photo is too big (4 MB at most).' });
+      photo = await cleanPhoto(bytes, m[1]);
+    }
+    if (!text && !photo) return res.status(400).json({ error: 'Write what happened, or add a photo of the visit summary.' });
+    const id = randomUUID();
+    await d.pool.query(
+      `INSERT INTO jax_health_entries (entry_id, device_id, kind, visit_date, text_enc, photo_enc, photo_mime) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [id, d.id, kind, date, text ? seal(text) : null, photo ? sealBytes(photo.bytes) : null, photo ? photo.mime : null]);
+    await d.pool.query(`INSERT INTO jax_health_checkins (device_id, answer) VALUES ($1,'added')`, [d.id]);
+    await audit(d.pool, { actor: `device:${d.id}`, action: 'write', dataKind: 'health_notes', deviceId: d.id, detail: `${kind}${photo ? ' + photo' : ''}` });
+    res.json({ ok: true, id });
+  }));
+
+  // GET /api/jax/health/:id/photo — the person's own photo back (to look at it).
+  app.get('/api/jax/health/:id/photo', wrap(async (req, res) => {
+    const d = await gate(req, res); if (!d) return;
+    const { rows } = await d.pool.query(`SELECT photo_enc, photo_mime FROM jax_health_entries WHERE device_id=$1 AND entry_id=$2`, [d.id, String(req.params.id)]);
+    if (!rows[0]?.photo_enc) return res.status(404).json({ error: 'Not found' });
+    await audit(d.pool, { actor: `device:${d.id}`, action: 'read', dataKind: 'health_notes', deviceId: d.id, detail: 'own visit-summary photo' });
+    res.json({ photo: `data:${rows[0].photo_mime};base64,${openBytes(rows[0].photo_enc).toString('base64')}` });
+  }));
+
+  // DELETE /api/jax/health/:id — gone for good.
+  app.delete('/api/jax/health/:id', wrap(async (req, res) => {
+    const d = await device(req, res); if (!d) return;
+    const r = await d.pool.query(`DELETE FROM jax_health_entries WHERE device_id=$1 AND entry_id=$2`, [d.id, String(req.params.id)]);
+    if (!r.rowCount) return res.status(404).json({ error: 'Not found' });
+    await audit(d.pool, { actor: `device:${d.id}`, action: 'delete', dataKind: 'health_notes', deviceId: d.id });
+    res.json({ ok: true });
+  }));
+
+  // GET /api/jax/health/checkin — is the monthly "Did you see a doctor?" due?
+  app.get('/api/jax/health/checkin', wrap(async (req, res) => {
+    const d = await device(req, res); if (!d) return;
+    if (!(await healthOn(d.pool, d.id))) return res.json({ due: false, healthOn: false });
+    const { rows } = await d.pool.query(`SELECT MAX(answered_at) AS last FROM jax_health_checkins WHERE device_id=$1`, [d.id]);
+    const last = rows[0]?.last ? new Date(rows[0].last).getTime() : 0;
+    res.json({ due: Date.now() - last > PROMPT_EVERY_DAYS * 86400e3, healthOn: true });
+  }));
+  // POST /api/jax/health/checkin { answer: 'no' | 'later' } — "Nothing new this month."
+  app.post('/api/jax/health/checkin', wrap(async (req, res) => {
+    const d = await device(req, res); if (!d) return;
+    const answer = req.body?.answer === 'later' ? 'later' : 'no';
+    // "Later" asks again in about 3 days instead of a month.
+    await d.pool.query(`INSERT INTO jax_health_checkins (device_id, answer, answered_at) VALUES ($1,$2, NOW() - ($3 || ' days')::interval)`,
+      [d.id, answer, answer === 'later' ? String(PROMPT_EVERY_DAYS - 3) : '0']);
+    res.json({ ok: true });
+  }));
+}
