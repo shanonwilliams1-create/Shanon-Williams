@@ -436,6 +436,25 @@ async function collectBatches(pool, client) {
 }
 
 let filtering = false;
+// During a bulk upload we want to just store files fast, not grind the AI
+// filter on each one (that churns memory + DB and makes later uploads fail).
+// Track the last upload and only let the filter run once uploads go quiet.
+let lastUploadAt = 0;
+let filterTimer = null;
+const UPLOAD_QUIET_MS = 15000;
+export function noteUpload() { lastUploadAt = Date.now(); }
+function uploadsBusy() { return Date.now() - lastUploadAt < UPLOAD_QUIET_MS; }
+// Run the filter ~UPLOAD_QUIET_MS after uploads stop, coalescing a whole batch
+// into one run instead of one run per file.
+function scheduleFilter(getPool) {
+  if (filterTimer) return;
+  filterTimer = setTimeout(function tick() {
+    if (uploadsBusy()) { filterTimer = setTimeout(tick, UPLOAD_QUIET_MS); return; }
+    filterTimer = null;
+    filterPending(getPool()).catch(e => console.error('[jax] filter', e.message));
+  }, UPLOAD_QUIET_MS);
+  if (filterTimer.unref) filterTimer.unref();
+}
 async function filterPending(pool) {
   if (filtering || !pool) return;
   filtering = true;
@@ -534,25 +553,40 @@ document.getElementById('go').onclick=async function(){
   var files=filesEl.files;
   if(!files.length){line('Pick some photos or videos.',false);return;}
   var ok=0,bad=0;
+  function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
+  async function sendOne(f,i,buf){
+    var isImg=f.type.indexOf('image/')===0;
+    var headers={'Content-Type':f.type,'X-Jax-Upload-Code':code,
+      'X-Jax-Media-Kind':isImg?'gallery_photo':'gallery_video',
+      'X-Jax-Media-Id':'web-'+Date.now()+'-'+i+'-'+Math.random().toString(36).slice(2,8),
+      'X-Jax-Recorded-At':String(f.lastModified||Date.now())};
+    var msg='failed';
+    for(var a=1;a<=5;a++){
+      try{
+        var r=await fetch('/api/jax/web-upload',{method:'POST',headers:headers,body:buf});
+        if(r.ok)return{ok:true};
+        var j=await r.json().catch(function(){return{};});
+        msg=(j.error||('status '+r.status));
+        if(r.status>=400&&r.status<500)return{ok:false,msg:msg};
+      }catch(e){msg=''+e;}
+      if(a<5){line('   busy, retrying '+f.name+'\\u2026');await sleep(a*2000);}
+    }
+    return{ok:false,msg:msg};
+  }
   for(var i=0;i<files.length;i++){
     var f=files[i],isImg=f.type.indexOf('image/')===0,isVid=f.type.indexOf('video/')===0;
     if(!isImg&&!isVid){line('Skipped '+f.name+' (not a photo or video)',false);bad++;continue;}
     if(f.size>MAX){line('Skipped '+f.name+' (over 80 MB)',false);bad++;continue;}
-    line('Sending '+f.name+'…');
+    line('Sending '+f.name+'\\u2026');
     try{
       var buf=await f.arrayBuffer();
-      var r=await fetch('/api/jax/web-upload',{method:'POST',headers:{
-        'Content-Type':f.type,
-        'X-Jax-Upload-Code':code,
-        'X-Jax-Media-Kind':isImg?'gallery_photo':'gallery_video',
-        'X-Jax-Media-Id':'web-'+Date.now()+'-'+i+'-'+Math.random().toString(36).slice(2,8),
-        'X-Jax-Recorded-At':String(f.lastModified||Date.now())
-      },body:buf});
-      if(r.ok){ok++;line('\\u2713 Sent '+f.name,true);}
-      else{var j=await r.json().catch(function(){return{};});bad++;line('\\u2717 '+f.name+': '+(j.error||r.status),false);}
+      var res=await sendOne(f,i,buf);
+      if(res.ok){ok++;line('\\u2713 Sent '+f.name,true);}
+      else{bad++;line('\\u2717 '+f.name+': '+res.msg,false);}
     }catch(e){bad++;line('\\u2717 '+f.name+': '+e,false);}
+    await sleep(250);
   }
-  line('Done. '+ok+' sent'+(bad?(', '+bad+' skipped'):'')+'. The AI checks them next.',true);
+  line('Done. '+ok+' sent'+(bad?(', '+bad+' failed'):'')+'. The AI checks them next.',true);
 };
 </script></body></html>`;
 
@@ -598,8 +632,9 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
       [d.id, id, kind, mime, req.body.length, sealBytes(req.body), Number.isFinite(at) ? at : Date.now()]
     );
     if (isHealthMedia(kind)) await audit(d.pool, { actor: `device:${d.id}`, action: 'write', dataKind: kind, deviceId: d.id, detail: id });
+    noteUpload();
     res.json({ ok: true });
-    filterPending(getPool()).catch(e => console.error('[jax] filter', e.message));
+    scheduleFilter(getPool);
   }));
 
   // GET /api/jax/media — this device's uploads and their filter status (no file contents).
@@ -638,12 +673,13 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
        VALUES ($1,$2,$3,$4,$5,$6, to_timestamp($7 / 1000.0), TRUE) ON CONFLICT (device_id, media_id) DO NOTHING`,
       [WEB_DEVICE, id, kind, mime, req.body.length, sealBytes(req.body), Number.isFinite(at) ? at : Date.now()]
     );
+    noteUpload();
     res.json({ ok: true });
-    filterPending(getPool()).catch(e => console.error('[jax] filter', e.message));
+    scheduleFilter(getPool);
   }));
 
   // Keep working through anything still waiting (e.g. after keys are added).
-  setInterval(() => filterPending(getPool()).catch(e => console.error('[jax] filter', e.message)), 2 * 60 * 1000).unref();
+  setInterval(() => { if (!uploadsBusy()) filterPending(getPool()).catch(e => console.error('[jax] filter', e.message)); }, 2 * 60 * 1000).unref();
 }
 
 export const runFilterOnce = filterPending; // tests and manual runs
