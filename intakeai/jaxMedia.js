@@ -590,6 +590,76 @@ document.getElementById('go').onclick=async function(){
 };
 </script></body></html>`;
 
+// Rough ESTIMATE value per kept item, in cents (matches jaxWorkup.js).
+// Rare/odd items weigh more. This is a guess to motivate — NOT money earned.
+const WEB_VALUE = { photo: 25, clip: 60 };
+const WEB_TIER_WEIGHT = { high: 3, normal: 1, low: 0.3 };
+
+// Self-contained "see your data" page — type the owner code, see totals and an
+// estimated worth of everything sent in through the web uploader.
+const DATA_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — Your data</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(18px,env(safe-area-inset-left)) 18px 60px}
+  .card{max-width:560px;margin:24px auto;background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:22px}
+  h1{font-size:1.5rem;margin:0 0 6px;color:#103D3A}
+  p{color:#566562;line-height:1.5}
+  label{display:block;font-weight:700;margin:16px 0 6px}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  button{margin-top:18px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  .big{font-size:2.6rem;font-weight:800;color:#103D3A;margin:6px 0 0}
+  .sub{color:#566562;font-size:.9rem;margin:2px 0 0}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
+  .tile{background:#F4F0E6;border:1px solid #E4DDCE;border-radius:12px;padding:12px}
+  .tile .n{font-size:1.5rem;font-weight:800;color:#103D3A}
+  .tile .l{font-size:.82rem;color:#566562}
+  .note{margin-top:16px;font-size:.82rem;color:#7a857f;line-height:1.45}
+  .err{color:#9a1c1c;font-weight:700;margin-top:12px}
+  #out{display:none;margin-top:8px}
+</style></head><body>
+<div class="card">
+  <h1>Your data &amp; what it&rsquo;s worth</h1>
+  <p>Type your code to see everything you&rsquo;ve sent in and an estimated value.</p>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="owner code">
+  <button id="go">Show my data</button>
+  <div id="err" class="err" style="display:none"></div>
+  <div id="out">
+    <div class="big" id="dollars">$0.00</div>
+    <div class="sub">estimated &mdash; not money earned yet</div>
+    <div class="grid" id="tiles"></div>
+    <div class="note">This is an <b>estimate</b>, a rough guess to show momentum &mdash; nothing has sold yet. When data sells, you get half of what&rsquo;s left after costs. &ldquo;Checking&rdquo; items are still going through the safety check; &ldquo;blocked&rdquo; were held back by it.</div>
+  </div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),err=document.getElementById('err'),out=document.getElementById('out');
+function tile(n,l){return '<div class="tile"><div class="n">'+n+'</div><div class="l">'+l+'</div></div>';}
+document.getElementById('go').onclick=async function(){
+  err.style.display='none';out.style.display='none';
+  var code=codeEl.value.trim();
+  if(!code){err.textContent='Enter your code first.';err.style.display='block';return;}
+  try{
+    var r=await fetch('/api/jax/web-data',{method:'POST',headers:{'X-Jax-Upload-Code':code}});
+    var j=await r.json();
+    if(!r.ok){err.textContent=j.error||('Error '+r.status);err.style.display='block';return;}
+    document.getElementById('dollars').textContent='$'+Number(j.dollars||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+    var c=j.counts||{};
+    document.getElementById('tiles').innerHTML=
+      tile(j.total||0,'Total sent in')+
+      tile(c.clean||0,'In &amp; counted')+
+      tile(c.pending||0,'Checking')+
+      tile(c.blocked||0,'Blocked by safety')+
+      tile(c.photos||0,'Photos')+
+      tile(c.videos||0,'Videos')+
+      tile(c.high||0,'Rare / high value')+
+      tile(c.low||0,'Common / low value');
+    out.style.display='block';
+  }catch(e){err.textContent=''+e;err.style.display='block';}
+};
+</script></body></html>`;
+
 export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeMatches, adminKey }) {
   const device = makeJaxDeviceAuth({ getPool, ingestKey, codeMatches });
   const wrap = fn => async (req, res) => {
@@ -676,6 +746,39 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
     noteUpload();
     res.json({ ok: true });
     scheduleFilter(getPool);
+  }));
+
+  // ── Owner "see your data" page + its totals ──────────────────────────────
+  app.get('/jax/data', (_req, res) => res.type('html').send(DATA_PAGE_HTML));
+
+  app.post('/api/jax/web-data', wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    const { rows } = await pool.query(
+      `SELECT kind, status, COALESCE(value_tier,'normal') AS tier, COUNT(*)::int AS n
+         FROM jax_media WHERE device_id=$1 GROUP BY 1,2,3`,
+      [WEB_DEVICE]
+    );
+    let total = 0, clean = 0, pending = 0, blocked = 0, photos = 0, videos = 0, high = 0, low = 0, cents = 0;
+    for (const m of rows) {
+      const n = Number(m.n || 0); total += n;
+      const isPhoto = String(m.kind).toLowerCase().includes('photo');
+      if (m.status === 'held' || m.status === 'removed') { blocked += n; continue; }
+      if (m.status === 'pending') { pending += n; continue; }
+      if (m.status === 'clean') {
+        clean += n;
+        if (isPhoto) photos += n; else videos += n;
+        if (m.tier === 'high') high += n; else if (m.tier === 'low') low += n;
+        cents += n * (isPhoto ? WEB_VALUE.photo : WEB_VALUE.clip) * (WEB_TIER_WEIGHT[m.tier] ?? 1);
+      }
+    }
+    res.json({
+      total,
+      cents: Math.round(cents),
+      dollars: Math.round(cents) / 100,
+      counts: { clean, pending, blocked, photos, videos, high, low },
+      note: 'Estimate only — not money earned. When your data sells, you get half of what is left after costs.',
+    });
   }));
 
   // Keep working through anything still waiting (e.g. after keys are added).
