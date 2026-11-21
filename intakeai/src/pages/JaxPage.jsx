@@ -13,7 +13,7 @@ const DEVICES = [
   { id: 'android-phone', icon: '📱', name: 'Android phones', status: 'live', note: 'Samsung, Pixel, Motorola, OnePlus, Xiaomi, OPPO, vivo and more. Android 7 or newer.' },
   { id: 'android-tablet', icon: '📲', name: 'Android tablets', status: 'live', note: 'Galaxy Tab, Lenovo Tab, Pixel Tablet, Xiaomi Pad and more. Same app, same steps as phones.' },
   { id: 'iphone', icon: '🍎', name: 'iPhone & iPad', status: 'coming', note: 'Coming soon. Apple limits what apps may collect, so the iPhone version will collect less.' },
-  { id: 'computer', icon: '💻', name: 'Windows & Mac computers', status: 'coming', note: 'Windows: in testing with our first families. Mac: coming later.' },
+  { id: 'computer', icon: '💻', name: 'Windows computers', status: 'live', note: 'Available now for families. Contact Brantvale and we\'ll get it set up. Mac is coming later.' },
 ];
 
 // Steps every Android device shares. Brand-specific menu paths are filled in
@@ -157,7 +157,7 @@ const BRANDS = [
 const UNSUPPORTED = [
   { hints: ['iphone', 'ipad', 'ios', 'apple'], msg: 'iPhone and iPad aren\'t supported yet. They\'re coming soon.' },
   { hints: ['fire', 'kindle', 'amazon'], msg: 'Amazon Fire tablets aren\'t supported. Fire OS doesn\'t give apps usage access.' },
-  { hints: ['windows', 'mac', 'macbook', 'chromebook', 'laptop', 'pc', 'computer'], msg: 'The Windows family computer is in testing with our first families, and Mac is coming later. For now, use an Android phone.' },
+  { hints: ['windows', 'mac', 'macbook', 'chromebook', 'laptop', 'pc', 'computer'], msg: 'The Windows family computer is available now: contact Brantvale and we\'ll get it set up. Mac is coming later.' },
 ];
 
 function findBrand(q) {
@@ -296,6 +296,15 @@ export default function JaxPage() {
                   ? 'Jax for iPhone and iPad is in development. Apple doesn\'t let apps see screen-on time or which apps you use, so the iPhone version will collect less than Android. Check back here.'
                   : 'Jax for Windows and Mac computers is in development. Check back here.'}
               </p>
+            </div>
+          ) : dev.id === 'computer' ? (
+            <div>
+              <div style={s.label}>{dev.name}</div>
+              <h2 style={s.h2}>Get Jax for your family computer</h2>
+              <p style={{ ...s.sub, margin: '0 0 18px', textAlign: 'left' }}>
+                The Jax family computer app is available now for Windows. It shows the same plain-words agreement, has big Pause and Stop buttons, and records only what your family agrees to. Brantvale sets it up with you.
+              </p>
+              <a href="/contact" style={s.dl}>Contact Brantvale to get it</a>
             </div>
           ) : (
             <div>

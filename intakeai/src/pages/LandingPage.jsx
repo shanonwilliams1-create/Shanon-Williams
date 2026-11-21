@@ -39,7 +39,7 @@ const DEPARTMENTS = [
   {
     group: 'Brantvale Jax',
     items: [
-      { icon: '📊', name: 'Brantvale Jax: Get Paid for Your Data', desc: 'Adults 18+. Real consent, in plain words. Share only what you choose and get half of what it earns after costs. Android available now; the Windows family computer is in testing; iPhone coming soon.', path: '/jax', status: 'live' },
+      { icon: '📊', name: 'Brantvale Jax: Get Paid for Your Data', desc: 'Adults 18+. Real consent, in plain words. Share only what you choose and get half of what it earns after costs. Android and Windows available now; iPhone coming soon.', path: '/jax', status: 'live' },
     ],
   },
   {
