@@ -109,6 +109,8 @@ export type HealthEntry = { id: string; kind: string; visitDate: string | null; 
 export const fetchHealth = async () => (await call<{ entries: HealthEntry[] }>('GET', '/health')).entries;
 export const addHealth = (e: { kind: string; visitDate?: string; text: string; photo?: string }) => call<{ ok: boolean; id: string }>('POST', '/health', e);
 export const deleteHealth = (id: string) => call('DELETE', `/health/${encodeURIComponent(id)}`);
+// Ideas & problems -> the owner.
+export const sendFeedback = (f: { kind: string; text: string; canReply: boolean }) => call('POST', '/feedback', { ...f, app: 'phone' });
 // About me: how to reach and pay this person. Private: never in anything sold.
 export type Me = { fullName: string; phone: string; email: string; street: string; city: string; state: string; zip: string; birthDate: string; payMethod: string; payHandle: string };
 export const fetchMe = async () => (await call<{ me: Me | null }>('GET', '/me')).me;

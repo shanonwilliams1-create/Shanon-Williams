@@ -47,6 +47,7 @@ import { CameraScreen } from './src/screens/CameraScreen';
 import { SleepScreen } from './src/screens/SleepScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { AboutMeScreen } from './src/screens/AboutMeScreen';
+import { FeedbackScreen } from './src/screens/FeedbackScreen';
 import { GalleryScreen } from './src/screens/GalleryScreen';
 import { allOn, onDataTypeChange } from './src/prefs';
 import { dollars, fetchValue, syncSettings, type DataValue } from './src/study';
@@ -109,7 +110,7 @@ async function checkForUpdate(): Promise<{ build: number; url: string } | null> 
   }
 }
 
-const SCREENS: Screen[] = ['home', 'live', 'question', 'sensitive', 'sale', 'record', 'camera', 'sleep', 'profile', 'gallery', 'consent', 'health', 'me'];
+const SCREENS: Screen[] = ['home', 'live', 'question', 'sensitive', 'sale', 'record', 'camera', 'sleep', 'profile', 'gallery', 'consent', 'health', 'me', 'feedback'];
 
 // Every on/off change is sent to the server (logged with a date there), and the
 // Car switch is passed to the native trip recorder.
@@ -156,6 +157,7 @@ export default function App() {
       {screen === 'sleep' && <SleepScreen onBack={home} />}
       {screen === 'profile' && <ProfileScreen onBack={home} />}
       {screen === 'me' && <AboutMeScreen onBack={home} />}
+      {screen === 'feedback' && <FeedbackScreen onBack={home} />}
       {screen === 'gallery' && <GalleryScreen onBack={home} />}
       {screen === 'start' && <StartScreen onOpen={home} />}
       {screen === 'health' && <HealthScreen onBack={home} />}
@@ -411,6 +413,7 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
               ['question', 'Answer a question', 'Quick questions add to your payout'],
               ['sensitive', 'Sensitive topics', 'Optional. Off unless you turn them on'],
               ['sale', 'Buyer requests', 'Say Yes or No before your sensitive data is sold'],
+              ['feedback', 'Ideas & problems', 'Tell Shanon what to add or fix. He reads every one'],
             ] as const
           ).map(([target, title, sub]) => (
             <Pressable key={target} style={styles.navRow} onPress={() => onOpen(target)}>

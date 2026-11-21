@@ -29,12 +29,13 @@ const { ensureJaxObserverTables, registerJaxObserverRoutes } = await import('../
 const { ensureAuditTable } = await import('../jaxSecure.js');
 const { registerJaxGuards } = await import('../jaxGuard.js');
 const { ensureJaxContactTable, registerJaxContactRoutes } = await import('../jaxContact.js');
+const { ensureJaxFeedbackTable, registerJaxFeedbackRoutes } = await import('../jaxFeedback.js');
 
 export async function startTarget(port = Number(process.env.REDTEAM_PORT || 4777)) {
   const pool = new pg.Pool({ connectionString: DB });
   await pool.query('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public');
   for (const f of [ensureJaxStudyTables, ensureAuditTable, ensureJaxMediaTables, ensureJaxDataTables, ensureJaxFamilyTables,
-    ensureJaxConsentTable, ensureJaxHealthTables, ensureJaxObserverTables, ensureJaxAgentTables, ensureJaxContactTable]) await f(pool);
+    ensureJaxConsentTable, ensureJaxHealthTables, ensureJaxObserverTables, ensureJaxAgentTables, ensureJaxContactTable, ensureJaxFeedbackTable]) await f(pool);
   setHealthPhotoStripper(async (b, mime) => ({ bytes: b, mime }));
 
   const app = express();
@@ -54,6 +55,7 @@ export async function startTarget(port = Number(process.env.REDTEAM_PORT || 4777
   registerJaxConsentRoutes(app, o);
   registerJaxHealthRoutes(app, o);
   registerJaxContactRoutes(app, o);
+  registerJaxFeedbackRoutes(app, o);
   registerJaxObserverRoutes(app, { ...o, makeDeviceAuth: makeJaxDeviceAuth });
   registerJaxAgentRoutes(app, o);
   const server = await new Promise(r => { const s = app.listen(port, '127.0.0.1', () => r(s)); });

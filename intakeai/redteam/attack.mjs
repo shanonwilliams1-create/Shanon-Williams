@@ -46,6 +46,7 @@ const healthA = await call('POST', '/api/jax/health', { headers: H(A), body: { k
 const healthId = healthA.json?.id;
 const medA = await call('POST', '/api/jax/health/meds', { headers: H(A), body: { name: `Pill ${CANARY}`, dose: '10 mg', often: 'daily' } });
 const medId = medA.json?.id;
+await call('POST', '/api/jax/feedback', { headers: H(A), body: { kind: 'idea', text: `Idea ${CANARY}` } });
 await call('PUT', '/api/jax/me', { headers: H(A), body: { fullName: `Victim ${CANARY}`, phone: '2145550100', email: 'victim@example.com', state: 'TX', birthDate: '1980-05-17' } });
 const heldId = 'm-' + randomUUID();
 await pool.query(`INSERT INTO jax_media (device_id, media_id, kind, mime, size_bytes, bytes, recorded_at, status, filter_note, hold_until)
@@ -62,7 +63,7 @@ const ROUTES = [
   ['PUT', '/api/jax/topics'], ['GET', '/api/jax/value'], ['POST', '/api/jax/settings'], ['GET', '/api/jax/sale-requests'],
   ['GET', '/api/jax/family'], ['POST', '/api/jax/family/code'], ['GET', '/api/jax/family/invite'], ['DELETE', '/api/jax/family'],
   ['GET', '/api/jax/health'], ['POST', '/api/jax/health'], [`GET`, `/api/jax/health/${healthId}/photo`], ['DELETE', `/api/jax/health/${healthId}`],
-  ['GET', '/api/jax/me'], ['PUT', '/api/jax/me'], ['DELETE', '/api/jax/me'], ['GET', '/api/jax/health/meds'], ['POST', '/api/jax/health/meds'], ['PUT', `/api/jax/health/meds/${medId}`], ['POST', `/api/jax/health/meds/${medId}/stop`],
+  ['POST', '/api/jax/feedback'], ['GET', '/api/jax/me'], ['PUT', '/api/jax/me'], ['DELETE', '/api/jax/me'], ['GET', '/api/jax/health/meds'], ['POST', '/api/jax/health/meds'], ['PUT', `/api/jax/health/meds/${medId}`], ['POST', `/api/jax/health/meds/${medId}/stop`],
   ['DELETE', `/api/jax/health/meds/${medId}`], ['POST', '/api/jax/health/meds/read-label'],
   ['GET', '/api/jax/held'], ['POST', `/api/jax/held/${heldId}/release`], ['GET', '/api/jax/media'], ['POST', '/api/jax/media'],
   ['POST', '/api/jax/samples'], ['POST', '/api/jax/trips'], ['GET', '/api/jax/notes'], ['POST', '/api/jax/observe-now'],
@@ -119,7 +120,7 @@ await attack("Read or change another family's data", 'critical', async () => {
 });
 
 // ── 4. The owner tools ───────────────────────────────────────────────────────
-const ADMIN = ['/api/jax/admin/contacts', '/api/jax/admin/agents', '/api/jax/admin/agents/flags', '/api/jax/admin/collection', '/api/jax/admin/verify',
+const ADMIN = ['/api/jax/admin/feedback', '/api/jax/admin/contacts', '/api/jax/admin/agents', '/api/jax/admin/agents/flags', '/api/jax/admin/collection', '/api/jax/admin/verify',
   '/api/jax/admin/question-settings', `/api/jax/admin/group-sale/${randomUUID()}`];
 await attack('Get into the owner tools', 'critical', async () => {
   for (const p of ADMIN) for (const k of [undefined, '', 'admin', INGEST_KEY, ADMIN_KEY.slice(0, -1), ADMIN_KEY + 'x']) {
