@@ -24,7 +24,8 @@
 import { spawn } from 'child_process';
 import JSZip from 'jszip';
 import exifr from 'exifr';
-import { mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile } from 'fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile } from 'fs/promises';
+import { createReadStream } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
@@ -555,8 +556,9 @@ const UPLOAD_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
   <div id="log"></div>
 </div>
 <script>
-var codeEl=document.getElementById('code'),filesEl=document.getElementById('files'),log=document.getElementById('log'),MAX=8*1024*1024*1024,STREAM_THRESHOLD=120*1024*1024;
-function line(t,s){var p=document.createElement('div');p.textContent=t;if(s===true)p.className='ok';if(s===false)p.className='err';log.appendChild(p);}
+var codeEl=document.getElementById('code'),filesEl=document.getElementById('files'),log=document.getElementById('log'),MAX=8*1024*1024*1024,STREAM_THRESHOLD=120*1024*1024,CHUNK=5*1024*1024;
+function line(t,s){var p=document.createElement('div');p.textContent=t;if(s===true)p.className='ok';if(s===false)p.className='err';log.appendChild(p);return p;}
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
 document.getElementById('go').onclick=async function(){
   log.innerHTML='';
   var code=codeEl.value.trim();
@@ -564,21 +566,17 @@ document.getElementById('go').onclick=async function(){
   var files=filesEl.files;
   if(!files.length){line('Pick some photos or videos.',false);return;}
   var ok=0,bad=0;
-  function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
-  // Big files go to the streaming endpoint (saved to the storage Volume);
-  // small ones to the normal endpoint. Either way we send the File itself, so
-  // the phone never loads a whole video into memory.
-  async function sendOne(f,i){
+  function mediaId(i){return 'web-'+Date.now()+'-'+i+'-'+Math.random().toString(36).slice(2,8);}
+  // Small files: one POST (through the safety check, stored in the database).
+  async function sendSmall(f,i){
     var isImg=f.type.indexOf('image/')===0;
-    var url=f.size>STREAM_THRESHOLD?'/api/jax/web-upload-stream':'/api/jax/web-upload';
     var headers={'Content-Type':f.type,'X-Jax-Upload-Code':code,
       'X-Jax-Media-Kind':isImg?'gallery_photo':'gallery_video',
-      'X-Jax-Media-Id':'web-'+Date.now()+'-'+i+'-'+Math.random().toString(36).slice(2,8),
-      'X-Jax-Recorded-At':String(f.lastModified||Date.now())};
+      'X-Jax-Media-Id':mediaId(i),'X-Jax-Recorded-At':String(f.lastModified||Date.now())};
     var msg='failed';
     for(var a=1;a<=5;a++){
       try{
-        var r=await fetch(url,{method:'POST',headers:headers,body:f});
+        var r=await fetch('/api/jax/web-upload',{method:'POST',headers:headers,body:f});
         if(r.ok)return{ok:true};
         var j=await r.json().catch(function(){return{};});
         msg=(j.error||('status '+r.status));
@@ -588,16 +586,43 @@ document.getElementById('go').onclick=async function(){
     }
     return{ok:false,msg:msg};
   }
+  // Big files: send in 5MB chunks with a live % so you can watch it climb, and
+  // a dropped connection only costs one chunk (that chunk retries).
+  async function sendBig(f,i,prog){
+    var isImg=f.type.indexOf('image/')===0, id=mediaId(i);
+    var total=Math.max(1,Math.ceil(f.size/CHUNK));
+    var base={'Content-Type':'application/octet-stream','X-Jax-Upload-Code':code,
+      'X-Jax-Media-Id':id,'X-Jax-Media-Kind':isImg?'gallery_photo':'gallery_video',
+      'X-Jax-Media-Mime':f.type,'X-Jax-Recorded-At':String(f.lastModified||Date.now())};
+    for(var ci=0;ci<total;ci++){
+      var blob=f.slice(ci*CHUNK,Math.min((ci+1)*CHUNK,f.size)), last=(ci===total-1), done=false, msg='failed';
+      for(var a=1;a<=6 && !done;a++){
+        try{
+          var h=Object.assign({},base,{'X-Jax-Chunk-Index':String(ci),'X-Jax-Chunk-Last':last?'1':'0'});
+          var r=await fetch('/api/jax/web-upload-chunk',{method:'POST',headers:h,body:blob});
+          if(r.ok){done=true;break;}
+          var j=await r.json().catch(function(){return{};});
+          msg=(j.error||('status '+r.status));
+          if(r.status>=400&&r.status<500)return{ok:false,msg:msg};
+        }catch(e){msg=''+e;}
+        if(a<6)await sleep(a*1500);
+      }
+      if(!done)return{ok:false,msg:msg};
+      prog.textContent='   '+f.name+' — '+Math.round(((ci+1)/total)*100)+'%'+(last?' (saving\\u2026)':'');
+    }
+    return{ok:true};
+  }
   for(var i=0;i<files.length;i++){
     var f=files[i],isImg=f.type.indexOf('image/')===0,isVid=f.type.indexOf('video/')===0;
     if(!isImg&&!isVid){line('Skipped '+f.name+' (not a photo or video)',false);bad++;continue;}
     if(f.size>MAX){line('Skipped '+f.name+' (over 8 GB)',false);bad++;continue;}
-    line((f.size>STREAM_THRESHOLD?'Sending (large) ':'Sending ')+f.name+'\\u2026');
+    var big=f.size>STREAM_THRESHOLD;
+    var head=line((big?'Sending (large) ':'Sending ')+f.name+'\\u2026');
     try{
-      var res=await sendOne(f,i);
-      if(res.ok){ok++;line('\\u2713 Sent '+f.name,true);}
-      else{bad++;line('\\u2717 '+f.name+': '+res.msg,false);}
-    }catch(e){bad++;line('\\u2717 '+f.name+': '+e,false);}
+      var res=big?await sendBig(f,i,head):await sendSmall(f,i);
+      if(res.ok){ok++;head.textContent='\\u2713 Sent '+f.name;head.className='ok';}
+      else{bad++;head.textContent='\\u2717 '+f.name+': '+res.msg;head.className='err';}
+    }catch(e){bad++;head.textContent='\\u2717 '+f.name+': '+e;head.className='err';}
     await sleep(250);
   }
   line('Done. '+ok+' sent'+(bad?(', '+bad+' failed'):'')+'. The AI checks them next.',true);
@@ -911,6 +936,52 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
     );
     if (!r.rowCount) await unlink(filePath).catch(() => {}); // duplicate id: drop the orphan file
     noteUpload();
+    res.json({ ok: true, bytes: result.bytes });
+  }));
+
+  // Chunked upload: the browser sends a big video in small pieces (reliable on
+  // phone wifi — a dropped connection only costs one small piece). Pieces are
+  // appended to a .part file on the Volume; the last piece triggers encrypt +
+  // DB insert. This is the path the uploader uses for anything over ~120MB.
+  const CHUNK_MAX = 12 * 1024 * 1024;
+  app.post('/api/jax/web-upload-chunk', express.raw({ type: () => true, limit: CHUNK_MAX }), wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    const id = req.get('x-jax-media-id') || '';
+    const idx = Number(req.get('x-jax-chunk-index'));
+    const last = req.get('x-jax-chunk-last') === '1';
+    const kind = req.get('x-jax-media-kind');
+    const mime = (req.get('x-jax-media-mime') || '').split(';')[0].trim();
+    const at = Number(req.get('x-jax-recorded-at'));
+    if (!['gallery_photo', 'gallery_video'].includes(kind) || !/^[\w.-]{1,120}$/.test(id) || !MEDIA_MIME.test(mime) || !Number.isInteger(idx) || !Buffer.isBuffer(req.body)) {
+      return res.status(400).json({ error: 'Bad chunk.' });
+    }
+    if (!(await ensureMediaDir())) return res.status(503).json({ error: 'Storage Volume not ready yet.' });
+    const tmpDir = join(MEDIA_DIR, 'tmp'); await mkdir(tmpDir, { recursive: true });
+    const partPath = join(tmpDir, `${id}.part`);
+    if (idx === 0) await unlink(partPath).catch(() => {}); // a restart: begin fresh
+    if (req.body.length) await appendFile(partPath, req.body);
+    noteUpload();
+    if (!last) return res.json({ ok: true });
+    // Last piece: encrypt the assembled file onto the Volume, record it, clean up.
+    const devDir = join(MEDIA_DIR, WEB_DEVICE); await mkdir(devDir, { recursive: true });
+    const finalPath = join(devDir, `${id}.enc`);
+    let result;
+    try {
+      result = await sealToFile(createReadStream(partPath), finalPath, MAX_STREAM_BYTES);
+    } catch (e) {
+      await unlink(finalPath).catch(() => {}); await unlink(partPath).catch(() => {});
+      console.error('[jax] chunk finalize', e.message);
+      return res.status(500).json({ error: 'Could not save the video.' });
+    }
+    await unlink(partPath).catch(() => {});
+    if (!result.bytes) { await unlink(finalPath).catch(() => {}); return res.status(400).json({ error: 'Empty video.' }); }
+    const r = await pool.query(
+      `INSERT INTO jax_media (device_id, media_id, kind, mime, size_bytes, file_path, recorded_at, encrypted)
+       VALUES ($1,$2,$3,$4,$5,$6, to_timestamp($7 / 1000.0), TRUE) ON CONFLICT (device_id, media_id) DO NOTHING`,
+      [WEB_DEVICE, id, kind, mime, result.bytes, finalPath, Number.isFinite(at) ? at : Date.now()]
+    );
+    if (!r.rowCount) await unlink(finalPath).catch(() => {});
     res.json({ ok: true, bytes: result.bytes });
   }));
 
