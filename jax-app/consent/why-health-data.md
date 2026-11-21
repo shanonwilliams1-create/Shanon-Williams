@@ -35,7 +35,7 @@ That fuller picture is worth more, too. When it sells for more, you get your hal
 
 ## We're listening
 
-If you see anything we could be doing better, speak up. Tap **Ideas & problems** in the Jax app (on the computer, it's in the Jax menu by the clock). It comes straight to me, and I read every one. We'll listen to anything. We're just trying to help, and it takes people saying yes and putting the information in.
+If you see anything we could be doing better, speak up. Tap **Ideas & problems** in the Jax app (on the computer, it's in the Jax menu by the clock). It comes straight to me, and I read every one. If I use your idea in the app, I'll pay you for it. We'll listen to anything. We're just trying to help, and it takes people saying yes and putting the information in.
 
 So I'm asking you, please: add your medicines and your doctor visits, and help us give researchers the full picture they've never had.
 
