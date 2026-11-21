@@ -15,7 +15,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { audit, open, openBytes, seal, sealBytes } from './jaxSecure.js';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
-import { run } from './jaxMedia.js';
+import { readLocation, run } from './jaxMedia.js';
 
 const KINDS = ['visit', 'diagnosis', 'medicine', 'test', 'other'];
 const MAX_PHOTO = 4 * 1024 * 1024;
@@ -35,6 +35,7 @@ export async function ensureJaxHealthTables(pool) {
       created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_jax_health_entries_device ON jax_health_entries(device_id, created_at);
+    ALTER TABLE jax_health_entries ADD COLUMN IF NOT EXISTS location_enc BYTEA; -- where the photo was taken, sealed; never exported
     CREATE TABLE IF NOT EXISTS jax_health_checkins (
       device_id   TEXT NOT NULL,
       answered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -89,19 +90,21 @@ export function registerJaxHealthRoutes(app, { getPool, ingestKey, codeMatches }
     const kind = KINDS.includes(req.body?.kind) ? req.body.kind : 'other';
     const text = String(req.body?.text || '').trim().slice(0, 5000);
     const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.visitDate || '')) ? req.body.visitDate : null;
-    let photo = null;
+    let photo = null, where = null;
     if (req.body?.photo) {
       const m = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body.photo));
       if (!m) return res.status(400).json({ error: 'The photo must be a JPEG or PNG picture.' });
       const bytes = Buffer.from(m[2], 'base64');
       if (bytes.length > MAX_PHOTO) return res.status(400).json({ error: 'The photo is too big (4 MB at most).' });
+      // Owner's rule: keep where it was taken (locked, never sold alone), then clean the file.
+      where = await readLocation(bytes, m[1]);
       photo = await cleanPhoto(bytes, m[1]);
     }
     if (!text && !photo) return res.status(400).json({ error: 'Write what happened, or add a photo of the visit summary.' });
     const id = randomUUID();
     await d.pool.query(
-      `INSERT INTO jax_health_entries (entry_id, device_id, kind, visit_date, text_enc, photo_enc, photo_mime) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [id, d.id, kind, date, text ? seal(text) : null, photo ? sealBytes(photo.bytes) : null, photo ? photo.mime : null]);
+      `INSERT INTO jax_health_entries (entry_id, device_id, kind, visit_date, text_enc, photo_enc, photo_mime, location_enc) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [id, d.id, kind, date, text ? seal(text) : null, photo ? sealBytes(photo.bytes) : null, photo ? photo.mime : null, where ? seal(where) : null]);
     await d.pool.query(`INSERT INTO jax_health_checkins (device_id, answer) VALUES ($1,'added')`, [d.id]);
     await audit(d.pool, { actor: `device:${d.id}`, action: 'write', dataKind: 'health_notes', deviceId: d.id, detail: `${kind}${photo ? ' + photo' : ''}` });
     res.json({ ok: true, id });
