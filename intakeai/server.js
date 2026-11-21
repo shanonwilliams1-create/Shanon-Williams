@@ -25,6 +25,7 @@ import { ensureJaxHealthTables, registerJaxHealthRoutes } from './jaxHealth.js';
 import { ensureJaxObserverTables, registerJaxObserverRoutes, startJaxObserver } from './jaxObserver.js';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { ensureAuditTable, encryptionReady, seal as jaxSeal } from './jaxSecure.js';
+import { registerJaxGuards } from './jaxGuard.js';
 const require = createRequire(import.meta.url);
 const nodemailer = require('nodemailer');
 const { Pool } = pg;
@@ -491,6 +492,12 @@ async function deepgramTranscribe(recordingUrl) {
     return null;
   }
 }
+
+// Railway puts one proxy in front of the app: trust exactly that hop so req.ip
+// is the real visitor (not the proxy, and not a spoofed X-Forwarded-For).
+app.set('trust proxy', 1);
+// Jax: block addresses that keep guessing keys or invite links (jaxGuard.js).
+registerJaxGuards(app);
 
 // Brantvale Jax phone app sends up to 500 events per request (~150 KB), over
 // the default 100 KB limit. Must be registered before the global parser.
