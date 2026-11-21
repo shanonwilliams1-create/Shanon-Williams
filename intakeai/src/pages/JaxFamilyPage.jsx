@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import JaxReadThrough from '../components/JaxReadThrough';
 
 // Brantvale Jax family sign-up. A family member opens this on their own phone,
 // types the 6-digit code shown on the family's Jax computer, and agrees for
@@ -152,6 +153,7 @@ export default function JaxFamilyPage() {
   const [phoneId, setPhoneId] = useState('');
   const [adult, setAdult] = useState(false);
   const [agree, setAgree] = useState(false);
+  const [consent, setConsent] = useState(null); // the read-through record, once finished
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // ?invite=CODE: a family's permanent invite link (guest joins, no code needed)
@@ -170,7 +172,7 @@ export default function JaxFamilyPage() {
     }
   }, []);
 
-  const ready = (invite || code.length === 6) && name.trim() && adult && agree && !busy;
+  const ready = (invite || code.length === 6) && name.trim() && adult && agree && consent && !busy;
 
   async function post(path, body) {
     const r = await fetch(`/api/jax/family/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -184,8 +186,8 @@ export default function JaxFamilyPage() {
     setBusy(true); setError('');
     try {
       const j = invite
-        ? await post('join-invite', { invite: invite.code, name: name.trim(), adult, agree, phoneDeviceId: phoneId.trim() || undefined })
-        : await post('join', { code, name: name.trim(), adult, agree, phoneDeviceId: phoneId.trim() || undefined });
+        ? await post('join-invite', { invite: invite.code, name: name.trim(), adult, agree, consent, phoneDeviceId: phoneId.trim() || undefined })
+        : await post('join', { code, name: name.trim(), adult, agree, consent, phoneDeviceId: phoneId.trim() || undefined });
       const v = { memberId: j.memberId, leaveToken: j.leaveToken, name: name.trim() };
       remember(v);
       setSaved(v);
@@ -214,7 +216,7 @@ export default function JaxFamilyPage() {
           <p style={{ ...s.p, margin: 0 }}>Want to stop? Press the button below at any time, or email hello@brantvale.com. To stop one recording right now, press the red <b>Stop</b> button on the computer screen.</p>
         </div>
         {error && <p style={s.err}>{error}</p>}
-        <button style={{ ...s.btn(c.accent, busy), marginBottom: 12 }} disabled={busy} onClick={() => { setSaved(null); setName(''); setAdult(false); setAgree(false); setPhoneId(''); }}>Done — someone else can sign up on this phone</button>
+        <button style={{ ...s.btn(c.accent, busy), marginBottom: 12 }} disabled={busy} onClick={() => { setSaved(null); setName(''); setAdult(false); setAgree(false); setConsent(null); setPhoneId(''); }}>Done — someone else can sign up on this phone</button>
         <button style={s.btn(c.red, busy)} disabled={busy} onClick={leave}>Leave the family</button>
       </div></div>
     );
@@ -229,17 +231,15 @@ export default function JaxFamilyPage() {
           : 'Your family has a Jax computer that records sound and video in the room. Only you can say yes for yourself.'}
       </p>
 
+      {!consent ? (
+        <>
+          <p style={s.p}>First, go through the agreement. Read each part, or tap <b>Read it to me</b>.</p>
+          <JaxReadThrough kind="member" colors={c} onDone={(r) => { setConsent(r); setAgree(true); setAdult(true); window.scrollTo(0, 0); }} />
+        </>
+      ) : <>
       <div style={s.card}>
-        <b style={{ fontSize: 18 }}>What happens</b>
-        <ul style={{ paddingLeft: 22, margin: '10px 0 0', listStyle: 'disc' }}>
-          <li style={s.li}>The computer records short sound and video clips of the room.</li>
-          <li style={s.li}>The clips go to the Brantvale research program, locked (encrypted).</li>
-          <li style={s.li}>A computer check deletes any clip with a child, or with more people than the family.</li>
-          <li style={s.li}>A red <b>Recording</b> sign shows on the computer, with a <b>Stop</b> button anyone can press.</li>
-          <li style={s.li}>You can leave at any time on this page.</li>
-        </ul>
+        <p style={{ ...s.p, margin: 0 }}>✅ You went through the agreement. <button style={{ background: 'none', border: 'none', color: c.accent, fontSize: 16, padding: 0, cursor: 'pointer', textDecoration: 'underline' }} onClick={() => setConsent(null)}>Go through it again</button></p>
       </div>
-
       <div style={s.card}>
         {!invite && <>
           <label style={s.label} htmlFor="code">Code from the computer</label>
@@ -251,11 +251,12 @@ export default function JaxFamilyPage() {
         <label style={s.label} htmlFor="phone">Your Jax phone ID (if you have the Jax app)</label>
         <input id="phone" style={s.input} placeholder="BV-…" maxLength={40} value={phoneId} onChange={e => setPhoneId(e.target.value.toUpperCase())} />
         <label style={s.check}><input type="checkbox" style={s.box} checked={adult} onChange={e => setAdult(e.target.checked)} /> I am 18 or older.</label>
-        <label style={s.check}><input type="checkbox" style={s.box} checked={agree} onChange={e => setAgree(e.target.checked)} /> I agree to be recorded by my family's Jax computer, as explained above.</label>
+        <label style={s.check}><input type="checkbox" style={s.box} checked={agree} onChange={e => setAgree(e.target.checked)} /> I agree to be recorded by my family's Jax computer, as explained in the agreement.</label>
       </div>
 
       {error && <p style={s.err}>{error}</p>}
       <button style={s.btn(c.green, !ready)} disabled={!ready} onClick={join}>{busy ? 'Joining…' : 'Yes, I agree — join'}</button>
+      </>}
     </div></div>
   );
 }

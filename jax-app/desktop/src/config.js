@@ -15,8 +15,9 @@ module.exports = {
   HEARTBEAT_MS: 60 * 1000, // last-seen time, used to date a shutdown or crash
   SYNC_BATCH_SIZE: 500,
   MAX_QUEUED_EVENTS: 50000,
-  // 1.1: consent screen now explains the optional camera / microphone recording.
-  CONSENT_VERSION: '1.1',
+  // 2.0: read-through agreement (same text as the phone and family page, from
+  // consent-text.json), with "Read it to me" and a tick per part. Everyone agrees again.
+  CONSENT_VERSION: require('./consent-text.json').version,
 
   // Recording (all off until the person turns it on in Recording settings).
   RECORD_MAX_MS: 10 * 60 * 1000, // Start/Stop recordings stop by themselves at 10 minutes, same as the phone

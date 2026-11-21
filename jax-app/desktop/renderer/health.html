@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:" />
+    <title>Brantvale Jax — My health</title>
+    <style>
+      :root { color-scheme: light; }
+      [hidden] { display: none !important; }
+      body { font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #0f172a; }
+      .wrap { max-width: 580px; margin: 0 auto; padding: 22px; }
+      h1 { font-size: 24px; margin: 0 0 8px; } h2 { font-size: 18px; margin: 0 0 8px; }
+      p { font-size: 16px; line-height: 1.5; margin: 6px 0; } .muted { color: #64748b; font-size: 14px; }
+      .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; }
+      label { display: block; font-weight: 600; margin: 12px 0 4px; }
+      select, input, textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 9px 10px; border-radius: 10px; border: 1px solid #cbd5e1; }
+      textarea { min-height: 100px; }
+      button { border-radius: 10px; padding: 11px 14px; font-size: 15px; font-weight: 700; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; margin-top: 10px; }
+      .go { background: #1d4ed8; color: #fff; border: none; width: 100%; } .del { color: #b42318; }
+      .err { color: #b42318; font-weight: 600; } img { max-width: 100%; border-radius: 10px; margin-top: 8px; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>My health / doctor visits</h1>
+      <div id="view"><p class="muted">Loading…</p></div>
+    </div>
+    <script>
+      const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+      const view = document.getElementById('view');
+      const KINDS = [['visit', 'Doctor visit'], ['diagnosis', 'Something new found'], ['medicine', 'New or changed medicine'], ['test', 'Test results'], ['other', 'Something else']];
+      const kindName = (k) => (KINDS.find(([v]) => v === k) || [0, k])[1];
+      let photo = null;
+
+      async function load() {
+        const r = await window.jaxHealth.get();
+        view.textContent = '';
+        if (r.error) return view.appendChild(el('p', 'err', `Could not load: ${r.error}`));
+        if (!r.on) {
+          const c = el('div', 'card');
+          c.appendChild(el('p', null, 'Write down what happened at the doctor: something new they found, a new medicine, or test results. You can add a photo of the visit summary.'));
+          c.appendChild(el('p', null, 'This is the most valuable kind of data, and it is paid extra. It is kept locked, only with your yes, and you can delete it any time. Jax never tells anyone what the AI thinks you have.'));
+          const b = el('button', 'go', 'Turn on Health for this computer');
+          b.onclick = async () => { if (confirm('Turn on Health? Health notes are only sold if you say Yes to that buyer.')) { await window.jaxHealth.turnOn(); load(); } };
+          c.appendChild(b); view.appendChild(c); return;
+        }
+        if (r.due) {
+          const c = el('div', 'card');
+          c.appendChild(el('h2', null, 'Did anyone see a doctor this month? Anything new?'));
+          c.appendChild(el('p', 'muted', 'If yes, add it below. If not, click Nothing new.'));
+          const b = el('button', null, 'Nothing new this month'); b.onclick = async () => { await window.jaxHealth.nothingNew(); load(); };
+          c.appendChild(b); view.appendChild(c);
+        }
+        const f = el('div', 'card');
+        f.appendChild(el('h2', null, 'Add what happened'));
+        f.appendChild(el('label', null, 'Who is this about?'));
+        const who = el('select'); [...(r.family.length ? r.family : []), 'Someone else'].forEach((n) => { const o = el('option', null, n); o.value = n === 'Someone else' ? '' : n; who.appendChild(o); }); f.appendChild(who);
+        f.appendChild(el('label', null, 'What kind?'));
+        const kind = el('select'); KINDS.forEach(([v, n]) => { const o = el('option', null, n); o.value = v; kind.appendChild(o); }); f.appendChild(kind);
+        f.appendChild(el('label', null, 'Date'));
+        const date = el('input'); date.type = 'date'; date.value = new Date().toISOString().slice(0, 10); f.appendChild(date);
+        f.appendChild(el('label', null, 'What happened, in your own words'));
+        const text = el('textarea'); text.placeholder = 'For example: Eye doctor said dry eye. Drops twice a day.'; f.appendChild(text);
+        f.appendChild(el('label', null, 'Photo of the visit summary (optional)'));
+        const file = el('input'); file.type = 'file'; file.accept = 'image/jpeg,image/png'; f.appendChild(file);
+        const prev = el('img'); prev.hidden = true; f.appendChild(prev);
+        file.onchange = () => {
+          const fl = file.files[0]; if (!fl) return;
+          const rd = new FileReader(); rd.onload = () => { photo = rd.result; prev.src = photo; prev.hidden = false; }; rd.readAsDataURL(fl);
+        };
+        const msg = el('p'); const save = el('button', 'go', 'Save');
+        save.onclick = async () => {
+          if (!text.value.trim() && !photo) { msg.className = 'err'; msg.textContent = 'Write what happened, or add a photo.'; return; }
+          save.disabled = true;
+          const res = await window.jaxHealth.add({ who: who.value, kind: kind.value, visitDate: date.value, text: text.value.trim(), photo });
+          save.disabled = false;
+          if (res.error) { msg.className = 'err'; msg.textContent = res.error; return; }
+          photo = null; load();
+        };
+        f.appendChild(save); f.appendChild(msg); view.appendChild(f);
+        r.entries.forEach((e) => {
+          const c = el('div', 'card');
+          c.appendChild(el('h2', null, `${kindName(e.kind)}${e.visitDate ? ' · ' + e.visitDate : ''}`));
+          if (e.text) c.appendChild(el('p', null, e.text));
+          if (e.hasPhoto) c.appendChild(el('p', 'muted', '📎 Photo saved'));
+          const d = el('button', 'del', 'Delete'); d.onclick = async () => { if (confirm('Delete this for good?')) { await window.jaxHealth.remove(e.id); load(); } };
+          c.appendChild(d); view.appendChild(c);
+        });
+      }
+      load();
+    </script>
+  </body>
+</html>

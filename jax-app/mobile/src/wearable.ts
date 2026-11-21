@@ -11,7 +11,7 @@ import {
   readRecords,
   requestPermission,
 } from 'react-native-health-connect';
-import { isOn } from './prefs';
+import { isHeld, isOn } from './prefs';
 import { queueSamples, type Sample } from './samples';
 
 const CURSOR = 'bvjax:wearableCursor';
@@ -47,7 +47,7 @@ export async function requestWearablePermissions(): Promise<WearableStatus> {
 export const openWearableSettings = () => openHealthConnectSettings();
 
 export async function collectWearable(): Promise<number> {
-  if (!(await isOn('wearable'))) return 0;
+  if (!(await isOn('wearable')) || (await isHeld())) return 0;
   if ((await wearableStatus()) !== 'ready') return 0;
   const now = Date.now();
   const since = Number((await AsyncStorage.getItem(CURSOR)) ?? now - FIRST_LOOKBACK_MS);

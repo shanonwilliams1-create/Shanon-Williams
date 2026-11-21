@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Text } from 'react-native';
 import { requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
 import { VOICE_RECORDING, deleteFile, keepAndQueue } from '../media';
-import { isOn } from '../prefs';
+import { isHeld, isOn } from '../prefs';
 import { Button, Card, Page, colors, s } from '../ui';
 
 const CHUNK_MS = 5 * 60 * 1000;
@@ -62,7 +62,7 @@ export function SleepScreen({ onBack }: { onBack: () => void }) {
         setDropped((n) => n + 1);
       }
     }
-    if (continueAfter && runningRef.current && (await isOn('sleep_sounds'))) await startChunk();
+    if (continueAfter && runningRef.current && (await isOn('sleep_sounds')) && !(await isHeld())) await startChunk();
     else stopAll();
   };
 

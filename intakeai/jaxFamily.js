@@ -16,7 +16,8 @@ import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 
 import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { audit, open, seal, sealBytes, openBytes } from './jaxSecure.js';
 
-export const FAMILY_CONSENT_VERSION = '1';
+import { CONSENT_VERSION, checkConsentRecord, ensureJaxConsentTable, saveConsentRecord } from './jaxConsentCheck.js';
+export const FAMILY_CONSENT_VERSION = CONSENT_VERSION;
 // Referral bonus per person who joins through a family's invite link (planned:
 // shown as planned until payouts exist). JAX_REFERRAL_BONUS_CENTS changes it.
 export const REFERRAL_BONUS_CENTS = () => Number(process.env.JAX_REFERRAL_BONUS_CENTS) || 2000;
@@ -28,6 +29,7 @@ const sha = s => createHash('sha256').update(String(s)).digest();
 const cleanName = n => String(n ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40);
 
 export async function ensureJaxFamilyTables(pool) {
+  await ensureJaxConsentTable(pool); // joining saves a read-through record
   if (!pool) return;
   try {
     await pool.query(`
@@ -296,6 +298,8 @@ export function registerJaxFamilyRoutes(app, { getPool, ingestKey, codeMatches, 
     if (!code || !name || req.body?.adult !== true || req.body?.agree !== true) {
       return res.status(400).json({ error: 'Your name, the age check and your agreement are all needed' });
     }
+    const consent = checkConsentRecord(req.body?.consent, 'member');
+    if (consent.error) return res.status(400).json({ error: consent.error });
     if (phone && !DEVICE_RE.test(phone)) return res.status(400).json({ error: 'That phone ID does not look right. Leave it empty if unsure.' });
     const { rows } = await pool.query(
       `SELECT l.household_id, h.owner_device FROM jax_invite_links l JOIN jax_households h USING (household_id) WHERE l.code=$1 AND h.ended_at IS NULL`, [code]);
@@ -307,6 +311,7 @@ export function registerJaxFamilyRoutes(app, { getPool, ingestKey, codeMatches, 
       `INSERT INTO jax_household_members (member_id, household_id, name, role, phone_device_id, leave_hash, consent_version)
        VALUES ($1,$2,$3,'guest',$4,$5,$6)`,
       [memberId, rows[0].household_id, name, phone || null, sha(leaveToken), FAMILY_CONSENT_VERSION]);
+    await saveConsentRecord(pool, { memberId, record: consent.record });
     await pool.query(`INSERT INTO jax_referrals (household_id, member_id, bonus_cents) VALUES ($1,$2,$3)`, [rows[0].household_id, memberId, REFERRAL_BONUS_CENTS()]);
     await audit(pool, { actor: 'family-page', action: 'write', dataKind: 'family', deviceId: rows[0].owner_device, detail: 'guest joined through invite link and agreed' });
     res.json({ ok: true, memberId, leaveToken });
@@ -325,6 +330,8 @@ export function registerJaxFamilyRoutes(app, { getPool, ingestKey, codeMatches, 
     if (code.length !== 6 || !name || req.body?.adult !== true || req.body?.agree !== true) {
       return res.status(400).json({ error: 'The code, your name, the age check and your agreement are all needed' });
     }
+    const consent = checkConsentRecord(req.body?.consent, 'member');
+    if (consent.error) return res.status(400).json({ error: consent.error });
     if (phone && !DEVICE_RE.test(phone)) return res.status(400).json({ error: 'That phone ID does not look right. Leave it empty if unsure.' });
     const client = await pool.connect();
     try {
@@ -343,6 +350,7 @@ export function registerJaxFamilyRoutes(app, { getPool, ingestKey, codeMatches, 
          VALUES ($1,$2,$3,'member',$4,$5,$6)`,
         [memberId, rows[0].household_id, name, phone || null, sha(leaveToken), FAMILY_CONSENT_VERSION]
       );
+      await saveConsentRecord(client, { memberId, record: consent.record });
       await client.query('COMMIT');
       await audit(pool, { actor: 'family-page', action: 'write', dataKind: 'family', deviceId: rows[0].owner_device, detail: 'member joined and agreed' });
       res.json({ ok: true, memberId, leaveToken });

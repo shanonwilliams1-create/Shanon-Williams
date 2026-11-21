@@ -15,15 +15,16 @@ import {
   getRemindersOn,
   getGalleryNudgedAt,
   setGalleryNudgedAt,
+  isHeld,
   isOn,
   setNotifiedSales,
   setRemindedAt,
 } from './prefs';
 import { hasActiveConsent } from './storage';
 import { isDriving } from '../modules/usage-stats';
-import { fetchQuestionSettings, fetchQuestions, fetchSaleRequests, topicName, type QuestionSettings } from './study';
+import { fetchQuestionSettings, fetchQuestions, healthCheckin, sendPendingConsentRecord, fetchSaleRequests, topicName, type QuestionSettings } from './study';
 
-export type Screen = 'home' | 'live' | 'question' | 'sensitive' | 'sale' | 'record' | 'camera' | 'sleep' | 'profile' | 'gallery';
+export type Screen = 'home' | 'live' | 'question' | 'sensitive' | 'sale' | 'record' | 'camera' | 'sleep' | 'profile' | 'gallery' | 'consent' | 'health' | 'start';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -58,7 +59,7 @@ const SLOTS_KEY = 'bvjax:questionSlots';
 const DEFAULT_SETTINGS: QuestionSettings = { everyMinutes: 30, fromHour: QUESTION_HOURS.from, toHour: QUESTION_HOURS.to };
 
 export async function scheduleQuestionReminders(): Promise<void> {
-  const on = (await hasActiveConsent()) && (await isOn('questions'));
+  const on = (await hasActiveConsent()) && (await isOn('questions')) && !(await isHeld());
   let st = DEFAULT_SETTINGS;
   try {
     st = { ...DEFAULT_SETTINGS, ...(await fetchQuestionSettings()) };
@@ -82,6 +83,16 @@ export async function scheduleQuestionReminders(): Promise<void> {
     }
   }
   await AsyncStorage.setItem(SLOTS_KEY, JSON.stringify({ key, st }));
+}
+
+// Once a month: "Did you see a doctor this month? Anything new?" (Health topic only).
+const HEALTH_NUDGE_KEY = 'bvjax:healthNudgedAt';
+async function remindHealthCheckin(now: number) {
+  if (now - Number((await AsyncStorage.getItem(HEALTH_NUDGE_KEY)) ?? 0) < 24 * 60 * 60 * 1000) return;
+  const r = await healthCheckin();
+  if (!r.due) return;
+  await AsyncStorage.setItem(HEALTH_NUDGE_KEY, String(now));
+  await notify('Did you see a doctor this month?', 'Anything new? Tap to add it, or to say nothing new. It takes a minute.', 'health');
 }
 
 // While driving, clear any question reminder that's showing.
@@ -144,11 +155,13 @@ async function alertAiQuestions() {
 export async function runNudges(): Promise<void> {
   await scheduleQuestionReminders().catch((e) => console.warn('[bvjax] question reminders', e));
   if (!(await hasActiveConsent())) return;
+  await sendPendingConsentRecord().catch(() => {});
   const now = Date.now();
   // Each step is independent: one failing (e.g. no network) shouldn't stop the others.
   await alertAiQuestions().catch((e) => console.warn('[bvjax] AI question check', e));
   await clearQuestionsWhileDriving().catch((e) => console.warn('[bvjax] driving check', e));
   await remindGalleryShare(now).catch((e) => console.warn('[bvjax] gallery nudge', e));
+  if (!(await isHeld())) await remindHealthCheckin(now).catch((e) => console.warn('[bvjax] health check-in', e));
   await remindPaused(now).catch((e) => console.warn('[bvjax] pause reminder', e));
   await alertSaleRequests().catch((e) => console.warn('[bvjax] sale check', e));
 }

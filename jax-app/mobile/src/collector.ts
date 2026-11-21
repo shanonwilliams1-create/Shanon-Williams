@@ -2,7 +2,7 @@ import { hasUsageAccess, isUsageStatsAvailable, queryEvents } from '../modules/u
 import { CONSENT_VERSION, INITIAL_LOOKBACK_MS } from './config';
 import { getConsent, getCursor, getParticipant, enqueueEvents, setCursor } from './storage';
 import type { BehavioralEvent } from './types';
-import { addRecent, isOn } from './prefs';
+import { addRecent, getHolds, inHold, isHeld, isOn } from './prefs';
 
 export type CollectResult =
   | { status: 'collected'; added: number; queued: number }
@@ -27,8 +27,9 @@ export async function collectEvents(): Promise<CollectResult> {
   }
 
   const now = Date.now();
-  // Paused: skip this window for good, so nothing from the pause is collected later.
-  if (!(await isOn('standard'))) {
+  // Paused (this type, or everything with Pause / Stop): skip this window for
+  // good, so nothing from the pause is collected later.
+  if (!(await isOn('standard')) || (await isHeld())) {
     await setCursor(now);
     return { status: 'skipped', reason: 'Standard data is paused' };
   }
@@ -37,7 +38,8 @@ export async function collectEvents(): Promise<CollectResult> {
   // Never collect data from before consent was given.
   const start = Math.max((await getCursor()) ?? now - INITIAL_LOOKBACK_MS, consent.updatedAt);
 
-  const raw = await queryEvents(start, now);
+  const holds = await getHolds();
+  const raw = (await queryEvents(start, now)).filter((e) => !inHold(e.timestamp, holds));
   const events: BehavioralEvent[] = raw.map((e, i) => ({
     id: `${participant.id}:${e.timestamp}:${e.type}:${e.packageName ?? '-'}:${i}`,
     participantId: participant.id,

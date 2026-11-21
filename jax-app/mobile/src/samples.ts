@@ -2,6 +2,7 @@
 // wearable records (small JSON "samples"), and recordings / photos / videos
 // ("media" files). Both are kept on the phone until the server confirms it has
 // them, so nothing is lost if the phone is offline.
+import { getHolds, inHold } from './prefs';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File } from 'expo-file-system';
 import { API_BASE, INGEST_KEY } from './config';
@@ -36,7 +37,10 @@ const read = async <T>(k: string): Promise<T[]> => JSON.parse((await AsyncStorag
 export const queueSamples = (samples: Sample[]) =>
   samples.length
     ? locked(async () => {
-        const all = [...(await read<Sample>(KEYS.samples)), ...samples].slice(-MAX_SAMPLES);
+        // Nothing from a Pause / Stop window is kept.
+        const holds = await getHolds();
+        const kept = samples.filter((x) => !inHold(x.at, holds));
+        const all = [...(await read<Sample>(KEYS.samples)), ...kept].slice(-MAX_SAMPLES);
         await AsyncStorage.setItem(KEYS.samples, JSON.stringify(all));
       })
     : Promise.resolve();

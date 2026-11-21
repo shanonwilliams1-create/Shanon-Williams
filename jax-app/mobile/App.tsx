@@ -37,6 +37,9 @@ import * as Notifications from 'expo-notifications';
 import { scheduleQuestionReminders, setupNotifications, type Screen } from './src/nudges';
 import { LiveScreen } from './src/screens/LiveScreen';
 import { QuestionScreen } from './src/screens/QuestionScreen';
+import { ConsentScreen } from './src/screens/ConsentScreen';
+import { StartScreen } from './src/screens/StartScreen';
+import { HealthScreen } from './src/screens/HealthScreen';
 import { SensitiveScreen } from './src/screens/SensitiveScreen';
 import { SaleScreen } from './src/screens/SaleScreen';
 import { RecordScreen } from './src/screens/RecordScreen';
@@ -105,7 +108,7 @@ async function checkForUpdate(): Promise<{ build: number; url: string } | null> 
   }
 }
 
-const SCREENS: Screen[] = ['home', 'live', 'question', 'sensitive', 'sale', 'record', 'camera', 'sleep', 'profile', 'gallery'];
+const SCREENS: Screen[] = ['home', 'live', 'question', 'sensitive', 'sale', 'record', 'camera', 'sleep', 'profile', 'gallery', 'consent', 'health'];
 
 // Every on/off change is sent to the server (logged with a date there), and the
 // Car switch is passed to the native trip recorder.
@@ -123,6 +126,13 @@ async function syncAllSettings() {
 export default function App() {
   const fatal = useFatalError();
   const [screen, setScreen] = useState<Screen>('home');
+
+  // Pause / Stop / Open Jax come first whenever someone is taking part.
+  useEffect(() => {
+    void hasActiveConsent().then((on) => {
+      if (on) setScreen((cur) => (cur === 'home' ? 'start' : cur));
+    });
+  }, []);
 
   // Tapping a Jax notification opens its screen (also when it launched the app).
   useEffect(() => {
@@ -145,7 +155,24 @@ export default function App() {
       {screen === 'sleep' && <SleepScreen onBack={home} />}
       {screen === 'profile' && <ProfileScreen onBack={home} />}
       {screen === 'gallery' && <GalleryScreen onBack={home} />}
+      {screen === 'start' && <StartScreen onOpen={home} />}
+      {screen === 'health' && <HealthScreen onBack={home} />}
       {screen === 'question' && <QuestionScreen onDone={home} />}
+      {screen === 'consent' && (
+        <ConsentScreen
+          onBack={home}
+          onAgree={async (record) => {
+            try {
+              await grantConsent(record);
+              await setupNotifications();
+              await scheduleQuestionReminders().catch(() => {});
+              home();
+            } catch (err) {
+              Alert.alert('Error', String(err));
+            }
+          }}
+        />
+      )}
       {screen === 'sensitive' && <SensitiveScreen onBack={home} />}
       {screen === 'sale' && <SaleScreen onBack={home} />}
       {screen === 'home' && <Home onOpen={setScreen} />}
@@ -200,26 +227,8 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
     }
   };
 
-  const onConsent = () =>
-    Alert.alert(
-      'Consent to data collection',
-      'Brantvale Jax will record when your screen turns on/off, when your phone is locked/unlocked, ' +
-        'and which apps are opened and for how long. This data is linked to your participant ID and ' +
-        'sent to the Brantvale research server. You can withdraw at any time, which stops collection ' +
-        'and deletes any data not yet sent.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'I consent',
-          onPress: () =>
-            run(async () => {
-              await grantConsent();
-              await setupNotifications();
-              await scheduleQuestionReminders().catch(() => {});
-            }),
-        },
-      ]
-    );
+  // The read-through agreement (its own screen): every part read or listened to.
+  const onConsent = () => onOpen('consent');
 
   const onWithdraw = () =>
     Alert.alert('Withdraw consent?', 'Collection stops and unsent data on this phone is deleted.', [
@@ -314,6 +323,12 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
       </View>
 
       {snap.consentActive && (
+        <Pressable style={[styles.card, { backgroundColor: '#fff7ed', borderColor: '#d97706' }]} onPress={() => onOpen('start')}>
+          <Text style={{ color: '#9a3412', fontSize: 20, fontWeight: '800' }}>⏸ Pause or Stop Jax</Text>
+        </Pressable>
+      )}
+
+      {snap.consentActive && (
         <Pressable style={[styles.card, { backgroundColor: '#1d4ed8', borderColor: '#1d4ed8' }]} onPress={() => onOpen('question')}>
           <Text style={{ color: '#fff', fontSize: 22, fontWeight: '800' }}>Answer questions</Text>
           <Text style={{ color: '#dbeafe', fontSize: 16 }}>Tap to answer. Every answer adds to your payout. You can skip any question.</Text>
@@ -389,6 +404,7 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
             [
               ['live', 'Live view & pause', 'See what Jax collects and turn things off'],
               ['profile', 'Your profile', 'Optional questions. Each one raises your data value'],
+              ['health', 'My health / doctor visits', 'What the doctor said. Paid extra. Only with Health on'],
               ['question', 'Answer a question', 'Quick questions add to your payout'],
               ['sensitive', 'Sensitive topics', 'Optional. Off unless you turn them on'],
               ['sale', 'Buyer requests', 'Say Yes or No before your sensitive data is sold'],

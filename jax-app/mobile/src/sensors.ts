@@ -5,7 +5,7 @@ import * as Location from 'expo-location';
 import { Accelerometer } from 'expo-sensors';
 import { PermissionsAndroid } from 'react-native';
 import { getStepCount } from '../modules/usage-stats';
-import { isOn } from './prefs';
+import { isHeld, isOn } from './prefs';
 import { queueSamples, type Sample } from './samples';
 
 const LAST_STEPS = 'bvjax:lastStepCount';
@@ -60,7 +60,7 @@ function readMotion(now: number): Promise<Sample | null> {
 }
 
 export async function collectSensors(): Promise<number> {
-  if (!(await isOn('sensors'))) return 0;
+  if (!(await isOn('sensors')) || (await isHeld())) return 0;
   const now = Date.now();
   const results = await Promise.allSettled([readLocation(now), readSteps(now), readMotion(now)]);
   const samples = results.flatMap((r) => (r.status === 'fulfilled' && r.value ? [r.value] : []));

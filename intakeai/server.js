@@ -20,6 +20,8 @@ import { ensureJaxAgentTables, registerJaxAgentRoutes } from './jaxAgents.js';
 import { ensureJaxFamilyTables, registerJaxFamilyRoutes } from './jaxFamily.js';
 import { registerJaxNotesRoutes } from './jaxNotes.js';
 import { registerJaxHeldRoutes } from './jaxHeld.js';
+import { ensureJaxConsentTable, registerJaxConsentRoutes } from './jaxConsent.js';
+import { ensureJaxHealthTables, registerJaxHealthRoutes } from './jaxHealth.js';
 import { ensureJaxObserverTables, registerJaxObserverRoutes, startJaxObserver } from './jaxObserver.js';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { ensureAuditTable, encryptionReady, seal as jaxSeal } from './jaxSecure.js';
@@ -37326,13 +37328,13 @@ const JAX_MAX_EVENTS = 1000;
 // Android APK download for the /jax page. Points at the current build so the
 // page never needs editing; set JAX_APK_URL to switch to a newer build.
 const JAX_APK_URL = process.env.JAX_APK_URL
-  || 'https://expo.dev/artifacts/eas/D2oePSlvxiggKwWE-zC4UUWajAgOg1ggSWKJpCDCk9k.apk'; // build 7
+  || 'https://expo.dev/artifacts/eas/HxmdCF18l574XCw-PZsDhn_sXZIOiMfo30Fmhs_DE4g.apk'; // build 9
 app.get('/download/jax-android', (_req, res) => res.redirect(302, JAX_APK_URL));
 // Short, textable link: opening it on a phone goes straight to the APK download.
 app.get('/get', (_req, res) => res.redirect(302, JAX_APK_URL));
 // Newest app build, so the app can tell people when to update. Bump both with
 // each new APK (or set JAX_APK_BUILD).
-const JAX_APK_BUILD = Number(process.env.JAX_APK_BUILD || 7);
+const JAX_APK_BUILD = Number(process.env.JAX_APK_BUILD || 9);
 app.get('/api/jax/app-latest', (_req, res) => res.json({ build: JAX_APK_BUILD, url: 'https://intakeai-production.up.railway.app/download/jax-android' }));
 
 async function ensureJaxTables() {
@@ -37450,6 +37452,8 @@ registerJaxDataRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_
 registerJaxFamilyRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
 registerJaxNotesRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxHeldRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
+registerJaxConsentRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
+registerJaxHealthRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxObserverRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, makeDeviceAuth: makeJaxDeviceAuth });
 startJaxObserver(() => dbPool);
 registerJaxAgentRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
@@ -37854,6 +37858,8 @@ httpServer.listen(PORT, () => {
     .then(() => ensureJaxMediaTables(dbPool))
     .then(() => ensureJaxDataTables(dbPool))
     .then(() => ensureJaxFamilyTables(dbPool))
+    .then(() => ensureJaxConsentTable(dbPool))
+    .then(() => ensureJaxHealthTables(dbPool))
     .then(() => ensureJaxObserverTables(dbPool))
     .then(() => ensureJaxAgentTables(dbPool))
     .then(() => startScheduler())

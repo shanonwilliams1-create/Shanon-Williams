@@ -3,8 +3,10 @@
 // Installs that already stored an ID (e.g. BV-NW-001) keep it.
 export const DEVICE_ID_PREFIX = 'BV-';
 
-// Bumping this forces participants to re-consent.
-export const CONSENT_VERSION = '1.0';
+// Bumping this forces participants to re-consent. It comes from the shared
+// agreement text (jax-app/consent/consent-v2.json); 2.0 = the read-through.
+import { CONSENT_TEXT } from './consentText';
+export const CONSENT_VERSION: string = CONSENT_TEXT.version;
 
 // Set in .env.local. API_URL is the Brantvale server + /api/jax.
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? '';

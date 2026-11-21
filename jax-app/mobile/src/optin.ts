@@ -4,7 +4,7 @@
 import { Alert, PermissionsAndroid } from 'react-native';
 import { requestRecordingPermissionsAsync } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
-import { DATA_TYPES, isOn, setOn, type DataType } from './prefs';
+import { DATA_TYPES, isOn, setOn, type DataType, isHeld } from './prefs';
 import { requestSensorPermissions } from './sensors';
 import { openWearableSettings, requestWearablePermissions } from './wearable';
 
@@ -85,7 +85,7 @@ export function enableWithConsent(t: DataType): Promise<boolean> {
       if (await grantFor(t)) {
         await setOn(t, true);
         resolve(true);
-      } else {
+      } else if (t !== 'wearable') { // Wearable already showed its own, clearer message
         Alert.alert(
           'Permission not given',
           `${name} needs that permission. If you said no before, open your phone's Settings > Apps > Brantvale Jax > Permissions and allow it there.`
@@ -103,5 +103,9 @@ export function enableWithConsent(t: DataType): Promise<boolean> {
 
 // Opens a recording screen, turning the type on first (with consent) if needed.
 export async function ensureOn(t: DataType): Promise<boolean> {
+  if (await isHeld()) {
+    Alert.alert('Jax is paused', 'Nothing is recorded while Jax is paused or stopped. Tap Resume on the first screen to start again.');
+    return false;
+  }
   return (await isOn(t)) || enableWithConsent(t);
 }

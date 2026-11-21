@@ -30,6 +30,7 @@ const KEYS = {
   notifiedSales: 'bvjax:notifiedSales',
   notifiedAiQuestions: 'bvjax:notifiedAiQuestions',
   galleryNudgedAt: 'bvjax:galleryNudgedAt',
+  holds: 'bvjax:holds', // Pause / Stop windows: [{ from, to|null }]
 } as const;
 
 const getJson = async <T>(k: string, fallback: T): Promise<T> => {
@@ -37,6 +38,35 @@ const getJson = async <T>(k: string, fallback: T): Promise<T> => {
   return raw ? (JSON.parse(raw) as T) : fallback;
 };
 const setJson = (k: string, v: unknown) => AsyncStorage.setItem(k, JSON.stringify(v));
+
+// Pause and Stop ("holds"). While a hold is on, nothing is collected, and
+// anything stamped inside a hold window is thrown away even if the phone
+// catches up later. to = null means Stop (until turned back on).
+export type Hold = { from: number; to: number | null };
+export const getHolds = () => getJson<Hold[]>(KEYS.holds, []);
+export const inHold = (t: number, holds: Hold[]) => holds.some((h) => t >= h.from && (h.to === null || t < h.to));
+export async function currentHold(): Promise<Hold | null> {
+  const now = Date.now();
+  return (await getHolds()).find((h) => h.from <= now && (h.to === null || h.to > now)) ?? null;
+}
+export const isHeld = async () => !!(await currentHold());
+export async function startHold(ms: number | null): Promise<void> {
+  const now = Date.now();
+  const kept = (await getHolds())
+    .filter((h) => h.to === null || h.to > now - 30 * 24 * 60 * 60 * 1000)
+    .map((h) => (h.to === null || h.to > now ? { ...h, to: now } : h));
+  await setJson(KEYS.holds, [...kept, { from: now, to: ms === null ? null : now + ms }].slice(-50));
+  onHoldChange?.();
+}
+export async function endHold(): Promise<void> {
+  const now = Date.now();
+  await setJson(KEYS.holds, (await getHolds()).map((h) => (h.to === null || h.to > now ? { ...h, to: now } : h)));
+  onHoldChange?.();
+}
+let onHoldChange: (() => void) | null = null;
+export const onHoldChanged = (fn: () => void) => {
+  onHoldChange = fn;
+};
 
 // Random secret for this install, sent with every study request so a device ID
 // alone can't be used to read or delete this device's answers.
