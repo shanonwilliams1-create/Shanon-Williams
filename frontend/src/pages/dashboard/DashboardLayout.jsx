@@ -5,7 +5,7 @@ import {
   Clock, Star, Share2, Settings, LogOut, Bell, Menu, X,
   BookOpen, ClipboardList, Film, Newspaper, Home, Award,
   Building2, Code2, GraduationCap, Feather, Hand, Globe,
-  Music, ShoppingBag, Palette, Lock,
+  Music, ShoppingBag, Palette, Lock, BarChart3,
 } from 'lucide-react';
 import { usersAPI } from '../../services/api';
 
@@ -35,6 +35,7 @@ const navSections = [
     items: [
       { to: '/dashboard/book-covers', icon: Palette, label: 'Book Covers & More' },
       { to: '/dashboard/gov-contracting', icon: Building2, label: 'Gov Contracting' },
+      { to: 'https://intakeai-production.up.railway.app/jax', icon: BarChart3, label: 'Brantvale Jax', external: true },
       { to: '/dashboard/software', icon: Code2, label: 'Software' },
       { to: '/dashboard/tutoring', icon: GraduationCap, label: 'Tutoring' },
     ],
@@ -105,7 +106,13 @@ export default function DashboardLayout() {
                 {section.label}
               </div>
               <div className="space-y-0.5">
-                {section.items.map(({ to, icon: Icon, label, end }) => (
+                {section.items.map(({ to, icon: Icon, label, end, external }) => external ? (
+                  <a key={to} href={to} onClick={() => setSidebarOpen(false)}
+                    className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors text-gray-300 hover:bg-gray-800 hover:text-white">
+                    <Icon size={16} />
+                    {label}
+                  </a>
+                ) : (
                   <NavLink
                     key={to}
                     to={to}

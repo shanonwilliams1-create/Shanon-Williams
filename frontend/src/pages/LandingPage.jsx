@@ -39,6 +39,7 @@ const DEPARTMENTS = [
   {
     group: 'Business',
     items: [
+      { icon: '📊', name: 'Brantvale Jax: Get Paid for Your Data', desc: 'Real consent, in plain words. Share how you use your phone or computer, your health and more, only what you choose, and get half of what it earns after costs. Stop any time.', path: 'https://intakeai-production.up.railway.app/jax', status: 'live' },
       { icon: '💻', name: 'Software', desc: 'AI-powered automation tools for contractors and service businesses. Built and owned by BrantVale.', path: '/dashboard/software', status: 'live' },
       { icon: '🏛️', name: 'Government Contracting', desc: 'SAM.gov registered. Federal, state, and local government bids. Active and in process.', path: '/dashboard/gov-contracting', status: 'live' },
     ],
@@ -205,7 +206,17 @@ export default function LandingPage() {
                     <div style={s.cardDesc}>{dept.desc}</div>
                   </>
                 );
-                return dept.status === 'live' ? (
+                return dept.status === 'live' && dept.path.startsWith('http') ? (
+                  <a
+                    key={dept.name}
+                    href={dept.path}
+                    style={cardStyle}
+                    onMouseEnter={e => { e.currentTarget.style.borderColor = '#00C2FF'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
+                    onMouseLeave={e => { e.currentTarget.style.borderColor = '#1E3A5F'; e.currentTarget.style.transform = 'translateY(0)'; }}
+                  >
+                    {inner}
+                  </a>
+                ) : dept.status === 'live' ? (
                   <Link
                     key={dept.name}
                     to={dept.path}
