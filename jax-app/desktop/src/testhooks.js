@@ -219,4 +219,12 @@ module.exports.healthTest = async function () {
   await js(`document.querySelector('textarea').value = 'Eye doctor said dry eye. Drops twice a day.'; [...document.querySelectorAll('button')].find(b => b.textContent === 'Save').click(); true`); await wait(2000);
   require('fs').writeFileSync(`${process.env.JAX_TEST_SHOTS}/health.png`, (await w.capturePage()).toPNG());
   log('after save:', (await js(`[...document.querySelectorAll('.card h2, .card p')].map(e => e.textContent).join(' | ')`)).slice(0, 400));
+  // Medicines: fill one in by hand and save it.
+  await js(`(() => { const ins = [...document.querySelectorAll('.card')].find(c => c.textContent.includes('Medicines')).querySelectorAll('input:not([type=file])');
+    ins[0].value = 'Metformin 500 mg'; ins[1].value = '1 tablet'; ins[3].value = 'Twice a day'; ins[6].value = 'Walgreens';
+    [...document.querySelectorAll('button')].find(b => b.textContent === 'Save medicine').click(); return true; })()`); await wait(2000);
+  log('medicines:', (await js(`[...document.querySelectorAll('.card h2, .card p')].map(e => e.textContent).filter(t => /Metformin|Walgreens|Twice/.test(t)).join(' | ')`)).slice(0, 300));
+  await js(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Stopped taking it').click(); true`); await wait(1500);
+  log('after stop:', (await js(`[...document.querySelectorAll('.card h2')].map(e => e.textContent).filter(t => /Metformin/.test(t)).join(' | ')`)));
+  require('fs').writeFileSync(`${process.env.JAX_TEST_SHOTS}/health-meds.png`, (await w.capturePage()).toPNG());
 };

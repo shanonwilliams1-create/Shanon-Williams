@@ -45,7 +45,8 @@ function init(h) {
     const [{ entries }, checkin] = await Promise.all([api('/health'), api('/health/checkin')]);
     let family = [];
     try { family = ((await api('/family')).household?.members || []).filter((m) => !m.isChild).map((m) => m.name); } catch { /* no family yet */ }
-    return { on: true, entries, due: !!checkin.due, family };
+    const { meds } = await api('/health/meds').catch(() => ({ meds: [] }));
+    return { on: true, entries, meds, due: !!checkin.due, family };
   }));
   ipcMain.handle('health-on', guard(() => api('/topics', 'PUT', { topics: { health: true } })));
   ipcMain.handle('health-add', guard((v) => api('/health', 'POST', {
@@ -54,6 +55,14 @@ function init(h) {
     photo: v?.photo || undefined,
   })));
   ipcMain.handle('health-delete', guard((id) => api(`/health/${encodeURIComponent(String(id))}`, 'DELETE')));
+  // My medicines (whose, what, how, how often...). The label photo is blacked out
+  // on the server (names, address, phone, Rx number) and only that copy is kept.
+  const medFields = (v) => Object.fromEntries(['who', 'name', 'dose', 'how', 'often', 'why', 'started', 'notes', 'pharmacy', 'filled', 'quantity', 'refills', 'prescriber']
+    .map((k) => [k, String(v?.[k] ?? '').slice(0, 1000)]));
+  ipcMain.handle('meds-read-label', guard((photo) => api('/health/meds/read-label', 'POST', { photo: String(photo || '') })));
+  ipcMain.handle('meds-add', guard((v) => api('/health/meds', 'POST', { ...medFields(v), photo: v?.photo || undefined })));
+  ipcMain.handle('meds-stop', guard((id, stopped) => api(`/health/meds/${encodeURIComponent(String(id))}/stop`, 'POST', { stopped: stopped !== false })));
+  ipcMain.handle('meds-delete', guard((id) => api(`/health/meds/${encodeURIComponent(String(id))}`, 'DELETE')));
   ipcMain.handle('health-nothing-new', guard(() => api('/health/checkin', 'POST', { answer: 'no' })));
 }
 

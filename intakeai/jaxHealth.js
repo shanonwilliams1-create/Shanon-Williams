@@ -325,7 +325,8 @@ async function blackOutLabel(jpeg) {
 }
 
 const MED_FIELDS = { name: 120, dose: 120, how: 300, often: 200, why: 300, started: 10, notes: 1000,
-  pharmacy: 80, filled: 40, quantity: 60, refills: 40, prescriber: 80 }; // prescriber = kind of doctor only, never a name
+  pharmacy: 80, filled: 40, quantity: 60, refills: 40, prescriber: 80, // prescriber = kind of doctor only, never a name
+  who: 40 }; // family computer: whose medicine (a first name). Private: never goes into any set.
 function cleanMed(b) {
   const out = {};
   for (const [k, max] of Object.entries(MED_FIELDS)) out[k] = String(b?.[k] ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);

@@ -77,7 +77,9 @@
           if (res.error) { msg.className = 'err'; msg.textContent = res.error; return; }
           photo = null; load();
         };
-        f.appendChild(save); f.appendChild(msg); view.appendChild(f);
+        f.appendChild(save); f.appendChild(msg);
+        view.appendChild(medsCard(r)); // medicines first
+        view.appendChild(f);
         r.entries.forEach((e) => {
           const c = el('div', 'card');
           c.appendChild(el('h2', null, `${kindName(e.kind)}${e.visitDate ? ' · ' + e.visitDate : ''}`));
@@ -86,6 +88,65 @@
           const d = el('button', 'del', 'Delete'); d.onclick = async () => { if (confirm('Delete this for good?')) { await window.jaxHealth.remove(e.id); load(); } };
           c.appendChild(d); view.appendChild(c);
         });
+      }
+      // ── My medicines ──
+      const MED = [['name', 'Medicine name', 'Lisinopril 10 mg'], ['dose', 'How much each time', '1 tablet'], ['how', 'How to take it', 'By mouth, with food'],
+        ['often', 'How often', 'Once a day'], ['why', "What it's for", 'Blood pressure'], ['started', 'When started (year-month-day)', '2026-01-05'],
+        ['pharmacy', 'Pharmacy (store name only)', 'Walgreens'], ['filled', 'Date filled', '2026-11-01'], ['quantity', 'How many', '30 tablets'],
+        ['refills', 'Refills left', '2'], ['prescriber', 'Kind of doctor (no names)', 'Family doctor'], ['notes', 'Anything else (side effects...)', '']];
+      function medsCard(r) {
+        const box = el('div');
+        const c = el('div', 'card');
+        c.appendChild(el('h2', null, '💊 Medicines'));
+        c.appendChild(el('p', 'muted', 'Pick a photo of the pill bottle and Jax fills it in. Names, address, phone and Rx number are blacked out; only that copy is kept.'));
+        c.appendChild(el('label', null, 'Whose medicine?'));
+        const who = el('select'); [...r.family, 'Someone else'].forEach((n) => { const o = el('option', null, n); o.value = n === 'Someone else' ? '' : n; who.appendChild(o); }); c.appendChild(who);
+        c.appendChild(el('label', null, 'Photo of the pill bottle label'));
+        const file = el('input'); file.type = 'file'; file.accept = 'image/jpeg,image/png'; c.appendChild(file);
+        const prev = el('img'); prev.hidden = true; c.appendChild(prev);
+        const inputs = {};
+        MED.forEach(([k, label, hint]) => { c.appendChild(el('label', null, label)); const i = el(k === 'notes' ? 'textarea' : 'input'); i.placeholder = hint; inputs[k] = i; c.appendChild(i); });
+        const msg = el('p');
+        let medPhoto = null;
+        file.onchange = () => {
+          const fl = file.files[0]; if (!fl) return;
+          const rd = new FileReader();
+          rd.onload = async () => {
+            medPhoto = rd.result; prev.src = medPhoto; prev.hidden = false;
+            msg.className = 'muted'; msg.textContent = 'Reading the label…';
+            const res = await window.jaxHealth.readLabel(medPhoto);
+            if (res.error) { msg.className = 'err'; msg.textContent = res.error; return; }
+            if (!res.med?.readable) { msg.className = 'err'; msg.textContent = "Couldn't read that label. Try a closer, brighter photo, or type it in."; return; }
+            MED.forEach(([k]) => { if (res.med[k]) inputs[k].value = res.med[k]; });
+            msg.className = 'muted'; msg.textContent = 'Check every line and fix anything wrong, then click Save.';
+          };
+          rd.readAsDataURL(fl);
+        };
+        const save = el('button', 'go', 'Save medicine');
+        save.onclick = async () => {
+          if (!inputs.name.value.trim()) { msg.className = 'err'; msg.textContent = 'Write the name of the medicine.'; return; }
+          save.disabled = true;
+          const v = { who: who.value, photo: medPhoto }; MED.forEach(([k]) => { v[k] = inputs[k].value.trim(); });
+          const res = await window.jaxHealth.addMed(v);
+          save.disabled = false;
+          if (res.error) { msg.className = 'err'; msg.textContent = res.error; return; }
+          if (medPhoto && res.photoKept === false) alert("Saved without the photo: Jax couldn't black out every name and number on that label for sure. The medicine details are saved.");
+          load();
+        };
+        c.appendChild(save); c.appendChild(msg); box.appendChild(c);
+        (r.meds || []).forEach((m) => {
+          const d = el('div', 'card');
+          d.appendChild(el('h2', null, `${m.name}${m.who ? ' — ' + m.who : ''}${m.stoppedAt ? ' (stopped)' : ''}`));
+          const line = [m.dose, m.how, m.often].filter(Boolean).join(' · '); if (line) d.appendChild(el('p', null, line));
+          if (m.why) d.appendChild(el('p', 'muted', 'For: ' + m.why));
+          const more = [m.pharmacy, m.filled && 'filled ' + m.filled, m.quantity, m.refills && m.refills + ' refills left', m.prescriber].filter(Boolean).join(' · ');
+          if (more) d.appendChild(el('p', 'muted', more));
+          if (m.hasPhoto) d.appendChild(el('p', 'muted', '📎 Label photo saved (personal parts blacked out)'));
+          const st = el('button', null, m.stoppedAt ? 'Taking it again' : 'Stopped taking it'); st.onclick = async () => { await window.jaxHealth.stopMed(m.id, !m.stoppedAt); load(); };
+          const del = el('button', 'del', 'Delete'); del.onclick = async () => { if (confirm('Delete this medicine for good?')) { await window.jaxHealth.removeMed(m.id); load(); } };
+          d.appendChild(st); d.appendChild(del); box.appendChild(d);
+        });
+        return box;
       }
       load();
     </script>

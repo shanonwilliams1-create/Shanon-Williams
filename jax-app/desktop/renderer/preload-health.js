@@ -6,4 +6,8 @@ contextBridge.exposeInMainWorld('jaxHealth', {
   add: (v) => ipcRenderer.invoke('health-add', v),
   remove: (id) => ipcRenderer.invoke('health-delete', id),
   nothingNew: () => ipcRenderer.invoke('health-nothing-new'),
+  readLabel: (photo) => ipcRenderer.invoke('meds-read-label', photo),
+  addMed: (v) => ipcRenderer.invoke('meds-add', v),
+  stopMed: (id, stopped) => ipcRenderer.invoke('meds-stop', id, stopped),
+  removeMed: (id) => ipcRenderer.invoke('meds-delete', id),
 });
