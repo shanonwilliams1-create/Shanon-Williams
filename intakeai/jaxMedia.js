@@ -24,12 +24,12 @@
 import { spawn } from 'child_process';
 import JSZip from 'jszip';
 import exifr from 'exifr';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { familyCountsAt } from './jaxFamily.js';
-import { audit, isHealthMedia, isHealthSample, open, openBytes, seal, sealBytes } from './jaxSecure.js';
+import { audit, isHealthMedia, isHealthSample, open, openBytes, openFile, seal, sealBytes, sealToFile } from './jaxSecure.js';
 
 const SAMPLE_KINDS = new Set(['location', 'steps', 'motion', 'wearable_heart_rate', 'wearable_steps', 'wearable_sleep']);
 const MEDIA_KINDS = new Set(['microphone', 'sleep_sounds', 'photo', 'video', 'gallery_photo', 'gallery_video']);
@@ -37,6 +37,14 @@ const MEDIA_MIME = /^(audio\/(mp4|m4a|aac|mpeg|3gpp)|image\/(jpeg|png|webp)|vide
 const IMAGE_KINDS = new Set(['photo', 'gallery_photo']);
 const VIDEO_KINDS = new Set(['video', 'gallery_video']);
 const MAX_MEDIA_BYTES = 150 * 1024 * 1024;
+// Large files (long videos) stream to a disk Volume instead of memory/Postgres.
+const MAX_STREAM_BYTES = 8 * 1024 * 1024 * 1024; // 8 GB per streamed file
+const VOLUME_DIR = process.env.RAILWAY_VOLUME_MOUNT_PATH || process.env.JAX_MEDIA_DIR || '/data';
+const MEDIA_DIR = join(VOLUME_DIR, 'jax-media');
+async function ensureMediaDir() {
+  try { await mkdir(MEDIA_DIR, { recursive: true }); return true; }
+  catch (e) { console.error('[jax] media Volume not available at', MEDIA_DIR, '-', e.message); return false; }
+}
 export const FILTER_MODEL = 'claude-opus-5-5';
 
 export async function ensureJaxMediaTables(pool) {
@@ -86,6 +94,8 @@ export async function ensureJaxMediaTables(pool) {
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS owner_note_enc BYTEA; -- family's "the AI got it wrong" note, used on the re-check
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS value_tier TEXT;  -- AI's value rating: 'high' (rare/odd/unusual), 'normal', or 'low' (common). Weights the estimate. Set by the agent runner.
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS value_reason TEXT; -- one line on WHY it's rated that way
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS file_path TEXT;    -- large files (long videos) live on the disk Volume, not in the bytes column
+      ALTER TABLE jax_media ALTER COLUMN size_bytes TYPE BIGINT;        -- files can exceed 2GB (INTEGER max)
       -- Every "the AI got it wrong" note, kept so the filter can be improved.
       CREATE TABLE IF NOT EXISTS jax_filter_feedback (
         id          BIGSERIAL PRIMARY KEY,
@@ -465,7 +475,7 @@ async function filterPending(pool) {
     if (BATCH()) await collectBatches(pool, client);
     const { rows } = await pool.query(
       `SELECT device_id, media_id, kind, mime, bytes, encrypted, metadata_stripped, recorded_at, consent_override_size, consent_override_kids, owner_note_enc FROM jax_media
-       WHERE status='pending' AND filter_batch IS NULL AND filter_tries < 5 ORDER BY received_at LIMIT ${BATCH() ? 20 : 3}`
+       WHERE status='pending' AND filter_batch IS NULL AND filter_tries < 5 AND file_path IS NULL ORDER BY received_at LIMIT ${BATCH() ? 20 : 3}`
     );
     const toBatch = [];
     for (const item of rows) {
@@ -536,7 +546,7 @@ const UPLOAD_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
 </style></head><body>
 <div class="card">
   <h1>Send photos &amp; videos to Jax</h1>
-  <p>Pick from this device and they go straight in — through the same safety check as the app. Up to 150 MB each.</p>
+  <p>Pick from this device and they go straight in. Photos and short clips go through the safety check; big videos stream to storage. Up to 8 GB each.</p>
   <label for="code">Your code</label>
   <input id="code" type="password" autocomplete="off" placeholder="owner code">
   <label for="files">Photos &amp; videos</label>
@@ -545,7 +555,7 @@ const UPLOAD_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
   <div id="log"></div>
 </div>
 <script>
-var codeEl=document.getElementById('code'),filesEl=document.getElementById('files'),log=document.getElementById('log'),MAX=150*1024*1024;
+var codeEl=document.getElementById('code'),filesEl=document.getElementById('files'),log=document.getElementById('log'),MAX=8*1024*1024*1024,STREAM_THRESHOLD=120*1024*1024;
 function line(t,s){var p=document.createElement('div');p.textContent=t;if(s===true)p.className='ok';if(s===false)p.className='err';log.appendChild(p);}
 document.getElementById('go').onclick=async function(){
   log.innerHTML='';
@@ -555,8 +565,12 @@ document.getElementById('go').onclick=async function(){
   if(!files.length){line('Pick some photos or videos.',false);return;}
   var ok=0,bad=0;
   function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
-  async function sendOne(f,i,buf){
+  // Big files go to the streaming endpoint (saved to the storage Volume);
+  // small ones to the normal endpoint. Either way we send the File itself, so
+  // the phone never loads a whole video into memory.
+  async function sendOne(f,i){
     var isImg=f.type.indexOf('image/')===0;
+    var url=f.size>STREAM_THRESHOLD?'/api/jax/web-upload-stream':'/api/jax/web-upload';
     var headers={'Content-Type':f.type,'X-Jax-Upload-Code':code,
       'X-Jax-Media-Kind':isImg?'gallery_photo':'gallery_video',
       'X-Jax-Media-Id':'web-'+Date.now()+'-'+i+'-'+Math.random().toString(36).slice(2,8),
@@ -564,7 +578,7 @@ document.getElementById('go').onclick=async function(){
     var msg='failed';
     for(var a=1;a<=5;a++){
       try{
-        var r=await fetch('/api/jax/web-upload',{method:'POST',headers:headers,body:buf});
+        var r=await fetch(url,{method:'POST',headers:headers,body:f});
         if(r.ok)return{ok:true};
         var j=await r.json().catch(function(){return{};});
         msg=(j.error||('status '+r.status));
@@ -577,11 +591,10 @@ document.getElementById('go').onclick=async function(){
   for(var i=0;i<files.length;i++){
     var f=files[i],isImg=f.type.indexOf('image/')===0,isVid=f.type.indexOf('video/')===0;
     if(!isImg&&!isVid){line('Skipped '+f.name+' (not a photo or video)',false);bad++;continue;}
-    if(f.size>MAX){line('Skipped '+f.name+' (over 150 MB)',false);bad++;continue;}
-    line('Sending '+f.name+'\\u2026');
+    if(f.size>MAX){line('Skipped '+f.name+' (over 8 GB)',false);bad++;continue;}
+    line((f.size>STREAM_THRESHOLD?'Sending (large) ':'Sending ')+f.name+'\\u2026');
     try{
-      var buf=await f.arrayBuffer();
-      var res=await sendOne(f,i,buf);
+      var res=await sendOne(f,i);
       if(res.ok){ok++;line('\\u2713 Sent '+f.name,true);}
       else{bad++;line('\\u2717 '+f.name+': '+res.msg,false);}
     }catch(e){bad++;line('\\u2717 '+f.name+': '+e,false);}
@@ -855,6 +868,50 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
     noteUpload();
     res.json({ ok: true });
     scheduleFilter(getPool);
+  }));
+
+  // Large files (long videos): stream straight to the disk Volume, never into
+  // memory or Postgres. Encrypted on the way to disk. No express.raw here — we
+  // read the raw request stream directly.
+  app.post('/api/jax/web-upload-stream', wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    const kind = req.get('x-jax-media-kind');
+    const id = req.get('x-jax-media-id') || '';
+    const mime = (req.get('content-type') || '').split(';')[0].trim();
+    const at = Number(req.get('x-jax-recorded-at'));
+    const declared = Number(req.get('content-length') || 0);
+    if (!['gallery_photo', 'gallery_video'].includes(kind) || !/^[\w.-]{1,120}$/.test(id) || !MEDIA_MIME.test(mime)) {
+      return res.status(400).json({ error: 'Bad upload (check the file type).' });
+    }
+    if (declared && declared > MAX_STREAM_BYTES) {
+      return res.status(413).json({ error: 'That file is bigger than 8 GB.' });
+    }
+    if (!(await ensureMediaDir())) return res.status(503).json({ error: 'Storage Volume not ready yet.' });
+    const devDir = join(MEDIA_DIR, WEB_DEVICE);
+    await mkdir(devDir, { recursive: true });
+    const filePath = join(devDir, `${id}.enc`);
+    let result;
+    try {
+      result = await sealToFile(req, filePath, MAX_STREAM_BYTES);
+    } catch (e) {
+      await unlink(filePath).catch(() => {});
+      if (e.message === 'too_big') return res.status(413).json({ error: 'That file is bigger than 8 GB.' });
+      console.error('[jax] stream upload', e.message);
+      return res.status(500).json({ error: 'Upload failed partway — try again.' });
+    }
+    if (!result.bytes) {
+      await unlink(filePath).catch(() => {});
+      return res.status(400).json({ error: 'Empty upload.' });
+    }
+    const r = await pool.query(
+      `INSERT INTO jax_media (device_id, media_id, kind, mime, size_bytes, file_path, recorded_at, encrypted)
+       VALUES ($1,$2,$3,$4,$5,$6, to_timestamp($7 / 1000.0), TRUE) ON CONFLICT (device_id, media_id) DO NOTHING`,
+      [WEB_DEVICE, id, kind, mime, result.bytes, filePath, Number.isFinite(at) ? at : Date.now()]
+    );
+    if (!r.rowCount) await unlink(filePath).catch(() => {}); // duplicate id: drop the orphan file
+    noteUpload();
+    res.json({ ok: true, bytes: result.bytes });
   }));
 
   // ── Owner "see your data" page + its totals ──────────────────────────────
