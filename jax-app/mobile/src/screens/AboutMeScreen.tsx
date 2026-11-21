@@ -6,7 +6,7 @@ import { fetchMe, saveMe, type Me } from '../study';
 import { Button, Card, Page, colors, s } from '../ui';
 
 const EMPTY: Me = { fullName: '', phone: '', email: '', street: '', city: '', state: '', zip: '', birthDate: '', payMethod: '', payHandle: '' };
-const PAY: [string, string][] = [['venmo', 'Venmo'], ['paypal', 'PayPal'], ['cashapp', 'Cash App']];
+const PAY: [string, string][] = [['venmo', 'Venmo'], ['paypal', 'PayPal']];
 const box = { borderWidth: 1, borderColor: colors.line, borderRadius: 10, padding: 12, fontSize: 17, backgroundColor: '#fff' };
 const FIELDS: [keyof Me, string, string, 'default' | 'phone-pad' | 'email-address' | 'number-pad'][] = [
   ['fullName', 'Full name', 'Jane Smith', 'default'],
@@ -61,7 +61,7 @@ export function AboutMeScreen({ onBack }: { onBack: () => void }) {
         ))}
         {!!me.payMethod && (
           <TextInput value={me.payHandle} onChangeText={(v) => setMe({ ...me, payHandle: v })} autoCapitalize="none" style={box}
-            placeholder={me.payMethod === 'paypal' ? 'PayPal email or phone' : me.payMethod === 'venmo' ? 'Venmo name, like @jane-smith' : 'Cash App $cashtag, like $janesmith'} />
+            placeholder={me.payMethod === 'paypal' ? 'PayPal email or phone' : 'Venmo name, like @jane-smith'} />
         )}
         <Text style={s.muted}>Brantvale will never call or text you asking for card numbers, codes or passwords.</Text>
         {error && <Text style={{ color: colors.red }}>{error}</Text>}

@@ -1,5 +1,5 @@
 // About me: how to reach and pay each person (name, phone, email, mailing
-// address, birth date, and Venmo / PayPal / Cash App for getting paid). Owner's rule: names never get sold. So all of this is
+// address, birth date, and Venmo or PayPal for getting paid). Owner's rule: names never get sold. So all of this is
 // sealed, shown only back to that device, and never in any export. The only
 // parts that can ever go into a set are the age range (worked out from the
 // birth date, e.g. "35-44") and the state, through ageRangeAndState().
@@ -7,7 +7,7 @@ import { audit, open, seal } from './jaxSecure.js';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
 
 const FIELDS = { fullName: 120, phone: 30, email: 160, street: 160, city: 80, state: 2, zip: 10, birthDate: 10, payMethod: 10, payHandle: 80 };
-const PAY_METHODS = new Set(['', 'venmo', 'paypal', 'cashapp']);
+const PAY_METHODS = new Set(['', 'venmo', 'paypal']); // owner can't use Cash App
 export const US_STATES = new Set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR'.split(' '));
 
 export async function ensureJaxContactTable(pool) {
@@ -34,8 +34,8 @@ export function cleanContact(b) {
   if (me.state && !US_STATES.has(me.state)) return { error: 'State should be 2 letters, like TX.' };
   if (me.zip && !/^\d{5}(-\d{4})?$/.test(me.zip)) return { error: 'ZIP code should be 5 numbers.' };
   me.payMethod = me.payMethod.toLowerCase();
-  if (!PAY_METHODS.has(me.payMethod)) return { error: 'Pick Venmo, PayPal or Cash App.' };
-  if (me.payMethod && !me.payHandle) return { error: 'Write your Venmo, PayPal or Cash App name.' };
+  if (!PAY_METHODS.has(me.payMethod)) return { error: 'Pick Venmo or PayPal.' };
+  if (me.payMethod && !me.payHandle) return { error: 'Write your Venmo or PayPal name.' };
   if (!me.payMethod) me.payHandle = '';
   if (me.birthDate) {
     const t = Date.parse(me.birthDate + 'T00:00:00Z');
