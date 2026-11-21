@@ -193,6 +193,10 @@ export function registerJaxDataRoutes(app, { getPool, ingestKey, codeMatches }) 
         if (r.kind === 'location' && !locYes.has(r.device_id)) continue;
         out.push({ deviceId: r.device_id, kind: r.kind, at: r.sampled_at, data: open(r.data_enc) });
       }
+      // Owner's rule: never sell location data alone. A person's location points go
+      // out only alongside their other data in the same export, never by themselves.
+      const hasOther = new Set(out.filter(o => o.kind !== 'location').map(o => o.deviceId));
+      out = out.filter(o => o.kind !== 'location' || hasOther.has(o.deviceId));
       const health = out.filter(o => isHealthSample(o.kind)).length;
       if (health) await audit(pool, { actor, action: 'export', dataKind: 'wearable', records: health });
     } else if (kind === 'trips') {

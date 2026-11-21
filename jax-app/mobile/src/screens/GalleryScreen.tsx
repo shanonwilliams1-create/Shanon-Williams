@@ -1,7 +1,7 @@
 // Share photos and videos from your gallery. You opt in once, then pick what to
 // share from Android's own photo picker (you see the grid and choose; "select
 // all" there is your choice). Jax never reads your gallery on its own. Each
-// picked item is uploaded, then the server strips location and removes anything
+// picked item is uploaded, then the server takes the location out of the file (kept locked separately) and removes anything
 // with a child, more than one person, nudity or a personal document before it
 // can be used.
 import { useState } from 'react';
@@ -67,7 +67,7 @@ export function GalleryScreen({ onBack }: { onBack: () => void }) {
         {shared > 0 && <Text style={s.muted}>You’ve shared {shared} item{shared === 1 ? '' : 's'} this visit. Come back any time to share more.</Text>}
       </Card>
       <Text style={s.muted}>
-        Before anything is used, Jax removes location details and deletes any photo or video with a child, more than one person,
+        Before anything is used, Jax takes the location out of the file (it keeps where it was taken locked, and never sells location alone) and deletes any photo or video with a child, more than one person,
         nudity, or an ID or document in it. You can stop sharing any time by turning off photo sharing in Live view.
       </Text>
     </Page>

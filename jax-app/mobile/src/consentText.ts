@@ -1,6 +1,6 @@
 // Generated from jax-app/consent/consent-v2.json by sync.js. Do not edit here.
 export const CONSENT_TEXT = {
-  "version": "2.1",
+  "version": "2.2",
   "readingWordsPerMinute": 110,
   "maxWaitSeconds": 45,
   "note": {
@@ -47,7 +47,7 @@ export const CONSENT_TEXT = {
       "body": [
         "An AI checks every recording first. It deletes anything with nudity or personal papers like IDs or bank cards, and it holds anything with someone who hasn't signed up.",
         "No one at Brantvale watches or listens to your recordings, with one exception: if our safety system flags a clip that may show someone, especially a child, being seriously hurt, one person at Brantvale reviews that clip, and the few minutes before and after it, to decide if it must be reported as the law requires.",
-        "Everything is stored locked (encrypted). You are known by a code, not your name. Location is removed from photos and videos."
+        "Everything is stored locked (encrypted), including where photos and videos were taken. You are known by a code, not your name. We never sell location data alone, and we never sell sets of just location data."
       ]
     },
     {
