@@ -976,11 +976,18 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
     }
     await unlink(partPath).catch(() => {});
     if (!result.bytes) { await unlink(finalPath).catch(() => {}); return res.status(400).json({ error: 'Empty video.' }); }
-    const r = await pool.query(
-      `INSERT INTO jax_media (device_id, media_id, kind, mime, size_bytes, file_path, recorded_at, encrypted)
-       VALUES ($1,$2,$3,$4,$5,$6, to_timestamp($7 / 1000.0), TRUE) ON CONFLICT (device_id, media_id) DO NOTHING`,
-      [WEB_DEVICE, id, kind, mime, result.bytes, finalPath, Number.isFinite(at) ? at : Date.now()]
-    );
+    let r;
+    try {
+      r = await pool.query(
+        `INSERT INTO jax_media (device_id, media_id, kind, mime, size_bytes, file_path, recorded_at, encrypted)
+         VALUES ($1,$2,$3,$4,$5,$6, to_timestamp($7 / 1000.0), TRUE) ON CONFLICT (device_id, media_id) DO NOTHING`,
+        [WEB_DEVICE, id, kind, mime, result.bytes, finalPath, Number.isFinite(at) ? at : Date.now()]
+      );
+    } catch (e) {
+      await unlink(finalPath).catch(() => {});
+      console.error('[jax] chunk insert', e.message);
+      return res.status(500).json({ error: 'save failed: ' + e.message });
+    }
     if (!r.rowCount) await unlink(finalPath).catch(() => {});
     res.json({ ok: true, bytes: result.bytes });
   }));
