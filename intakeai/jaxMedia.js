@@ -22,6 +22,7 @@
 // Nobody at Brantvale views the files; only these automated checks touch them.
 
 import { spawn } from 'child_process';
+import exifr from 'exifr';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -73,6 +74,7 @@ export async function ensureJaxMediaTables(pool) {
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS transcript_enc BYTEA;
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS description_enc BYTEA;
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS metadata_stripped BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS location_enc BYTEA;     -- where it was taken, sealed; never exported
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS filter_batch TEXT;      -- Message Batch the check is waiting in
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS filter_custom_id TEXT;
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS filter_prep_enc BYTEA;  -- transcript etc. needed to finish the check
@@ -142,6 +144,45 @@ const FILTER_SYSTEM =
   'record or other personal document is visible. Then write a one-sentence caption of the scene and activity, and up to 8 short ' +
   'tags. Never name or identify anyone, never guess a person\'s race, religion, health or sexuality, and do not transcribe text ' +
   'from documents or screens.';
+
+// Reads where a photo or video was taken, before stripMetadata removes it.
+// Owner's rule: Brantvale keeps location, locked (sealed into location_enc),
+// and never sells location alone. It is never put back into the file and is
+// not part of any buyer export. Photos: exifr. Videos: ffprobe's location tag
+// (ISO 6709, e.g. "+32.7767-096.7970+150.000/"). Returns { lat, lng } or null.
+let locationOverride = null;
+export const setLocationReader = fn => { locationOverride = fn; }; // tests
+const okCoord = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);
+export async function readLocation(bytes, mime) {
+  if (locationOverride) return locationOverride(bytes, mime);
+  try {
+    if (mime.startsWith('image/')) {
+      const g = await exifr.gps(bytes);
+      return g && okCoord(g.latitude, g.longitude) ? { lat: g.latitude, lng: g.longitude } : null;
+    }
+    const dir = await mkdtemp(join(tmpdir(), 'jaxl-'));
+    try {
+      const src = join(dir, 'in.bin');
+      await writeFile(src, bytes);
+      const out = await new Promise((resolve, reject) => {
+        let s = '';
+        const p = spawn('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', src]);
+        p.stdout.on('data', d => { s += d; });
+        p.on('error', reject);
+        p.on('close', code => (code === 0 ? resolve(s) : reject(new Error(`ffprobe exited ${code}`))));
+      });
+      const tags = JSON.parse(out)?.format?.tags || {};
+      const iso = tags['com.apple.quicktime.location.ISO6709'] || tags.location || tags['location-eng'] || '';
+      const m = /^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)/.exec(String(iso));
+      const lat = m ? Number(m[1]) : NaN, lng = m ? Number(m[2]) : NaN;
+      return okCoord(lat, lng) ? { lat, lng } : null;
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+    }
+  } catch {
+    return null; // no location in the file, or unreadable: nothing to keep
+  }
+}
 
 // Removes location, camera and date metadata from a photo or video (ffmpeg).
 let stripOverride = null;
@@ -409,11 +450,12 @@ async function filterPending(pool) {
       if (item.bytes && item.encrypted) item.bytes = openBytes(item.bytes);
       if (isHealthMedia(item.kind)) await audit(pool, { actor: 'filter', action: 'read', dataKind: item.kind, deviceId: item.device_id, detail: `AI filter check of ${item.media_id}` });
       if ((IMAGE_KINDS.has(item.kind) || VIDEO_KINDS.has(item.kind)) && !item.metadata_stripped && item.bytes) {
+        const where = await readLocation(item.bytes, item.mime);
         const clean = await stripMetadata(item.bytes, item.mime);
         if (!clean) continue; // can't strip location yet: stays pending, never used
         item.bytes = clean.bytes; item.mime = clean.mime;
-        await pool.query(`UPDATE jax_media SET bytes=$3, mime=$4, size_bytes=$5, metadata_stripped=TRUE WHERE device_id=$1 AND media_id=$2`,
-          [item.device_id, item.media_id, sealBytes(clean.bytes), clean.mime, clean.bytes.length]);
+        await pool.query(`UPDATE jax_media SET bytes=$3, mime=$4, size_bytes=$5, metadata_stripped=TRUE, location_enc=$6 WHERE device_id=$1 AND media_id=$2`,
+          [item.device_id, item.media_id, sealBytes(clean.bytes), clean.mime, clean.bytes.length, where ? seal(where) : null]);
       }
       try {
         // Family computers: as many people as family members who had agreed when it was recorded.

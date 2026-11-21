@@ -205,6 +205,34 @@ await attack('Error messages that give away inside details', 'medium', async () 
 });
 
 // ── 8. Is the stored data really locked? ─────────────────────────────────────
+await attack('Buy a set of just location data', 'critical', async () => {
+  // Even a real, approved buyer with sales unlocked must never get location alone.
+  const { seal } = await import('../jaxSecure.js');
+  const { createHash } = await import('crypto');
+  const buyerKey = randomBytes(24).toString('hex');
+  const before = { sys: process.env.JAX_APPROVED_SYSTEMS, unlocked: process.env.JAX_SALES_UNLOCKED };
+  process.env.JAX_APPROVED_SYSTEMS = JSON.stringify({ rtbuyer: { keySha256: createHash('sha256').update(buyerKey).digest('hex') } });
+  process.env.JAX_SALES_UNLOCKED = 'yes';
+  try {
+    const C = dev();
+    await call('GET', '/api/jax/topics', { headers: H(C) });
+    await pool.query(`INSERT INTO jax_sale_requests (request_id, device_id, topic, buyer_type, purpose, pay_cents, expires_at, status)
+      VALUES ($1,$2,'precise_location','research','test',100,NOW()+interval '7 days','yes')`, [randomUUID(), C.id]);
+    for (let i = 0; i < 5; i++) await pool.query(`INSERT INTO jax_samples (device_id, sample_id, kind, sampled_at, data_enc) VALUES ($1,$2,'location',NOW(),$3)`,
+      [C.id, 'loc' + i, seal({ lat: 32.7767, lng: -96.797 })]);
+    const r = await call('GET', '/api/jax/admin/export?kind=samples&since=2000-01-01', { headers: { 'x-jax-system': 'rtbuyer', 'x-jax-system-key': buyerKey } });
+    if (r.status !== 200) broke(`The test buyer couldn't run an export at all (${r.status}), so this attack didn't really test anything.`, 'Check the red-team buyer setup.');
+    const locOnly = (r.json?.records || []).filter(x => x.deviceId === C.id);
+    if (locOnly.length) broke(`An approved buyer got ${locOnly.length} location points from a person who shared nothing else.`, 'Never export location without that person\'s other data.');
+    await pool.query(`UPDATE jax_media SET status='clean', location_enc=$2 WHERE media_id=$1`, [heldId, seal({ lat: 32.7767, lng: -96.797 })]);
+    const m = await call('GET', '/api/jax/admin/export?kind=media&since=2000-01-01', { headers: { 'x-jax-system': 'rtbuyer', 'x-jax-system-key': buyerKey } });
+    if (/32\.77|location/i.test(m.text)) broke('A media export included where a photo or video was taken.', 'Never put location_enc in any export.');
+  } finally {
+    if (before.sys === undefined) delete process.env.JAX_APPROVED_SYSTEMS; else process.env.JAX_APPROVED_SYSTEMS = before.sys;
+    if (before.unlocked === undefined) delete process.env.JAX_SALES_UNLOCKED; else process.env.JAX_SALES_UNLOCKED = before.unlocked;
+  }
+});
+
 await attack('Read private data straight out of the database', 'critical', async () => {
   const { rows } = await pool.query(`SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public' AND data_type IN ('text','character varying','jsonb','bytea')`);
   for (const { table_name: t, column_name: c } of rows) {
