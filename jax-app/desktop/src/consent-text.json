@@ -1,5 +1,5 @@
 {
-  "version": "2.0",
+  "version": "2.1",
   "readingWordsPerMinute": 110,
   "maxWaitSeconds": 45,
   "note": {
@@ -15,7 +15,7 @@
       "And almost none of it is real consent. You \"agreed\" by tapping a button on pages of fine print nobody reads. In my book, that's not consent. Your information gets taken and traded, and most people never see a dime of it.",
       "That's why consent is everything here. With Jax, nothing is hidden. It's in plain words, you can have it read out loud, and nothing starts until you say yes. That's what makes this different. It's the game changer.",
       "We also handle the data in a whole different way than anyone else in the industry. I'm not going to explain how here, but it's not just night and day. It goes way further than that. Together with real consent, I believe it makes your data worth far more than what the other guys are selling, and when it earns more, you get your share.",
-      "With Jax, you choose what's collected, you can stop any time, and you get half of what it earns. If enough people do it this way, maybe things start to change.",
+      "With Jax, you choose what's collected, you can stop any time, and you get half of what it earns after costs. If enough people do it this way, maybe things start to change.",
       "Read everything on the next pages, or tap \"Read it to me,\" before you decide. — Shanon"
     ]
   },
@@ -54,7 +54,7 @@
       "title": "Is my data sold, and do I get paid?",
       "body": [
         "Yes. Brantvale sells sets of this data to companies and researchers, for example to train AI or for health research. Buyers never get your name.",
-        "Half of what a set earns goes to the people in it, split by how much of the set is theirs. Any dollar amounts shown in the app are estimates until real sales happen.",
+        "When a set sells, the costs of running Jax are paid first. Half of what is left goes to the people in the set, split by how much of the set is theirs. Any dollar amounts shown in the app are estimates until real sales happen.",
         "For sensitive things, like your health, religion or politics, Jax asks you first, every time, before that data can be sold. You can say no."
       ]
     },
