@@ -1,12 +1,13 @@
 // About me: how to reach and pay each person (name, phone, email, mailing
-// address, birth date). Owner's rule: names never get sold. So all of this is
+// address, birth date, and Venmo / PayPal / Cash App for getting paid). Owner's rule: names never get sold. So all of this is
 // sealed, shown only back to that device, and never in any export. The only
 // parts that can ever go into a set are the age range (worked out from the
 // birth date, e.g. "35-44") and the state, through ageRangeAndState().
 import { audit, open, seal } from './jaxSecure.js';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
 
-const FIELDS = { fullName: 120, phone: 30, email: 160, street: 160, city: 80, state: 2, zip: 10, birthDate: 10 };
+const FIELDS = { fullName: 120, phone: 30, email: 160, street: 160, city: 80, state: 2, zip: 10, birthDate: 10, payMethod: 10, payHandle: 80 };
+const PAY_METHODS = new Set(['', 'venmo', 'paypal', 'cashapp']);
 export const US_STATES = new Set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR'.split(' '));
 
 export async function ensureJaxContactTable(pool) {
@@ -14,7 +15,7 @@ export async function ensureJaxContactTable(pool) {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS jax_contacts (
       device_id   TEXT PRIMARY KEY,
-      data_enc    BYTEA NOT NULL,           -- sealed { fullName, phone, email, street, city, state, zip, birthDate }
+      data_enc    BYTEA NOT NULL,           -- sealed { fullName, phone, email, street, city, state, zip, birthDate, payMethod, payHandle }
       updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
@@ -32,6 +33,10 @@ export function cleanContact(b) {
   if (me.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(me.email)) return { error: "That email doesn't look right." };
   if (me.state && !US_STATES.has(me.state)) return { error: 'State should be 2 letters, like TX.' };
   if (me.zip && !/^\d{5}(-\d{4})?$/.test(me.zip)) return { error: 'ZIP code should be 5 numbers.' };
+  me.payMethod = me.payMethod.toLowerCase();
+  if (!PAY_METHODS.has(me.payMethod)) return { error: 'Pick Venmo, PayPal or Cash App.' };
+  if (me.payMethod && !me.payHandle) return { error: 'Write your Venmo, PayPal or Cash App name.' };
+  if (!me.payMethod) me.payHandle = '';
   if (me.birthDate) {
     const t = Date.parse(me.birthDate + 'T00:00:00Z');
     const age = ageOn(me.birthDate, new Date());
@@ -68,7 +73,7 @@ export async function ageRangeAndState(pool, deviceIds) {
   return out;
 }
 
-export function registerJaxContactRoutes(app, { getPool, ingestKey, codeMatches }) {
+export function registerJaxContactRoutes(app, { getPool, ingestKey, codeMatches, adminKey = () => '' }) {
   const device = makeJaxDeviceAuth({ getPool, ingestKey, codeMatches });
   const wrap = fn => async (req, res) => {
     try { await fn(req, res); } catch (e) { console.error('[jax] contact', e.message); if (!res.headersSent) res.status(500).json({ error: 'Server error' }); }
@@ -92,6 +97,18 @@ export function registerJaxContactRoutes(app, { getPool, ingestKey, codeMatches 
        ON CONFLICT (device_id) DO UPDATE SET data_enc=EXCLUDED.data_enc, updated_at=NOW()`, [d.id, seal(r.me)]);
     await audit(d.pool, { actor: `device:${d.id}`, action: 'write', dataKind: 'contact', deviceId: d.id, detail: 'contact info saved' });
     res.json({ ok: true });
+  }));
+
+  // GET /api/jax/admin/contacts — owner only (X-Jax-Admin): everyone's contact
+  // and payout info, to reach and pay members. Every look is logged.
+  app.get('/api/jax/admin/contacts', wrap(async (req, res) => {
+    const pool = getPool();
+    if (!adminKey()) return res.status(503).json({ error: 'JAX_ADMIN_KEY is not set' });
+    if (!codeMatches(req.get('x-jax-admin') || '', adminKey())) return res.status(401).json({ error: 'Unauthorized' });
+    if (!pool) return res.status(503).json({ error: 'No database' });
+    const { rows } = await pool.query(`SELECT device_id, data_enc, updated_at FROM jax_contacts ORDER BY updated_at DESC`);
+    await audit(pool, { actor: 'owner', action: 'read', dataKind: 'contact', records: rows.length, detail: 'owner contact list' });
+    res.json({ people: rows.map(r => ({ deviceId: r.device_id, ...open(r.data_enc), updatedAt: r.updated_at })) });
   }));
 
   // DELETE /api/jax/me — remove it all.

@@ -5,7 +5,8 @@ import { ActivityIndicator, Alert, Text, TextInput } from 'react-native';
 import { fetchMe, saveMe, type Me } from '../study';
 import { Button, Card, Page, colors, s } from '../ui';
 
-const EMPTY: Me = { fullName: '', phone: '', email: '', street: '', city: '', state: '', zip: '', birthDate: '' };
+const EMPTY: Me = { fullName: '', phone: '', email: '', street: '', city: '', state: '', zip: '', birthDate: '', payMethod: '', payHandle: '' };
+const PAY: [string, string][] = [['venmo', 'Venmo'], ['paypal', 'PayPal'], ['cashapp', 'Cash App']];
 const box = { borderWidth: 1, borderColor: colors.line, borderRadius: 10, padding: 12, fontSize: 17, backgroundColor: '#fff' };
 const FIELDS: [keyof Me, string, string, 'default' | 'phone-pad' | 'email-address' | 'number-pad'][] = [
   ['fullName', 'Full name', 'Jane Smith', 'default'],
@@ -53,6 +54,16 @@ export function AboutMeScreen({ onBack }: { onBack: () => void }) {
           <TextInput key={k} value={me[k]} onChangeText={(v) => setMe({ ...me, [k]: v })} placeholder={`${label}: ${hint}`} accessibilityLabel={label}
             keyboardType={kb} autoCapitalize={k === 'email' ? 'none' : k === 'state' ? 'characters' : 'words'} style={box} />
         ))}
+        <Text style={[s.body, { fontWeight: '700', marginTop: 8 }]}>How you want to get paid</Text>
+        {PAY.map(([v, label]) => (
+          <Button key={v} label={me.payMethod === v ? `✓ ${label}` : label} kind={me.payMethod === v ? 'primary' : 'secondary'}
+            onPress={() => setMe({ ...me, payMethod: me.payMethod === v ? '' : v })} />
+        ))}
+        {!!me.payMethod && (
+          <TextInput value={me.payHandle} onChangeText={(v) => setMe({ ...me, payHandle: v })} autoCapitalize="none" style={box}
+            placeholder={me.payMethod === 'paypal' ? 'PayPal email or phone' : me.payMethod === 'venmo' ? 'Venmo name, like @jane-smith' : 'Cash App $cashtag, like $janesmith'} />
+        )}
+        <Text style={s.muted}>Brantvale will never call or text you asking for card numbers, codes or passwords.</Text>
         {error && <Text style={{ color: colors.red }}>{error}</Text>}
         <Button label={busy ? 'Saving…' : 'Save'} disabled={busy || !me.fullName.trim()} onPress={() => void save()} />
       </Card>
