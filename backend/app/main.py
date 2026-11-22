@@ -236,6 +236,21 @@ async def jax_sms_bridge():
     return RedirectResponse(url=f"{JAX_BASE}/sms-consent", status_code=307)
 
 
+@app.get("/knox")
+@app.get("/knox/")
+async def jax_knox_bridge():
+    """Knox number generator (owner tool) lives on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/knox", status_code=307)
+
+
+@app.get("/k/{code}")
+async def jax_knox_lookup_bridge(code: str):
+    """Public Knox lookup — what a scanned barcode resolves to."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/k/{code}", status_code=307)
+
+
 # ── Static Files (Serves Built Frontend) ────────────────────────────
 if os.path.isdir(FRONTEND_DIR):
     app.mount("/assets", StaticFiles(directory=os.path.join(FRONTEND_DIR, "assets")), name="assets")

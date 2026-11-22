@@ -29,6 +29,7 @@ import { ensureAuditTable, encryptionReady, seal as jaxSeal } from './jaxSecure.
 import { registerJaxGuards } from './jaxGuard.js';
 import { ensureJaxContactTable, registerJaxContactRoutes } from './jaxContact.js';
 import { ensureJaxFeedbackTable, registerJaxFeedbackRoutes } from './jaxFeedback.js';
+import { ensureJaxKnoxTable, registerJaxKnoxRoutes } from './jaxKnox.js';
 const require = createRequire(import.meta.url);
 const nodemailer = require('nodemailer');
 const { Pool } = pg;
@@ -37495,6 +37496,7 @@ registerJaxObserverRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_ING
 startJaxObserver(() => dbPool);
 startJaxManager(() => dbPool, { notify: (subject, body) => { try { if (emailConfigured() && NOTIFY_EMAIL) sendNotification(NOTIFY_EMAIL, subject, body).catch(() => {}); } catch {} } });
 registerJaxAgentRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
+registerJaxKnoxRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
 
 // ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
@@ -37902,6 +37904,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureJaxFeedbackTable(dbPool))
     .then(() => ensureJaxObserverTables(dbPool))
     .then(() => ensureJaxAgentTables(dbPool))
+    .then(() => ensureJaxKnoxTable(dbPool))
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))
