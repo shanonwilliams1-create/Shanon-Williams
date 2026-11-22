@@ -792,9 +792,10 @@ const EXPORT_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
   <p>Get a ZIP: a <b>manifest</b> listing everything you&rsquo;ve put in (your data card), plus the actual photo files bundled in. This is your dataset, in your hands.</p>
   <label for="code">Your code</label>
   <input id="code" type="password" autocomplete="off" placeholder="owner code">
-  <button id="go">Build &amp; download my set</button>
+  <button id="go">Build &amp; download my set (.zip)</button>
+  <button id="goj" style="margin-top:10px;background:#fff;color:#103D3A;border:1px solid #103D3A">Download as plain file (.json) &mdash; no zip</button>
   <div id="msg"></div>
-  <div class="note">The photo files in the ZIP are capped at a safe size so the server doesn&rsquo;t choke mid-download &mdash; but the <b>manifest lists every item</b>. When bigger storage is set up, the full file export comes too. This is <b>your own copy</b>; selling is a separate step.</div>
+  <div class="note">Your set is the manifest, the AI write-ups, your writings, voice transcripts and answers. If antivirus (like McAfee) blocks the <b>.zip</b>, use the <b>.json</b> button &mdash; it rarely gets blocked. This is <b>your own copy</b>; selling is a separate step.</div>
 </div>
 <script>
 var codeEl=document.getElementById('code'),msg=document.getElementById('msg');
@@ -808,6 +809,16 @@ document.getElementById('go').onclick=function(){
   var a=document.createElement('a');a.href=url;a.download='brantvale-jax-set.zip';document.body.appendChild(a);a.click();a.remove();
   msg.className='ok';msg.textContent='Downloading your set\\u2026 check your Downloads folder. If nothing lands, click this: ';
   var dl=document.createElement('a');dl.href=url;dl.setAttribute('download','brantvale-jax-set.zip');dl.textContent='Download set';dl.style.cssText='display:inline-block;margin-top:8px;color:#103D3A;font-weight:800;text-decoration:underline';
+  msg.appendChild(document.createElement('br'));msg.appendChild(dl);
+};
+document.getElementById('goj').onclick=function(){
+  msg.className='';msg.textContent='';
+  var code=codeEl.value.trim();
+  if(!code){msg.className='err';msg.textContent='Enter your code first.';return;}
+  var url='/api/jax/web-set?code='+encodeURIComponent(code);
+  var a=document.createElement('a');a.href=url;a.download='brantvale-jax-set.json';document.body.appendChild(a);a.click();a.remove();
+  msg.className='ok';msg.textContent='Downloading your set as a plain file\\u2026 check Downloads. If nothing lands, click this: ';
+  var dl=document.createElement('a');dl.href=url;dl.setAttribute('download','brantvale-jax-set.json');dl.textContent='Download set (.json)';dl.style.cssText='display:inline-block;margin-top:8px;color:#103D3A;font-weight:800;text-decoration:underline';
   msg.appendChild(document.createElement('br'));msg.appendChild(dl);
 };
 </script></body></html>`;
@@ -1567,6 +1578,29 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
     } catch (e) {
       console.error('[jax] export', e.message);
       if (!res.headersSent) return res.status(500).json({ error: 'export: ' + e.message });
+    }
+  }));
+
+  // Same set as a single plain .json file — antivirus (McAfee) rarely blocks it.
+  app.get('/api/jax/web-set', wrap(async (req, res) => {
+    if (!adminKey || !adminKey()) return res.status(503).json({ error: 'Not set up (no owner key).' });
+    if (!codeMatches(String(req.query.code || ''), adminKey())) return res.status(401).json({ error: 'Wrong code.' });
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    try {
+      const out = { exported: new Date().toISOString(), creator: null, items: [], markups: [], writings: [], voice: [], answers: [] };
+      const { rows } = await pool.query(`SELECT media_id, kind, mime, size_bytes, recorded_at, COALESCE(value_tier,'normal') AS tier FROM jax_media WHERE device_id=$1 AND status IN ('clean','pending') ORDER BY recorded_at`, [WEB_DEVICE]);
+      out.items = rows.map(r => ({ media_id: r.media_id, kind: r.kind, mime: r.mime, bytes: Number(r.size_bytes || 0), at: r.recorded_at, value_tier: r.tier }));
+      try { const { rows: pr } = await pool.query(`SELECT profile_enc FROM jax_profile WHERE device_id=$1`, [WEB_DEVICE]); if (pr[0]?.profile_enc) { const t = open(pr[0].profile_enc); if (typeof t === 'string') out.creator = t; } } catch {}
+      try { const { rows: mk } = await pool.query(`SELECT media_id, value_tier, markup_enc, created_at FROM jax_markup ORDER BY created_at DESC`); out.markups = mk.map(m => { let d = null; try { d = open(m.markup_enc); } catch {} return { media_id: m.media_id, value_tier: m.value_tier, at: m.created_at, markup: d }; }); } catch {}
+      try { const { rows: w } = await pool.query(`SELECT id, kind, text_enc, chars, created_at FROM jax_writings WHERE device_id=$1 ORDER BY created_at`, [WEB_DEVICE]); out.writings = w.map(x => { let t = ''; try { t = open(x.text_enc); } catch {} return { id: Number(x.id), kind: x.kind, chars: x.chars, at: x.created_at, text: t }; }); } catch {}
+      try { const { rows: v } = await pool.query(`SELECT media_id, mime, size_bytes, recorded_at, status, transcript_enc FROM jax_media WHERE device_id=$1 AND kind='microphone' ORDER BY recorded_at`, [WEB_DEVICE]); out.voice = v.map(x => { let tr = null; try { if (x.transcript_enc) tr = open(x.transcript_enc); } catch {} return { media_id: x.media_id, mime: x.mime, bytes: Number(x.size_bytes || 0), at: x.recorded_at, status: x.status, transcript: tr }; }); } catch {}
+      try { const { rows: a } = await pool.query(`SELECT device_id, question_id, topic, kind, answer, answer_enc, answered_at FROM jax_answers WHERE NOT skipped ORDER BY answered_at`); out.answers = a.map(x => { let ans = x.answer; try { if (x.answer_enc) ans = open(x.answer_enc); } catch {} return { device: x.device_id, question_id: x.question_id, topic: x.topic, kind: x.kind, at: x.answered_at, answer: ans }; }); } catch {}
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Content-Disposition', `attachment; filename="brantvale-jax-set-${new Date().toISOString().slice(0, 10)}.json"`);
+      res.end(JSON.stringify(out, null, 2));
+    } catch (e) {
+      console.error('[jax] web-set', e.message);
+      if (!res.headersSent) return res.status(500).json({ error: 'set: ' + e.message });
     }
   }));
 
