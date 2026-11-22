@@ -1249,6 +1249,13 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
 
     const today = new Date().toISOString().slice(0, 10);
     zip.file('manifest.csv', manifest.join('\n'));
+    // Stamp the owner's name / About-me onto the set as the creator record.
+    let creator = '';
+    try {
+      const { rows: pr } = await pool.query(`SELECT profile_enc FROM jax_profile WHERE device_id=$1`, [WEB_DEVICE]);
+      if (pr[0]?.profile_enc) { const t = open(pr[0].profile_enc); if (typeof t === 'string' && t.trim()) creator = t.trim(); }
+    } catch { /* no profile yet */ }
+    if (creator) zip.file('creator.txt', `Creator / owner of this data set\n(self-reported, travels with the data)\n\n${creator}\n`);
     zip.file('README.txt',
       `Brantvale Jax — data set\n` +
       `Exported: ${today}\n\n` +
@@ -1260,6 +1267,7 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
       `Any single file bigger than the cap (big videos) is listed in the manifest but\n` +
       `not bundled yet; it stays safe on the server and can be exported once larger\n` +
       `storage is set up.\n\n` +
+      (creator ? `creator.txt names who this data belongs to (your About me).\n\n` : `\n`) +
       `This is your own copy of your own data. Nothing has been sold. If/when it sells,\n` +
       `the agreement is half of what is left after costs.\n`);
 
