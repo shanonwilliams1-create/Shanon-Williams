@@ -372,8 +372,46 @@ export default function JaxPage() {
           )}
         </section>
 
+        <section style={s.section}>
+          <div style={s.label}>Who runs this &amp; your rights</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 20 }}>
+            <div>
+              <h3 style={{ margin: 0, color: c.green }}>Who operates Brantvale</h3>
+              <ul style={s.list}>
+                <li>Brantvale is operated by Shanon Williams, a sole proprietor, in Burnet County, Texas.</li>
+                <li>It's a small, independent operation — not a big company, and we say so plainly.</li>
+                <li>Jax isn't on the Google Play Store yet, so you install it directly. That's why your phone shows a warning during install.</li>
+              </ul>
+            </div>
+            <div>
+              <h3 style={{ margin: 0, color: c.green }}>How your data is handled</h3>
+              <ul style={s.list}>
+                <li>Everything is encrypted and stored securely. Your name is never attached to the data that's sold.</li>
+                <li>An automated safety check removes anything showing other people, children, or personal documents before any data can be used.</li>
+                <li>Nothing is sold without the consent you give in the app.</li>
+              </ul>
+            </div>
+            <div>
+              <h3 style={{ margin: 0, color: c.green }}>The deal</h3>
+              <ul style={s.list}>
+                <li>When a set of data that includes yours sells, you get half of what it earns after costs.</li>
+                <li>Nothing has sold yet — this is being built up. We'll be straight with you about what the costs are.</li>
+              </ul>
+            </div>
+            <div>
+              <h3 style={{ margin: 0, color: c.green }}>You stay in control</h3>
+              <ul style={s.list}>
+                <li>Pause or stop collecting at any time, from the same consent screen.</li>
+                <li>Withdraw your consent whenever you want.</li>
+                <li>Ask to have your data deleted at any time.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
         <footer style={{ ...s.section, color: c.dim, fontSize: 13, paddingBottom: 60 }}>
-          Brantvale Jax is for adults 18 and over. Do not install it on a child's device.
+          Brantvale Jax is for adults 18 and over. Do not install it on a child's device.<br />
+          Operated by Shanon Williams, sole proprietor · Brantvale, Burnet County, Texas.
         </footer>
       </div>
     </div>
