@@ -124,12 +124,20 @@ JAX_BASE = "https://intakeai-production.up.railway.app"
 @app.get("/")
 @app.get("/jax")
 @app.get("/jax/")
-@app.get("/hub")
-@app.get("/hub/")
-async def jax_hub_bridge():
-    """The website itself lands on the Jax hub (everything in one place)."""
+async def jax_landing_bridge():
+    """The website lands on the public Jax page (get paid for your data)."""
     from fastapi.responses import RedirectResponse
     return RedirectResponse(url=f"{JAX_BASE}/jax", status_code=307)
+
+
+@app.get("/hub")
+@app.get("/hub/")
+@app.get("/jax/home")
+@app.get("/jax/home/")
+async def jax_hub_bridge():
+    """The contributor hub (upload, record, write, about me, my data)."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/jax/home", status_code=307)
 
 
 @app.get("/jax/upload")
