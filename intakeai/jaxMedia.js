@@ -913,6 +913,78 @@ document.getElementById('save').onclick=async function(){
 };
 </script></body></html>`;
 
+// Voice recorder — record your actual voice (not text). Stored as audio and
+// transcribed by the AI. The owner's real voice is rare, valuable data.
+const VOICE_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — Record voice</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(18px,env(safe-area-inset-left)) 18px 60px}
+  .card{max-width:560px;margin:24px auto;background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:22px}
+  h1{font-size:1.5rem;margin:0 0 6px;color:#103D3A}
+  p{color:#566562;line-height:1.5}
+  label{display:block;font-weight:700;margin:16px 0 6px}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  button{margin-top:16px;width:100%;font-size:18px;font-weight:700;border:none;border-radius:12px;padding:18px;cursor:pointer}
+  #rec{background:#9a1c1c;color:#fff}
+  #rec.recording{background:#c0392b}
+  #timer{text-align:center;font-size:2rem;font-weight:800;color:#103D3A;margin-top:14px;min-height:2.2rem}
+  #msg{margin-top:12px;font-weight:700}
+  .ok{color:#1f7a3d}.err{color:#9a1c1c}
+  .tip{background:#F4F0E6;border:1px solid #E4DDCE;border-radius:10px;padding:12px;font-size:.9rem;color:#566562;margin-top:12px}
+  #log div{padding:3px 0;font-size:14px}
+</style></head><body>
+<div class="card">
+  <h1>Record your voice</h1>
+  <p>Talk &mdash; a joke, a story, anything. This saves your <b>actual voice</b> (the sound), and the AI transcribes it.</p>
+  <div class="tip">Tap <b>Record</b>, allow the microphone, talk, then tap <b>Stop</b>. It saves on its own. Your real voice is rare data &mdash; worth more than text.</div>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="owner code">
+  <div id="timer"></div>
+  <button id="rec">\\u25CF Record</button>
+  <div id="msg"></div>
+  <div id="log"></div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),recBtn=document.getElementById('rec'),msg=document.getElementById('msg'),timerEl=document.getElementById('timer'),log=document.getElementById('log');
+var mr=null,chunks=[],stream=null,t0=0,tick=null,recording=false;
+function line(t,s){var p=document.createElement('div');p.textContent=t;if(s)p.className='ok';log.appendChild(p);}
+function fmt(ms){var s=Math.floor(ms/1000);return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2);}
+recBtn.onclick=async function(){
+  var code=codeEl.value.trim();
+  if(!code){msg.textContent='Enter your code first.';msg.className='err';return;}
+  if(!recording){
+    msg.textContent='';msg.className='';
+    try{ stream=await navigator.mediaDevices.getUserMedia({audio:true}); }
+    catch(e){ msg.textContent='Microphone blocked \\u2014 allow it and try again.';msg.className='err';return; }
+    chunks=[];
+    try{ mr=new MediaRecorder(stream); }catch(e){ msg.textContent='This browser can\\u2019t record. Try Safari/Chrome.';msg.className='err';return; }
+    mr.ondataavailable=function(e){ if(e.data&&e.data.size) chunks.push(e.data); };
+    mr.onstop=async function(){
+      var blob=new Blob(chunks,{type:(mr.mimeType||'audio/mp4')});
+      stream.getTracks().forEach(function(t){t.stop();});
+      if(!blob.size){msg.textContent='Nothing recorded.';msg.className='err';return;}
+      msg.textContent='Saving\\u2026';msg.className='';
+      var id='voice-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
+      try{
+        var r=await fetch('/api/jax/web-voice',{method:'POST',headers:{'Content-Type':blob.type,'X-Jax-Upload-Code':code,'X-Jax-Media-Id':id,'X-Jax-Recorded-At':String(Date.now())},body:blob});
+        var j=await r.json();
+        if(r.ok){msg.textContent='\\u2713 Saved';msg.className='ok';line('\\u2713 Saved a recording ('+Math.round((j.bytes||blob.size)/1024)+' KB)',true);}
+        else{msg.textContent='\\u2717 '+(j.error||('Error '+r.status));msg.className='err';}
+      }catch(e){msg.textContent='\\u2717 '+e;msg.className='err';}
+    };
+    mr.start(); recording=true; t0=Date.now();
+    recBtn.textContent='\\u25A0 Stop'; recBtn.className='recording';
+    tick=setInterval(function(){timerEl.textContent=fmt(Date.now()-t0);},250);
+  } else {
+    recording=false; clearInterval(tick); timerEl.textContent='';
+    recBtn.textContent='\\u25CF Record'; recBtn.className='';
+    try{ mr.stop(); }catch(e){}
+  }
+};
+</script></body></html>`;
+
 function extForMime(mime) {
   const m = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
     'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/3gpp': '3gp',
@@ -1021,6 +1093,27 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
     await pool.query(`INSERT INTO jax_profile (device_id, profile_enc, updated_at) VALUES ($1,$2,NOW())
       ON CONFLICT (device_id) DO UPDATE SET profile_enc=$2, updated_at=NOW()`, [WEB_DEVICE, seal(text)]);
     res.json({ ok: true });
+  }));
+
+  // Voice recorder: record actual audio (the owner's real voice), transcribed by the filter.
+  app.get('/jax/voice', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(VOICE_PAGE_HTML));
+  app.post('/api/jax/web-voice', express.raw({ type: () => true, limit: MAX_MEDIA_BYTES }), wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    const id = req.get('x-jax-media-id') || '';
+    const mime = (req.get('content-type') || '').split(';')[0].trim();
+    const at = Number(req.get('x-jax-recorded-at'));
+    if (!/^[\w.-]{1,120}$/.test(id) || !/^audio\//.test(mime) || !Buffer.isBuffer(req.body) || !req.body.length) {
+      return res.status(400).json({ error: 'Bad voice upload.' });
+    }
+    await pool.query(
+      `INSERT INTO jax_media (device_id, media_id, kind, mime, size_bytes, bytes, recorded_at, encrypted)
+       VALUES ($1,$2,'microphone',$3,$4,$5, to_timestamp($6 / 1000.0), TRUE) ON CONFLICT (device_id, media_id) DO NOTHING`,
+      [WEB_DEVICE, id, mime, req.body.length, sealBytes(req.body), Number.isFinite(at) ? at : Date.now()]
+    );
+    noteUpload();
+    res.json({ ok: true, bytes: req.body.length });
+    scheduleFilter(getPool);
   }));
 
   app.post('/api/jax/web-upload', express.raw({ type: () => true, limit: MAX_MEDIA_BYTES }), wrap(async (req, res) => {
