@@ -1466,43 +1466,28 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
     if (!codeMatches(String(req.query.code || ''), adminKey())) return res.status(401).json({ error: 'Wrong code.' });
     const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
 
-    // Everything the owner has put in that isn't blocked by the safety check.
+    // Catalog + annotations only (no heavy media bytes) — builds instantly and
+    // can't stall. The media files stay on the server; this is the data set's
+    // index + the AI write-ups, which is what a buyer looks at first.
     const { rows } = await pool.query(
       `SELECT media_id, kind, mime, size_bytes, recorded_at, status,
-              COALESCE(value_tier,'normal') AS tier, bytes, encrypted
+              COALESCE(value_tier,'normal') AS tier
          FROM jax_media
         WHERE device_id=$1 AND status IN ('clean','pending')
         ORDER BY recorded_at`,
       [WEB_DEVICE]
     );
 
-    const FILE_CAP_BYTES = 120 * 1024 * 1024; // keep server memory safe
-    const FILE_CAP_COUNT = 250;
     const zip = new JSZip();
-    const folder = zip.folder('files');
     const esc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const manifest = ['file,kind,recorded_at,size_bytes,value_tier,mime,in_zip'];
-    let packed = 0, packedBytes = 0, photos = 0, videos = 0, high = 0, packedVideos = 0;
-
+    const manifest = ['file,kind,recorded_at,size_bytes,value_tier,mime'];
+    let photos = 0, videos = 0, high = 0;
     for (const r of rows) {
-      const ext = extForMime(r.mime);
-      const base = `${r.media_id}.${ext}`;
-      const isImg = String(r.kind).toLowerCase().includes('photo');
-      if (isImg) photos++; else videos++;
+      const base = `${r.media_id}.${extForMime(r.mime)}`;
+      if (String(r.kind).toLowerCase().includes('photo')) photos++; else videos++;
       if (r.tier === 'high') high++;
-      let inZip = 'no';
-      // Bundle actual files (photos AND videos) up to the cap. A single file
-      // bigger than the cap is listed in the manifest but not bundled.
-      if (packed < FILE_CAP_COUNT && (packedBytes + (r.size_bytes || 0)) <= FILE_CAP_BYTES && r.bytes) {
-        try {
-          const buf = r.encrypted ? openBytes(r.bytes) : r.bytes;
-          folder.file(base, buf);
-          packed++; packedBytes += buf.length; inZip = 'yes';
-          if (!isImg) packedVideos++;
-        } catch { /* skip a file that won't decrypt */ }
-      }
       const when = r.recorded_at ? new Date(r.recorded_at).toISOString() : '';
-      manifest.push([esc(base), esc(r.kind), esc(when), esc(r.size_bytes || 0), esc(r.tier), esc(r.mime), esc(inZip)].join(','));
+      manifest.push([esc(base), esc(r.kind), esc(when), esc(r.size_bytes || 0), esc(r.tier), esc(r.mime)].join(','));
     }
 
     const today = new Date().toISOString().slice(0, 10);
@@ -1518,13 +1503,10 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
       `Brantvale Jax — data set\n` +
       `Exported: ${today}\n\n` +
       `Items in this set (your catalog): ${rows.length}\n` +
-      `  photos: ${photos}   videos: ${videos}   rated high value: ${high}\n` +
-      `Actual files bundled in this ZIP: ${packed} (${packedVideos} of them video)` +
-      ` (capped at ${Math.round(FILE_CAP_BYTES / 1024 / 1024)} MB for server safety)\n\n` +
-      `manifest.csv lists EVERY item, whether or not its file is in this ZIP.\n` +
-      `Any single file bigger than the cap (big videos) is listed in the manifest but\n` +
-      `not bundled yet; it stays safe on the server and can be exported once larger\n` +
-      `storage is set up.\n\n` +
+      `  photos: ${photos}   videos: ${videos}   rated high value: ${high}\n\n` +
+      `manifest.csv lists EVERY item (id, kind, date, value rating).\n` +
+      `The actual media files stay on the server; this ZIP is the data set's index\n` +
+      `and its AI write-ups — what a buyer reviews first.\n\n` +
       (creator ? `creator.txt names who this data belongs to (your About me).\n` : ``) +
       `markups.json holds the AI write-up of each item (description, value rating,\n` +
       `reasoning, best guesses) — the labeled part that makes this a data set.\n\n` +
