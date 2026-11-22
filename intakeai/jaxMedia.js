@@ -1525,9 +1525,23 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
       `Any single file bigger than the cap (big videos) is listed in the manifest but\n` +
       `not bundled yet; it stays safe on the server and can be exported once larger\n` +
       `storage is set up.\n\n` +
-      (creator ? `creator.txt names who this data belongs to (your About me).\n\n` : `\n`) +
+      (creator ? `creator.txt names who this data belongs to (your About me).\n` : ``) +
+      `markups.json holds the AI write-up of each item (description, value rating,\n` +
+      `reasoning, best guesses) — the labeled part that makes this a data set.\n\n` +
       `This is your own copy of your own data. Nothing has been sold. If/when it sells,\n` +
       `the agreement is half of what is left after costs.\n`);
+
+    // The markups (AI write-ups) — the labeled annotation layer, the valuable part.
+    try {
+      const { rows: mk } = await pool.query(`SELECT media_id, value_tier, markup_enc, created_at FROM jax_markup ORDER BY created_at DESC`);
+      if (mk.length) {
+        const markups = mk.map(m => {
+          let data = null; try { data = open(m.markup_enc); } catch { data = null; }
+          return { media_id: m.media_id, value_tier: m.value_tier, at: m.created_at, markup: data };
+        });
+        zip.file('markups.json', JSON.stringify(markups, null, 2));
+      }
+    } catch (e) { console.error('[jax] export markups', e.message); }
 
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="brantvale-jax-set-${today}.zip"`);
