@@ -641,6 +641,66 @@ document.getElementById('go').onclick=async function(){
 const WEB_VALUE = { photo: 25, clip: 60 };
 const WEB_TIER_WEIGHT = { high: 3, normal: 1, low: 0.3 };
 
+// "My words" — your own authored content together: writings, answers, voice
+// transcripts. The clean, owned stuff, in one readable view.
+const MINE_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — My words</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(16px,env(safe-area-inset-left)) 16px 60px}
+  .wrap{max-width:720px;margin:0 auto}
+  h1{font-size:1.6rem;margin:16px 0 4px;color:#103D3A}
+  h2{font-size:1.15rem;color:#103D3A;margin:28px 0 10px;border-bottom:1px solid #E4DDCE;padding-bottom:6px}
+  p{color:#566562;line-height:1.5}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  button{margin-top:14px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  .item{background:#fff;border:1px solid #E4DDCE;border-radius:12px;padding:14px 16px;margin:10px 0;line-height:1.55;white-space:pre-wrap}
+  .meta{color:#9aa3a0;font-size:.78rem;margin-top:8px}
+  .q{font-weight:700;color:#103D3A}
+  .a{margin-top:4px}
+  .count{color:#566562;font-size:.9rem}
+  .err{color:#9a1c1c;font-weight:700;margin-top:12px}
+  #out{display:none;margin-top:8px}
+  .empty{color:#9aa3a0;font-style:italic}
+</style></head><body><div class="wrap">
+  <h1>My words</h1>
+  <p>Your own stuff together &mdash; what you wrote, what you answered, and your voice. The clean, owned data.</p>
+  <input id="code" type="password" autocomplete="off" placeholder="your code">
+  <button id="go">Show my words</button>
+  <div id="err" class="err" style="display:none"></div>
+  <div id="out">
+    <div class="count" id="count"></div>
+    <h2>Writings &amp; talk (<span id="wn">0</span>)</h2><div id="writings"></div>
+    <h2>Voice (<span id="vn">0</span>)</h2><div id="voice"></div>
+    <h2>Answered questions (<span id="an">0</span>)</h2><div id="answers"></div>
+  </div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),err=document.getElementById('err'),out=document.getElementById('out');
+function esc(t){var d=document.createElement('div');d.textContent=(t==null?'':String(t));return d.innerHTML;}
+function when(s){ if(!s)return ''; try{return new Date(s).toLocaleDateString();}catch(e){return '';} }
+document.getElementById('go').onclick=async function(){
+  err.style.display='none';out.style.display='none';
+  var code=codeEl.value.trim();
+  if(!code){err.textContent='Enter your code first.';err.style.display='block';return;}
+  try{
+    var r=await fetch('/api/jax/web-set?code='+encodeURIComponent(code));
+    if(!r.ok){var t=await r.text();err.textContent='Error '+r.status+': '+t;err.style.display='block';return;}
+    var j=await r.json();
+    var w=j.writings||[],v=j.voice||[],a=j.answers||[];
+    document.getElementById('wn').textContent=w.length;
+    document.getElementById('vn').textContent=v.length;
+    document.getElementById('an').textContent=a.length;
+    document.getElementById('count').textContent=(w.length+v.length+a.length)+' pieces of your own content.';
+    document.getElementById('writings').innerHTML=w.length?w.map(function(x){return '<div class="item">'+esc(x.text)+'<div class="meta">'+(x.chars||'')+' characters \\u00b7 '+when(x.at)+'</div></div>';}).join(''):'<div class="empty">Nothing written yet.</div>';
+    document.getElementById('voice').innerHTML=v.length?v.map(function(x){var tr=x.transcript?(typeof x.transcript==='string'?x.transcript:(x.transcript.text||JSON.stringify(x.transcript))):null;return '<div class="item">'+(tr?esc(tr):'<span class="empty">(recorded \\u2014 transcript not ready yet)</span>')+'<div class="meta">voice \\u00b7 '+Math.round((x.bytes||0)/1024)+' KB \\u00b7 '+when(x.at)+'</div></div>';}).join(''):'<div class="empty">No voice recordings yet.</div>';
+    document.getElementById('answers').innerHTML=a.length?a.map(function(x){var ans=x.answer;if(ans&&typeof ans==='object')ans=(ans.answer||ans.text||JSON.stringify(ans));return '<div class="item"><div class="q">'+esc(x.topic||x.question_id||'Question')+'</div><div class="a">'+esc(ans)+'</div><div class="meta">'+when(x.at)+'</div></div>';}).join(''):'<div class="empty">No answered questions yet.</div>';
+    out.style.display='block';
+  }catch(e){err.textContent=''+e;err.style.display='block';}
+};
+</script></body></html>`;
+
 // Self-contained "see your data" page — type the owner code, see totals and an
 // estimated worth of everything sent in through the web uploader.
 const DATA_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
@@ -1417,6 +1477,7 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
 
   // ── Owner "see your data" page + its totals ──────────────────────────────
   app.get('/jax/data', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(DATA_PAGE_HTML));
+  app.get('/jax/mine', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(MINE_PAGE_HTML));
 
   app.post('/api/jax/web-data', wrap(async (req, res) => {
     if (!ownerOK(req, res)) return;
