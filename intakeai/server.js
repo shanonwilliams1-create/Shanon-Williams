@@ -12029,26 +12029,45 @@ app.post('/api/attorney/login', async (req, res) => {
 
 // ── BrantVale Community Auth ──────────────────────────────────────────────────
 app.post('/api/community/signup', async (req, res) => {
-  const { name, email, password } = req.body || {};
-  if (!name || !email || !password) return res.status(400).json({ error: 'Name, email, and password are required.' });
+  const { name, email, password, phone, address, paymentMethod, paymentHandle } = req.body || {};
+  if (!name || !email || !password || !phone || !address || !paymentMethod || !paymentHandle) {
+    return res.status(400).json({ error: 'All fields are required: name, email, password, phone, address, payment method and handle.' });
+  }
   if (password.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters.' });
   if (!dbPool) return res.status(503).json({ error: 'Service unavailable' });
   try {
+    // Ensure schema has payment fields
+    await dbPool.query(`ALTER TABLE brantvale_community_users ADD COLUMN IF NOT EXISTS phone TEXT`);
+    await dbPool.query(`ALTER TABLE brantvale_community_users ADD COLUMN IF NOT EXISTS address TEXT`);
+    await dbPool.query(`ALTER TABLE brantvale_community_users ADD COLUMN IF NOT EXISTS payment_method TEXT`);
+    await dbPool.query(`ALTER TABLE brantvale_community_users ADD COLUMN IF NOT EXISTS payment_handle TEXT`);
+
     const { rows: existing } = await dbPool.query(`SELECT id FROM brantvale_community_users WHERE LOWER(email)=LOWER($1)`, [email]);
     if (existing.length) return res.status(409).json({ error: 'An account with that email already exists.' });
+
     const userId = generateToken(16);
+    const deviceCode = `BV-${generateToken(8).toUpperCase()}`;
     const hash = await hashPassword(password);
+
     await dbPool.query(
-      `INSERT INTO brantvale_community_users (user_id, name, email, password_hash) VALUES ($1,$2,$3,$4)`,
-      [userId, name.trim(), email.toLowerCase().trim(), hash]
+      `INSERT INTO brantvale_community_users (user_id, name, email, password_hash, phone, address, payment_method, payment_handle, device_code)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [userId, name.trim(), email.toLowerCase().trim(), hash, phone.trim(), address.trim(), paymentMethod, paymentHandle.trim(), deviceCode]
     );
+
     const sessionToken = generateToken();
     const expires = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
     await dbPool.query(
       `INSERT INTO brantvale_community_sessions (session_token, user_id, expires_at) VALUES ($1,$2,$3)`,
       [sessionToken, userId, expires]
     );
-    res.json({ ok: true, token: sessionToken, user: { name: name.trim(), email: email.toLowerCase().trim(), tier: 'free' } });
+
+    res.json({
+      ok: true,
+      token: sessionToken,
+      deviceCode: deviceCode,
+      user: { name: name.trim(), email: email.toLowerCase().trim(), tier: 'free' }
+    });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
