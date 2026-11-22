@@ -805,6 +805,56 @@ document.getElementById('go').onclick=function(){
 };
 </script></body></html>`;
 
+// "Write/talk to Jax" page — the owner types, or taps the keyboard mic and
+// talks (jokes, stories, anything). Original owned text = clean training data.
+const WRITE_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — Write</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(18px,env(safe-area-inset-left)) 18px 60px}
+  .card{max-width:560px;margin:24px auto;background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:22px}
+  h1{font-size:1.5rem;margin:0 0 6px;color:#103D3A}
+  p{color:#566562;line-height:1.5}
+  label{display:block;font-weight:700;margin:16px 0 6px}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  textarea{width:100%;box-sizing:border-box;font-size:17px;line-height:1.5;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff;min-height:240px;resize:vertical}
+  button{margin-top:16px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  #msg{margin-top:14px;font-weight:700}
+  .ok{color:#1f7a3d}.err{color:#9a1c1c}
+  .tip{background:#F4F0E6;border:1px solid #E4DDCE;border-radius:10px;padding:12px;font-size:.9rem;color:#566562;margin-top:12px}
+  .count{color:#7a857f;font-size:.85rem;margin-top:10px}
+</style></head><body>
+<div class="card">
+  <h1>Talk or write to Jax</h1>
+  <p>Jokes, stories, whatever you want to say. It&rsquo;s <b>your</b> words, so it&rsquo;s clean data.</p>
+  <div class="tip">Don&rsquo;t want to type? Tap the box, then tap the <b>microphone</b> on your keyboard and just talk. Spelling and missed words don&rsquo;t matter &mdash; real, natural writing is the valuable part. Don&rsquo;t clean it up.</div>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="owner code">
+  <label for="text">Say it</label>
+  <textarea id="text" placeholder="Tell a joke, a story, anything on your mind&hellip;"></textarea>
+  <button id="go">Save to Jax</button>
+  <div id="msg"></div>
+  <div class="count" id="count"></div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),textEl=document.getElementById('text'),msg=document.getElementById('msg'),countEl=document.getElementById('count'),saved=0;
+document.getElementById('go').onclick=async function(){
+  msg.textContent='';msg.className='';
+  var code=codeEl.value.trim(), text=textEl.value.trim();
+  if(!code){msg.textContent='Enter your code first.';msg.className='err';return;}
+  if(!text){msg.textContent='Write or say something first.';msg.className='err';return;}
+  try{
+    var r=await fetch('/api/jax/web-write',{method:'POST',headers:{'Content-Type':'application/json','X-Jax-Upload-Code':code},body:JSON.stringify({text:text})});
+    var j=await r.json();
+    if(!r.ok){msg.textContent=j.error||('Error '+r.status);msg.className='err';return;}
+    saved++;msg.textContent='\\u2713 Saved ('+(j.chars||text.length)+' characters)';msg.className='ok';
+    textEl.value='';countEl.textContent=saved+' saved this session. Keep going \\u2014 add another.';
+    textEl.focus();
+  }catch(e){msg.textContent=''+e;msg.className='err';}
+};
+</script></body></html>`;
+
 function extForMime(mime) {
   const m = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
     'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/3gpp': '3gp',
@@ -879,6 +929,20 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
   };
 
   app.get('/jax/upload', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(UPLOAD_PAGE_HTML));
+
+  // Write / talk to Jax: the owner's own words (jokes, stories) — clean text.
+  app.get('/jax/write', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(WRITE_PAGE_HTML));
+  app.post('/api/jax/web-write', express.json({ limit: '2mb' }), wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    const text = String(req.body?.text || '').trim();
+    if (!text) return res.status(400).json({ error: 'Nothing to save.' });
+    if (text.length > 100000) return res.status(400).json({ error: 'Too long — save it in a couple of pieces.' });
+    await pool.query(`CREATE TABLE IF NOT EXISTS jax_writings (id BIGSERIAL PRIMARY KEY, device_id TEXT NOT NULL, kind TEXT, text_enc BYTEA NOT NULL, chars INT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    await pool.query(`INSERT INTO jax_writings (device_id, kind, text_enc, chars) VALUES ($1,$2,$3,$4)`,
+      [WEB_DEVICE, String(req.body?.kind || 'writing').slice(0, 40), seal(text), text.length]);
+    res.json({ ok: true, chars: text.length });
+  }));
 
   app.post('/api/jax/web-upload', express.raw({ type: () => true, limit: MAX_MEDIA_BYTES }), wrap(async (req, res) => {
     if (!ownerOK(req, res)) return;
