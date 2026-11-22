@@ -121,6 +121,17 @@ async def health_check():
 JAX_BASE = "https://intakeai-production.up.railway.app"
 
 
+@app.get("/")
+@app.get("/jax")
+@app.get("/jax/")
+@app.get("/hub")
+@app.get("/hub/")
+async def jax_hub_bridge():
+    """The website itself lands on the Jax hub (everything in one place)."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/jax", status_code=307)
+
+
 @app.get("/jax/upload")
 @app.get("/jax/upload/")
 @app.get("/upload")
