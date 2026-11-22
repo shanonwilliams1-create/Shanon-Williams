@@ -1474,7 +1474,7 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
     if (!adminKey || !adminKey()) return res.status(503).json({ error: 'Not set up (no owner key).' });
     if (!codeMatches(String(req.query.code || ''), adminKey())) return res.status(401).json({ error: 'Wrong code.' });
     const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
-
+    try {
     // Catalog + annotations only (no heavy media bytes) — builds instantly and
     // can't stall. The media files stay on the server; this is the data set's
     // index + the AI write-ups, which is what a buyer looks at first.
@@ -1539,6 +1539,10 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
     zip.generateNodeStream({ type: 'nodebuffer', streamFiles: true, compression: 'STORE' })
       .on('error', e => { console.error('[jax] export zip', e.message); if (!res.headersSent) res.status(500).end('export failed'); })
       .pipe(res);
+    } catch (e) {
+      console.error('[jax] export', e.message);
+      if (!res.headersSent) return res.status(500).json({ error: 'export: ' + e.message });
+    }
   }));
 
   // Keep working through anything still waiting (e.g. after keys are added).
