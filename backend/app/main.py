@@ -210,6 +210,32 @@ async def jax_voice_bridge():
     return RedirectResponse(url=f"{JAX_BASE}/jax/voice", status_code=307)
 
 
+@app.get("/policy")
+@app.get("/policy/")
+async def jax_policy_bridge():
+    """Privacy policy lives on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/policy", status_code=307)
+
+
+@app.get("/terms")
+@app.get("/terms/")
+async def jax_terms_bridge():
+    """Terms of service live on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/terms", status_code=307)
+
+
+@app.get("/sms-consent")
+@app.get("/sms-consent/")
+@app.get("/messaging-policy")
+@app.get("/messaging-policy/")
+async def jax_sms_bridge():
+    """SMS / messaging policy lives on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/sms-consent", status_code=307)
+
+
 # ── Static Files (Serves Built Frontend) ────────────────────────────
 if os.path.isdir(FRONTEND_DIR):
     app.mount("/assets", StaticFiles(directory=os.path.join(FRONTEND_DIR, "assets")), name="assets")
