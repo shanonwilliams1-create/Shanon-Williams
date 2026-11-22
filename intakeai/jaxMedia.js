@@ -1235,9 +1235,10 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
     return true;
   };
 
-  // One hub with everything (code once, tabs). The main entry for people.
-  app.get('/jax', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(HUB_PAGE_HTML));
+  // The contributor hub (code once, tabs). '/jax' stays the public landing page
+  // (the React "Get paid for your data" page); the hub is at /jax/home and /hub.
   app.get('/jax/home', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(HUB_PAGE_HTML));
+  app.get('/hub', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(HUB_PAGE_HTML));
 
   app.get('/jax/upload', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(UPLOAD_PAGE_HTML));
 
