@@ -181,6 +181,16 @@ async def jax_me_bridge():
     return RedirectResponse(url=f"{JAX_BASE}/jax/me", status_code=307)
 
 
+@app.get("/jax/voice")
+@app.get("/jax/voice/")
+@app.get("/voice")
+@app.get("/voice/")
+async def jax_voice_bridge():
+    """Redirect to the live Jax voice recorder on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/jax/voice", status_code=307)
+
+
 # ── Static Files (Serves Built Frontend) ────────────────────────────
 if os.path.isdir(FRONTEND_DIR):
     app.mount("/assets", StaticFiles(directory=os.path.join(FRONTEND_DIR, "assets")), name="assets")
