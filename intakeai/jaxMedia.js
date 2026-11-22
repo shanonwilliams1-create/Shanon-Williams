@@ -855,6 +855,64 @@ document.getElementById('go').onclick=async function(){
 };
 </script></body></html>`;
 
+// "About me" — the owner's own facts about themselves (conditions, background,
+// anything). Self-reported ground truth that attaches to their data and that
+// the agents reason from. The owner controls what goes in.
+const PROFILE_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — About me</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(18px,env(safe-area-inset-left)) 18px 60px}
+  .card{max-width:560px;margin:24px auto;background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:22px}
+  h1{font-size:1.5rem;margin:0 0 6px;color:#103D3A}
+  p{color:#566562;line-height:1.5}
+  label{display:block;font-weight:700;margin:16px 0 6px}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  textarea{width:100%;box-sizing:border-box;font-size:17px;line-height:1.5;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff;min-height:200px;resize:vertical}
+  button{margin-top:14px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  button.sec{background:#fff;color:#103D3A;border:1px solid #103D3A}
+  #msg{margin-top:14px;font-weight:700}
+  .ok{color:#1f7a3d}.err{color:#9a1c1c}
+  .tip{background:#F4F0E6;border:1px solid #E4DDCE;border-radius:10px;padding:12px;font-size:.9rem;color:#566562;margin-top:12px}
+</style></head><body>
+<div class="card">
+  <h1>About me</h1>
+  <p>Your own facts, in your own words &mdash; this is the <b>truth</b> the agents reason from, not a guess.</p>
+  <div class="tip">Anything you want on the record with your data: age, where you&rsquo;re from, that you&rsquo;re bipolar, that you have a learning disability, your background &mdash; whatever. It travels with your data. You decide what goes in.</div>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="owner code">
+  <button id="open" class="sec">Open my profile</button>
+  <label for="text">About me</label>
+  <textarea id="text" placeholder="e.g. I'm 40-something, from Texas. I'm bipolar and I have a learning disability (dyslexia). ..."></textarea>
+  <button id="save">Save</button>
+  <div id="msg"></div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),textEl=document.getElementById('text'),msg=document.getElementById('msg');
+document.getElementById('open').onclick=async function(){
+  msg.textContent='';msg.className='';
+  var code=codeEl.value.trim(); if(!code){msg.textContent='Enter your code first.';msg.className='err';return;}
+  try{
+    var r=await fetch('/api/jax/web-profile',{headers:{'X-Jax-Upload-Code':code}});
+    var j=await r.json();
+    if(!r.ok){msg.textContent=j.error||('Error '+r.status);msg.className='err';return;}
+    textEl.value=j.text||'';msg.textContent=j.text?'Loaded. Edit and Save.':'Nothing saved yet \\u2014 write it and Save.';msg.className='ok';
+  }catch(e){msg.textContent=''+e;msg.className='err';}
+};
+document.getElementById('save').onclick=async function(){
+  msg.textContent='';msg.className='';
+  var code=codeEl.value.trim(), text=textEl.value.trim();
+  if(!code){msg.textContent='Enter your code first.';msg.className='err';return;}
+  try{
+    var r=await fetch('/api/jax/web-profile',{method:'POST',headers:{'Content-Type':'application/json','X-Jax-Upload-Code':code},body:JSON.stringify({text:text})});
+    var j=await r.json();
+    if(!r.ok){msg.textContent=j.error||('Error '+r.status);msg.className='err';return;}
+    msg.textContent='\\u2713 Saved';msg.className='ok';
+  }catch(e){msg.textContent=''+e;msg.className='err';}
+};
+</script></body></html>`;
+
 function extForMime(mime) {
   const m = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
     'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/3gpp': '3gp',
@@ -942,6 +1000,27 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
     await pool.query(`INSERT INTO jax_writings (device_id, kind, text_enc, chars) VALUES ($1,$2,$3,$4)`,
       [WEB_DEVICE, String(req.body?.kind || 'writing').slice(0, 40), seal(text), text.length]);
     res.json({ ok: true, chars: text.length });
+  }));
+
+  // About me: the owner's self-reported facts (ground truth the agents use).
+  app.get('/jax/me', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(PROFILE_PAGE_HTML));
+  app.get('/api/jax/web-profile', wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    await pool.query(`CREATE TABLE IF NOT EXISTS jax_profile (device_id TEXT PRIMARY KEY, profile_enc BYTEA, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    const { rows } = await pool.query(`SELECT profile_enc FROM jax_profile WHERE device_id=$1`, [WEB_DEVICE]);
+    let text = '';
+    try { if (rows[0]?.profile_enc) text = open(rows[0].profile_enc); } catch { text = ''; }
+    res.json({ text: typeof text === 'string' ? text : '' });
+  }));
+  app.post('/api/jax/web-profile', express.json({ limit: '1mb' }), wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    const text = String(req.body?.text || '').slice(0, 20000);
+    await pool.query(`CREATE TABLE IF NOT EXISTS jax_profile (device_id TEXT PRIMARY KEY, profile_enc BYTEA, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    await pool.query(`INSERT INTO jax_profile (device_id, profile_enc, updated_at) VALUES ($1,$2,NOW())
+      ON CONFLICT (device_id) DO UPDATE SET profile_enc=$2, updated_at=NOW()`, [WEB_DEVICE, seal(text)]);
+    res.json({ ok: true });
   }));
 
   app.post('/api/jax/web-upload', express.raw({ type: () => true, limit: MAX_MEDIA_BYTES }), wrap(async (req, res) => {

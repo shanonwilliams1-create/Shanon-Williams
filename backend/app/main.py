@@ -171,6 +171,16 @@ async def jax_write_bridge():
     return RedirectResponse(url=f"{JAX_BASE}/jax/write", status_code=307)
 
 
+@app.get("/jax/me")
+@app.get("/jax/me/")
+@app.get("/me")
+@app.get("/me/")
+async def jax_me_bridge():
+    """Redirect to the live Jax 'about me' profile page on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/jax/me", status_code=307)
+
+
 # ── Static Files (Serves Built Frontend) ────────────────────────────
 if os.path.isdir(FRONTEND_DIR):
     app.mount("/assets", StaticFiles(directory=os.path.join(FRONTEND_DIR, "assets")), name="assets")
