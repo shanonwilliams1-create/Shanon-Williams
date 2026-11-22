@@ -122,10 +122,16 @@ JAX_BASE = "https://intakeai-production.up.railway.app"
 
 
 @app.get("/")
+async def landing_page():
+    """Clean landing page — no sign-up wall. Download Jax app or access Knox."""
+    landing_file = os.path.join(os.path.dirname(__file__), "landing.html")
+    return FileResponse(landing_file, media_type="text/html", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
+
 @app.get("/jax")
 @app.get("/jax/")
 async def jax_landing_bridge():
-    """The website lands on the public Jax page (get paid for your data)."""
+    """Bridge to Jax landing on intakeai (kept for backward compat)."""
     from fastapi.responses import RedirectResponse
     return RedirectResponse(url=f"{JAX_BASE}/jax", status_code=307)
 

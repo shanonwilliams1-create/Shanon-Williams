@@ -1,0 +1,240 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brantvale — Get Paid for Your Data</title>
+<style>
+:root {
+  --green: #103D3A;
+  --green-2: #2F6158;
+  --ground: #EDE6D7;
+  --paper: #FDFBF5;
+  --ink: #23302E;
+  --muted: #6C756F;
+  --line: #E3DBCB;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ground: #13110D;
+    --paper: #1C2221;
+    --ink: #ECE6DA;
+    --muted: #9BA49E;
+    --green: #86BDB3;
+    --green-2: #A7D2C9;
+    --line: #333F3C;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.6;
+  padding: 20px;
+}
+.container {
+  max-width: 900px;
+  margin: 0 auto;
+}
+header {
+  text-align: center;
+  padding: 60px 20px;
+}
+.logo {
+  font-size: 2.5rem;
+  font-weight: 700;
+  color: var(--green);
+  margin: 0 0 10px;
+  letter-spacing: -0.02em;
+}
+.tagline {
+  font-size: 1.3rem;
+  color: var(--muted);
+  margin: 0;
+}
+.hero {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 60px 40px;
+  margin: 40px 0;
+  text-align: center;
+}
+.hero h1 {
+  font-size: 2.2rem;
+  margin: 0 0 20px;
+  color: var(--ink);
+}
+.hero p {
+  font-size: 1.1rem;
+  color: var(--muted);
+  margin: 0 0 30px;
+  max-width: 700px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.buttons {
+  display: flex;
+  gap: 15px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 40px;
+}
+.btn {
+  display: inline-block;
+  padding: 16px 32px;
+  font-size: 1.1rem;
+  font-weight: 600;
+  border-radius: 10px;
+  text-decoration: none;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.btn-primary {
+  background: var(--green);
+  color: #fff;
+}
+.btn-primary:hover {
+  background: var(--green-2);
+  transform: translateY(-2px);
+}
+.btn-secondary {
+  background: transparent;
+  color: var(--green);
+  border-color: var(--green);
+}
+.btn-secondary:hover {
+  background: rgba(16, 61, 58, 0.05);
+  transform: translateY(-2px);
+}
+.section {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 40px;
+  margin: 40px 0;
+}
+.section h2 {
+  font-size: 1.8rem;
+  margin: 0 0 20px;
+  color: var(--green);
+}
+.section p {
+  margin: 0 0 15px;
+  font-size: 1.05rem;
+}
+.features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 30px;
+  margin-top: 30px;
+}
+.feature {
+  padding: 20px;
+  border-left: 4px solid var(--green);
+}
+.feature h3 {
+  margin: 0 0 10px;
+  font-size: 1.2rem;
+}
+.feature p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+footer {
+  text-align: center;
+  padding: 40px 20px;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  margin-top: 60px;
+}
+footer a {
+  color: var(--green);
+  text-decoration: none;
+}
+footer a:hover {
+  text-decoration: underline;
+}
+@media (max-width: 600px) {
+  header { padding: 40px 20px; }
+  .logo { font-size: 2rem; }
+  .hero { padding: 40px 20px; }
+  .hero h1 { font-size: 1.8rem; }
+  .buttons { flex-direction: column; }
+  .btn { width: 100%; text-align: center; }
+}
+</style>
+</head><body>
+
+<div class="container">
+  <header>
+    <h1 class="logo">Brantvale</h1>
+    <p class="tagline">Get Paid for Your Data</p>
+  </header>
+
+  <div class="hero">
+    <h1>You Decide What Goes With Your Data</h1>
+    <p>Share your photos, voice, writing, and answers. Get paid 50% of what it earns when it sells. Your name, your choice. Your copyright, stays yours.</p>
+    <div class="buttons">
+      <a href="https://intakeai-production.up.railway.app/jax/download" class="btn btn-primary">Download Jax App</a>
+      <a href="/knox" class="btn btn-secondary">Knox Numbers</a>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>What You Share</h2>
+    <p>Brantvale collects everyday data — photos, voice recordings, writing, answers to questions, and how you use your devices. Only what you choose to give. Only with your consent.</p>
+    <div class="features">
+      <div class="feature">
+        <h3>📸 Photos & Videos</h3>
+        <p>Your best shots, your memories, your content.</p>
+      </div>
+      <div class="feature">
+        <h3>🎤 Voice & Audio</h3>
+        <p>Record your thoughts, stories, answers.</p>
+      </div>
+      <div class="feature">
+        <h3>✍️ Writing</h3>
+        <p>Your words stay yours — always.</p>
+      </div>
+      <div class="feature">
+        <h3>📊 Answers</h3>
+        <p>A few quick questions about your day.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>The Deal</h2>
+    <p>When a set that includes your data sells to companies or researchers building AI, <strong>you get half of what it earns after costs.</strong> Simple as that.</p>
+    <p><em>Nothing has sold yet — Brantvale is still being built. We'll always tell you plainly what costs are and where your data goes.</em></p>
+  </div>
+
+  <div class="section">
+    <h2>It's Your Choice</h2>
+    <ul style="margin: 20px 0; padding-left: 20px;">
+      <li><strong>Your name:</strong> Include it or leave it off — you decide.</li>
+      <li><strong>Your pause:</strong> Stop contributing anytime without losing what you've built.</li>
+      <li><strong>Your delete:</strong> Ask to remove your data from any set that hasn't sold yet.</li>
+      <li><strong>Your copyright:</strong> What you make is still yours.</li>
+    </ul>
+  </div>
+
+  <div class="section">
+    <h2>Who Runs This</h2>
+    <p>Brantvale is a small, independent operation run by Shanon Williams, sole proprietor, Burnet County, Texas. Not a large company. Not a faceless corporation. Just a person building a fair way to share data.</p>
+    <div class="buttons">
+      <a href="/policy" class="btn btn-secondary">Privacy Policy</a>
+      <a href="/terms" class="btn btn-secondary">Terms of Service</a>
+    </div>
+  </div>
+
+  <footer>
+    <p>Brantvale · <a href="https://intakeai-production.up.railway.app/jax/download">Download Jax App</a> · <a href="/knox">Knox Numbers</a></p>
+    <p style="font-size: 0.9rem; margin-top: 20px;">© 2026 Brantvale. Operated by Shanon Williams, sole proprietor.</p>
+  </footer>
+</div>
+
+</body></html>
