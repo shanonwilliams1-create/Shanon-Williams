@@ -798,12 +798,21 @@ const EXPORT_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
 </div>
 <script>
 var codeEl=document.getElementById('code'),msg=document.getElementById('msg');
-document.getElementById('go').onclick=function(){
+document.getElementById('go').onclick=async function(){
   msg.className='';msg.textContent='';
   var code=codeEl.value.trim();
   if(!code){msg.className='err';msg.textContent='Enter your code first.';return;}
-  msg.className='ok';msg.textContent='Building your set\\u2026 the download will start in a moment.';
-  window.location='/api/jax/web-export?code='+encodeURIComponent(code);
+  msg.className='ok';msg.textContent='Building your set\\u2026';
+  try{
+    var r=await fetch('/api/jax/web-export?code='+encodeURIComponent(code));
+    if(!r.ok){var t=await r.text();msg.className='err';msg.textContent='Error '+r.status+': '+t;return;}
+    var blob=await r.blob();
+    var url=URL.createObjectURL(blob);
+    var a=document.createElement('a');a.href=url;a.download='brantvale-jax-set.zip';document.body.appendChild(a);a.click();a.remove();
+    setTimeout(function(){URL.revokeObjectURL(url);},6000);
+    msg.className='ok';msg.textContent='\\u2713 Built your set ('+Math.round(blob.size/1024)+' KB). If it didn\\u2019t save, tap and HOLD this: ';
+    var dl=document.createElement('a');dl.href=url;dl.download='brantvale-jax-set.zip';dl.textContent='Download set';dl.style.cssText='display:inline-block;margin-top:8px;color:#103D3A;font-weight:800;text-decoration:underline';msg.appendChild(document.createElement('br'));msg.appendChild(dl);
+  }catch(e){msg.className='err';msg.textContent='\\u2717 '+e;}
 };
 </script></body></html>`;
 
