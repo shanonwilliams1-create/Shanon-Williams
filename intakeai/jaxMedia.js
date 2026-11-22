@@ -985,6 +985,165 @@ recBtn.onclick=async function(){
 };
 </script></body></html>`;
 
+// ── One hub: everything on a single page (code once, tabs for each tool) ──────
+const HUB_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax</title>
+<style>
+  :root{color-scheme:light}
+  *{box-sizing:border-box}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(16px,env(safe-area-inset-left)) 16px 60px}
+  .wrap{max-width:600px;margin:0 auto}
+  h1{font-size:1.7rem;margin:18px 0 2px;color:#103D3A}
+  .tag{color:#566562;margin:0 0 14px}
+  input[type=password],textarea,input[type=file]{width:100%;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  textarea{font-size:17px;line-height:1.5;min-height:200px;resize:vertical}
+  label{display:block;font-weight:700;margin:14px 0 6px}
+  .tabs{display:flex;gap:6px;overflow-x:auto;margin:16px 0 10px;-webkit-overflow-scrolling:touch}
+  .tabs button{flex:0 0 auto;background:#EDE7D9;color:#103D3A;border:none;border-radius:999px;padding:10px 16px;font-size:15px;font-weight:700;cursor:pointer}
+  .tabs button.on{background:#103D3A;color:#fff}
+  .card{background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:20px}
+  .go{margin-top:16px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  #rec{background:#9a1c1c}#rec.on{background:#c0392b}
+  .sec{display:none}.sec.on{display:block}
+  .tip{background:#F4F0E6;border:1px solid #E4DDCE;border-radius:10px;padding:12px;font-size:.9rem;color:#566562;margin-top:10px}
+  .ok{color:#1f7a3d;font-weight:700}.err{color:#9a1c1c;font-weight:700}
+  .msg{margin-top:12px;font-weight:700}
+  #uplog div,#vlog div{padding:2px 0;font-size:14px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  .tile{background:#F4F0E6;border:1px solid #E4DDCE;border-radius:12px;padding:12px}
+  .tile .n{font-size:1.5rem;font-weight:800;color:#103D3A}.tile .l{font-size:.82rem;color:#566562}
+  #timer{text-align:center;font-size:2rem;font-weight:800;color:#103D3A;min-height:2.2rem}
+</style></head><body><div class="wrap">
+  <h1>Brantvale Jax</h1>
+  <p class="tag">Everything in one place. Enter your code once, then pick a tab.</p>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="your code">
+  <div class="tabs">
+    <button data-t="upload" class="on">Upload</button>
+    <button data-t="voice">Record</button>
+    <button data-t="write">Write</button>
+    <button data-t="me">About me</button>
+    <button data-t="data">My data</button>
+  </div>
+
+  <div class="sec on" id="s-upload"><div class="card">
+    <h3>Photos &amp; videos</h3>
+    <div class="tip">Big videos upload in pieces with a %. Up to 8 GB each.</div>
+    <input id="files" type="file" accept="image/*,video/*" multiple>
+    <button class="go" id="send">Send to Jax</button>
+    <div id="uplog"></div>
+  </div></div>
+
+  <div class="sec" id="s-voice"><div class="card">
+    <h3>Record your voice</h3>
+    <div class="tip">Tap Record, allow the mic, talk, tap Stop. Saves your real voice.</div>
+    <div id="timer"></div>
+    <button class="go" id="rec">\\u25CF Record</button>
+    <div id="vmsg" class="msg"></div><div id="vlog"></div>
+  </div></div>
+
+  <div class="sec" id="s-write"><div class="card">
+    <h3>Talk or write</h3>
+    <div class="tip">Type, or tap the keyboard mic and talk. Jokes, stories, anything. Don&rsquo;t clean it up.</div>
+    <textarea id="wtext" placeholder="Say anything&hellip;"></textarea>
+    <button class="go" id="wsave">Save</button>
+    <div id="wmsg" class="msg"></div>
+  </div></div>
+
+  <div class="sec" id="s-me"><div class="card">
+    <h3>About me</h3>
+    <div class="tip">Your own facts, in your words &mdash; name, where you&rsquo;re from, anything you want on the record. Travels with your data.</div>
+    <button class="go" id="meopen" style="background:#fff;color:#103D3A;border:1px solid #103D3A">Open</button>
+    <textarea id="metext" placeholder="My name is&hellip;"></textarea>
+    <button class="go" id="mesave">Save</button>
+    <div id="memsg" class="msg"></div>
+  </div></div>
+
+  <div class="sec" id="s-data"><div class="card">
+    <h3>My data &amp; value</h3>
+    <button class="go" id="dshow">Show my data</button>
+    <div id="dbig" style="font-size:2.2rem;font-weight:800;color:#103D3A;margin-top:12px;display:none"></div>
+    <div class="grid" id="dtiles"></div>
+    <div id="dmsg" class="msg"></div>
+  </div></div>
+</div>
+<script>
+var CODE=function(){return document.getElementById('code').value.trim();};
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
+document.querySelectorAll('.tabs button').forEach(function(b){b.onclick=function(){
+  document.querySelectorAll('.tabs button').forEach(function(x){x.classList.remove('on');});
+  document.querySelectorAll('.sec').forEach(function(x){x.classList.remove('on');});
+  b.classList.add('on');document.getElementById('s-'+b.dataset.t).classList.add('on');
+};});
+function need(){ if(!CODE()){alert('Enter your code at the top first.');return false;} return true; }
+
+// Upload
+var STREAM_THRESHOLD=120*1024*1024,MAX=8*1024*1024*1024,CHUNK=5*1024*1024;
+function uline(t,cls){var d=document.createElement('div');d.textContent=t;if(cls)d.className=cls;document.getElementById('uplog').appendChild(d);return d;}
+async function sendSmall(f,i){
+  var isImg=f.type.indexOf('image/')===0;
+  var h={'Content-Type':f.type,'X-Jax-Upload-Code':CODE(),'X-Jax-Media-Kind':isImg?'gallery_photo':'gallery_video','X-Jax-Media-Id':'web-'+Date.now()+'-'+i+'-'+Math.random().toString(36).slice(2,8),'X-Jax-Recorded-At':String(f.lastModified||Date.now())};
+  for(var a=1;a<=5;a++){try{var r=await fetch('/api/jax/web-upload',{method:'POST',headers:h,body:f});if(r.ok)return{ok:true};var j=await r.json().catch(function(){return{};});if(r.status>=400&&r.status<500)return{ok:false,msg:j.error||r.status};}catch(e){}if(a<5)await sleep(a*2000);}
+  return{ok:false,msg:'failed'};
+}
+async function sendBig(f,i,prog){
+  var isImg=f.type.indexOf('image/')===0,id='web-'+Date.now()+'-'+i+'-'+Math.random().toString(36).slice(2,8),total=Math.max(1,Math.ceil(f.size/CHUNK));
+  var base={'Content-Type':'application/octet-stream','X-Jax-Upload-Code':CODE(),'X-Jax-Media-Id':id,'X-Jax-Media-Kind':isImg?'gallery_photo':'gallery_video','X-Jax-Media-Mime':f.type,'X-Jax-Recorded-At':String(f.lastModified||Date.now())};
+  for(var ci=0;ci<total;ci++){var blob=f.slice(ci*CHUNK,Math.min((ci+1)*CHUNK,f.size)),last=(ci===total-1),done=false,msg='failed';
+    for(var a=1;a<=6&&!done;a++){try{var h=Object.assign({},base,{'X-Jax-Chunk-Index':String(ci),'X-Jax-Chunk-Last':last?'1':'0'});var r=await fetch('/api/jax/web-upload-chunk',{method:'POST',headers:h,body:blob});if(r.ok){done=true;break;}var j=await r.json().catch(function(){return{};});msg=j.error||('status '+r.status);if(r.status>=400&&r.status<500)return{ok:false,msg:msg};}catch(e){msg=''+e;}if(a<6)await sleep(a*1500);}
+    if(!done)return{ok:false,msg:msg};prog.textContent='   '+f.name+' \\u2014 '+Math.round(((ci+1)/total)*100)+'%'+(last?' (saving\\u2026)':'');}
+  return{ok:true};
+}
+document.getElementById('send').onclick=async function(){
+  if(!need())return;var files=document.getElementById('files').files;if(!files.length){uline('Pick some photos or videos.','err');return;}
+  for(var i=0;i<files.length;i++){var f=files[i],isImg=f.type.indexOf('image/')===0,isVid=f.type.indexOf('video/')===0;
+    if(!isImg&&!isVid){uline('Skipped '+f.name,'err');continue;}
+    if(f.size>MAX){uline('Skipped '+f.name+' (over 8 GB)','err');continue;}
+    var big=f.size>STREAM_THRESHOLD,head=uline((big?'Sending (large) ':'Sending ')+f.name+'\\u2026');
+    try{var res=big?await sendBig(f,i,head):await sendSmall(f,i);if(res.ok){head.textContent='\\u2713 Sent '+f.name;head.className='ok';}else{head.textContent='\\u2717 '+f.name+': '+res.msg;head.className='err';}}catch(e){head.textContent='\\u2717 '+f.name+': '+e;head.className='err';}
+    await sleep(250);}
+};
+
+// Voice
+var mr=null,chunks=[],stream=null,t0=0,tk=null,rON=false;
+document.getElementById('rec').onclick=async function(){
+  if(!need())return;var vmsg=document.getElementById('vmsg'),rb=document.getElementById('rec');
+  if(!rON){vmsg.textContent='';vmsg.className='msg';
+    try{stream=await navigator.mediaDevices.getUserMedia({audio:true});}catch(e){vmsg.textContent='Microphone blocked.';vmsg.className='msg err';return;}
+    chunks=[];try{mr=new MediaRecorder(stream);}catch(e){vmsg.textContent='Can\\u2019t record in this browser.';vmsg.className='msg err';return;}
+    mr.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data);};
+    mr.onstop=async function(){var blob=new Blob(chunks,{type:(mr.mimeType||'audio/mp4')});stream.getTracks().forEach(function(t){t.stop();});if(!blob.size){vmsg.textContent='Nothing recorded.';vmsg.className='msg err';return;}
+      vmsg.textContent='Saving\\u2026';var id='voice-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
+      try{var r=await fetch('/api/jax/web-voice',{method:'POST',headers:{'Content-Type':blob.type,'X-Jax-Upload-Code':CODE(),'X-Jax-Media-Id':id,'X-Jax-Recorded-At':String(Date.now())},body:blob});var j=await r.json();if(r.ok){vmsg.textContent='\\u2713 Saved';vmsg.className='msg ok';var d=document.createElement('div');d.textContent='\\u2713 Recording saved ('+Math.round((j.bytes||blob.size)/1024)+' KB)';d.className='ok';document.getElementById('vlog').appendChild(d);}else{vmsg.textContent='\\u2717 '+(j.error||r.status);vmsg.className='msg err';}}catch(e){vmsg.textContent='\\u2717 '+e;vmsg.className='msg err';}};
+    mr.start();rON=true;t0=Date.now();rb.textContent='\\u25A0 Stop';rb.classList.add('on');tk=setInterval(function(){var s=Math.floor((Date.now()-t0)/1000);document.getElementById('timer').textContent=Math.floor(s/60)+':'+('0'+(s%60)).slice(-2);},250);
+  }else{rON=false;clearInterval(tk);document.getElementById('timer').textContent='';rb.textContent='\\u25CF Record';rb.classList.remove('on');try{mr.stop();}catch(e){}}
+};
+
+// Write
+document.getElementById('wsave').onclick=async function(){
+  if(!need())return;var wmsg=document.getElementById('wmsg'),text=document.getElementById('wtext').value.trim();if(!text){wmsg.textContent='Write or say something first.';wmsg.className='msg err';return;}
+  try{var r=await fetch('/api/jax/web-write',{method:'POST',headers:{'Content-Type':'application/json','X-Jax-Upload-Code':CODE()},body:JSON.stringify({text:text})});var j=await r.json();if(r.ok){wmsg.textContent='\\u2713 Saved ('+(j.chars||text.length)+' characters)';wmsg.className='msg ok';document.getElementById('wtext').value='';}else{wmsg.textContent=j.error||('Error '+r.status);wmsg.className='msg err';}}catch(e){wmsg.textContent=''+e;wmsg.className='msg err';}
+};
+
+// About me
+document.getElementById('meopen').onclick=async function(){
+  if(!need())return;var memsg=document.getElementById('memsg');try{var r=await fetch('/api/jax/web-profile',{headers:{'X-Jax-Upload-Code':CODE()}});var j=await r.json();if(r.ok){document.getElementById('metext').value=j.text||'';memsg.textContent=j.text?'Loaded. Edit and Save.':'Nothing yet \\u2014 write it and Save.';memsg.className='msg ok';}else{memsg.textContent=j.error||('Error '+r.status);memsg.className='msg err';}}catch(e){memsg.textContent=''+e;memsg.className='msg err';}
+};
+document.getElementById('mesave').onclick=async function(){
+  if(!need())return;var memsg=document.getElementById('memsg');try{var r=await fetch('/api/jax/web-profile',{method:'POST',headers:{'Content-Type':'application/json','X-Jax-Upload-Code':CODE()},body:JSON.stringify({text:document.getElementById('metext').value.trim()})});var j=await r.json();if(r.ok){memsg.textContent='\\u2713 Saved';memsg.className='msg ok';}else{memsg.textContent=j.error||('Error '+r.status);memsg.className='msg err';}}catch(e){memsg.textContent=''+e;memsg.className='msg err';}
+};
+
+// My data
+document.getElementById('dshow').onclick=async function(){
+  if(!need())return;var dmsg=document.getElementById('dmsg');try{var r=await fetch('/api/jax/web-data',{method:'POST',headers:{'X-Jax-Upload-Code':CODE()}});var j=await r.json();if(!r.ok){dmsg.textContent=j.error||('Error '+r.status);dmsg.className='msg err';return;}dmsg.textContent='';
+    var big=document.getElementById('dbig');big.style.display='block';big.textContent='$'+Number(j.dollars||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+' est.';
+    var c=j.counts||{};function tile(n,l){return '<div class="tile"><div class="n">'+n+'</div><div class="l">'+l+'</div></div>';}
+    document.getElementById('dtiles').innerHTML=tile(j.total||0,'Total in')+tile(c.clean||0,'Counted')+tile(c.pending||0,'Checking')+tile(c.photos||0,'Photos')+tile(c.videos||0,'Videos')+tile(c.high||0,'High value');
+  }catch(e){dmsg.textContent=''+e;dmsg.className='msg err';}
+};
+</script></body></html>`;
+
 function extForMime(mime) {
   const m = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
     'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/3gpp': '3gp',
@@ -1057,6 +1216,10 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
     if (!codeMatches(req.get('x-jax-upload-code') || '', adminKey())) { res.status(401).json({ error: 'Wrong code.' }); return false; }
     return true;
   };
+
+  // One hub with everything (code once, tabs). The main entry for people.
+  app.get('/jax', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(HUB_PAGE_HTML));
+  app.get('/jax/home', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(HUB_PAGE_HTML));
 
   app.get('/jax/upload', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(UPLOAD_PAGE_HTML));
 
