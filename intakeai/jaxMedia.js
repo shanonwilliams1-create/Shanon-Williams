@@ -46,7 +46,9 @@ async function ensureMediaDir() {
   try { await mkdir(MEDIA_DIR, { recursive: true }); return true; }
   catch (e) { console.error('[jax] media Volume not available at', MEDIA_DIR, '-', e.message); return false; }
 }
-export const FILTER_MODEL = 'claude-opus-5-5';
+// Safety-check model. Cheap by default so a small budget clears far more items;
+// override with JAX_FILTER_MODEL to use the sharp (pricier) model before a sale.
+export const FILTER_MODEL = process.env.JAX_FILTER_MODEL || 'claude-haiku-5-5';
 
 export async function ensureJaxMediaTables(pool) {
   if (!pool) return;
