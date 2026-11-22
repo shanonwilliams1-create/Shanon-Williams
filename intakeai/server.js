@@ -16762,44 +16762,60 @@ app.get('/policy', (_req, res) => {
   <p class="sub">Brantvale &nbsp;·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
 
   <h2>1. Who We Are</h2>
-  <p>Brantvale ("we," "us," or "our") provides an automated phone and chat intake service for law firms. Our service collects information from prospective legal clients on behalf of the law firm you contacted.</p>
+  <p>Brantvale ("we," "us," or "our") is a small, independent operation run by Shanon Williams, a sole proprietor in Burnet County, Texas. We gather everyday data that people choose to contribute &mdash; photos, voice recordings, writing, answers to short questions, and device-usage information &mdash; organize it into sets, and offer those sets for sale to companies and researchers who build and train technology.</p>
 
-  <h2>2. Information We Collect</h2>
+  <h2>2. What We Collect &mdash; and Only This</h2>
+  <p>We collect <strong>only what you choose to upload or record and submit to us</strong>. That may include:</p>
   <ul>
-    <li>Your name and phone number (captured automatically when you call)</li>
-    <li>Email address (if provided during intake)</li>
-    <li>A description of your legal matter, case type, and urgency</li>
-    <li>Appointment preferences</li>
-    <li>Call recordings (voicemail only, where applicable)</li>
+    <li>Photos and videos you upload</li>
+    <li>Voice recordings you make</li>
+    <li>Writing you submit</li>
+    <li>Your answers to a few short questions</li>
+    <li>Device-usage information you choose to share</li>
+    <li>A profile and contact details you provide (so we can reach you and pay you)</li>
   </ul>
+  <p>We do <strong>not</strong> reach into your phone, accounts, or files on our own. We do not scrape your social media. If you didn't send it, we don't have it.</p>
 
-  <h2>3. How We Use Your Information</h2>
+  <h2>3. How We Use Your Data</h2>
   <ul>
-    <li>To route your inquiry to the appropriate attorney or law firm</li>
-    <li>To send you SMS confirmation messages and follow-up communications</li>
-    <li>To schedule appointments and send reminders</li>
-    <li>To improve the accuracy and quality of our intake system</li>
+    <li>We organize what you contribute into sets.</li>
+    <li>We offer those sets for sale to companies and researchers.</li>
+    <li>When a set that includes your data sells, <strong>you receive half of what it earns after costs.</strong></li>
+    <li>We use your contact details only to reach you about your contributions and your payment.</li>
   </ul>
+  <p>Please note: nothing has sold yet. Brantvale is still being built, and we will always tell you plainly what the costs are and where your data goes.</p>
 
-  <h2>4. SMS Messaging</h2>
-  <p>By calling our intake line, you consent to receive SMS messages from us regarding your intake submission, appointment confirmations, and follow-up communications. Message and data rates may apply. You can opt out at any time by replying <strong>STOP</strong> to any message. For help, reply <strong>HELP</strong>.</p>
+  <h2>4. Your Name Is Your Choice</h2>
+  <p>You decide whether your name is attached to your data. You can contribute with your name on it, or ask that it be kept off. Tell us your preference and we honor it.</p>
 
-  <h2>5. Data Sharing</h2>
-  <p>Your information is shared only with the law firm you contacted. We do not sell, rent, or share your personal information with any third parties for marketing purposes.</p>
+  <h2>5. Your Rights &mdash; Pause, Withdraw, Delete</h2>
+  <p>Your data stays yours. At any time you may:</p>
+  <ul>
+    <li><strong>Pause</strong> &mdash; stop contributing without losing what you've built.</li>
+    <li><strong>Withdraw</strong> &mdash; pull your data out of any set that hasn't already sold.</li>
+    <li><strong>Delete</strong> &mdash; have your data removed from our systems.</li>
+  </ul>
+  <p>To do any of these, contact us at the address below and we will carry it out.</p>
 
-  <h2>6. Data Retention</h2>
-  <p>We retain your intake information for up to 2 years or until the law firm requests deletion, whichever comes first.</p>
+  <h2>6. Your Copyright Stays Yours</h2>
+  <p>Anything creative you make &mdash; your writing, your recordings, your photos &mdash; remains your own work. Contributing it to Brantvale does not sign your copyright away.</p>
 
-  <h2>7. Your Rights</h2>
-  <p>You may request access to, correction of, or deletion of your personal information at any time by contacting us at the address below.</p>
+  <h2>7. Messaging</h2>
+  <p>If you give us your phone number, you consent to receive text messages from us about your contributions and your payments. Message and data rates may apply. You can opt out any time by replying <strong>STOP</strong>; reply <strong>HELP</strong> for help. We do not sell or share your phone number with third parties for their marketing.</p>
 
-  <h2>8. Security</h2>
-  <p>We use industry-standard encryption and security practices to protect your information in transit and at rest.</p>
+  <h2>8. Who We Share With</h2>
+  <p>We sell organized data sets, which is the purpose you contribute for. We do not otherwise sell, rent, or hand off your personal contact information to third parties for their own marketing.</p>
 
-  <h2>9. Contact Us</h2>
-  <p>For privacy-related questions: <a href="mailto:hello@brantvale.com">hello@brantvale.com</a></p>
+  <h2>9. Not for Children</h2>
+  <p>Brantvale is for adults 18 and older. We do not knowingly collect data from anyone under 18. If you believe a minor has contributed, contact us and we will remove it.</p>
 
-  <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/terms">Terms of Service</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
+  <h2>10. Security</h2>
+  <p>Data you contribute is encrypted in transit and at rest, and stored on secured systems.</p>
+
+  <h2>11. Contact Us</h2>
+  <p>For any privacy question, or to pause, withdraw, or delete your data: <a href="mailto:hello@brantvale.com">hello@brantvale.com</a></p>
+
+  <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/terms">Terms of Service</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale &mdash; operated by Shanon Williams, sole proprietor &middot; Burnet County, Texas.</div>
 </div></body></html>`);
 });
 
