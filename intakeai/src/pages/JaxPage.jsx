@@ -226,8 +226,8 @@ export default function JaxPage() {
           <p style={s.sub}>
             Brantvale Jax is an app for your phone, tablet or family computer. With your consent, in plain words,
             it records how you use your device and anything extra you choose to turn on. Brantvale sells sets of this
-            data to companies and researchers (never with your name), and you get half of what it earns after costs.
-            You can pause or stop at any time.
+            data to companies and researchers, and you get half of what it earns after costs. You decide what goes
+            with your data — including whether your name is on it. You can pause or stop at any time.
           </p>
         </header>
 
@@ -386,7 +386,7 @@ export default function JaxPage() {
             <div>
               <h3 style={{ margin: 0, color: c.green }}>How your data is handled</h3>
               <ul style={s.list}>
-                <li>Everything is encrypted and stored securely. Your name is never attached to the data that's sold.</li>
+                <li>Everything is encrypted and stored securely. You decide whether your own name goes with your data.</li>
                 <li>An automated safety check removes anything showing other people, children, or personal documents before any data can be used.</li>
                 <li>Nothing is sold without the consent you give in the app.</li>
               </ul>
