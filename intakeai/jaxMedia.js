@@ -1517,8 +1517,10 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
       `The actual media files stay on the server; this ZIP is the data set's index\n` +
       `and its AI write-ups — what a buyer reviews first.\n\n` +
       (creator ? `creator.txt names who this data belongs to (your About me).\n` : ``) +
-      `markups.json holds the AI write-up of each item (description, value rating,\n` +
-      `reasoning, best guesses) — the labeled part that makes this a data set.\n\n` +
+      `markups.json holds the AI write-up of each media item.\n` +
+      `writings.json holds your own written/talked pieces (jokes, stories).\n` +
+      `voice.json lists your voice recordings and their transcripts.\n` +
+      `answers.json holds the questions you've answered.\n\n` +
       `This is your own copy of your own data. Nothing has been sold. If/when it sells,\n` +
       `the agreement is half of what is left after costs.\n`);
 
@@ -1533,6 +1535,33 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
         zip.file('markups.json', JSON.stringify(markups, null, 2));
       }
     } catch (e) { console.error('[jax] export markups', e.message); }
+
+    // Written pieces — the owner's own words (jokes, stories).
+    try {
+      const { rows: w } = await pool.query(`SELECT id, kind, text_enc, chars, created_at FROM jax_writings WHERE device_id=$1 ORDER BY created_at`, [WEB_DEVICE]);
+      if (w.length) {
+        const writings = w.map(x => { let t = ''; try { t = open(x.text_enc); } catch { t = ''; } return { id: Number(x.id), kind: x.kind, chars: x.chars, at: x.created_at, text: t }; });
+        zip.file('writings.json', JSON.stringify(writings, null, 2));
+      }
+    } catch (e) { console.error('[jax] export writings', e.message); }
+
+    // Voice recordings — the owner's real voice, with transcripts where ready.
+    try {
+      const { rows: v } = await pool.query(`SELECT media_id, mime, size_bytes, recorded_at, status, transcript_enc FROM jax_media WHERE device_id=$1 AND kind='microphone' ORDER BY recorded_at`, [WEB_DEVICE]);
+      if (v.length) {
+        const voice = v.map(x => { let tr = null; try { if (x.transcript_enc) tr = open(x.transcript_enc); } catch { tr = null; } return { media_id: x.media_id, mime: x.mime, bytes: Number(x.size_bytes || 0), at: x.recorded_at, status: x.status, transcript: tr }; });
+        zip.file('voice.json', JSON.stringify(voice, null, 2));
+      }
+    } catch (e) { console.error('[jax] export voice', e.message); }
+
+    // Answered questions (across the contributing devices).
+    try {
+      const { rows: a } = await pool.query(`SELECT device_id, question_id, topic, kind, answer, answer_enc, answered_at FROM jax_answers WHERE NOT skipped ORDER BY answered_at`);
+      if (a.length) {
+        const answers = a.map(x => { let ans = x.answer; try { if (x.answer_enc) ans = open(x.answer_enc); } catch {} return { device: x.device_id, question_id: x.question_id, topic: x.topic, kind: x.kind, at: x.answered_at, answer: ans }; });
+        zip.file('answers.json', JSON.stringify(answers, null, 2));
+      }
+    } catch (e) { console.error('[jax] export answers', e.message); }
 
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="brantvale-jax-set-${today}.zip"`);
