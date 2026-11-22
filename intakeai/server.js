@@ -16826,37 +16826,42 @@ app.get('/terms', (_req, res) => {
   <p class="sub">Brantvale &nbsp;·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
 
   <h2>1. Acceptance of Terms</h2>
-  <p>By calling our intake line or using any Brantvale service, you agree to these Terms of Service. If you do not agree, please discontinue use.</p>
+  <p>By using Brantvale or contributing your data to us, you agree to these Terms of Service. If you do not agree, please do not use the service.</p>
 
-  <h2>2. Description of Service</h2>
-  <p>Brantvale provides an automated voice and chat intake system that collects information from prospective legal clients and forwards that information to the relevant law firm. Brantvale is not a law firm and does not provide legal advice.</p>
-  <p>Brantvale also offers Recovery Services (Specialty Sourcing &amp; Research), in which we search suppliers, salvage yards, private sellers, and international markets to locate rare, discontinued, or hard-to-find items on your behalf. Submitting a search request does not guarantee that an item will be found; any purchase is agreed with you separately before it is made.</p>
+  <h2>2. What Brantvale Is</h2>
+  <p>Brantvale is a small, independent operation run by Shanon Williams, a sole proprietor in Burnet County, Texas. People contribute everyday data they choose to share &mdash; photos, voice, writing, answers, and device-usage information. We organize those contributions into sets and offer the sets for sale to companies and researchers who build and train technology.</p>
 
-  <h2>3. No Attorney-Client Relationship</h2>
-  <p>Submitting information through Brantvale does not create an attorney-client relationship. An attorney-client relationship is formed only when a law firm explicitly agrees to represent you in writing.</p>
+  <h2>3. Your Contributions and Your Consent</h2>
+  <p>You only ever give us what you choose to upload or record. By submitting data, you give Brantvale permission to include it in organized sets that may be sold. You can pause contributing, withdraw your data from any set that has not yet sold, or ask us to delete it, at any time &mdash; see our <a href="/policy">Privacy Policy</a>.</p>
 
-  <h2>4. SMS Communications</h2>
-  <p>By providing your phone number and calling our intake line, you consent to receive automated SMS messages related to your intake, including confirmations, appointment reminders, and follow-up messages. You may opt out at any time by replying <strong>STOP</strong>. Message and data rates may apply.</p>
+  <h2>4. Your Share</h2>
+  <p>When a set that includes your data sells, you receive <strong>half of what that set earns after costs</strong>. We will tell you plainly what the costs are. Nothing has sold yet; Brantvale is still being built, and no earnings are promised or guaranteed.</p>
 
-  <h2>5. Accuracy of Information</h2>
-  <p>You agree to provide accurate and truthful information during the intake process. Providing false information may affect the ability of an attorney to assist you.</p>
+  <h2>5. Your Rights to Your Work</h2>
+  <p>You keep the copyright in anything creative you contribute. You decide whether your name is attached to your data.</p>
 
-  <h2>6. Limitation of Liability</h2>
-  <p>Brantvale is provided "as is." We are not liable for any delays in attorney response, missed communications, or outcomes of your legal matter. Our liability is limited to the maximum extent permitted by law.</p>
+  <h2>6. Accuracy and Ownership of What You Submit</h2>
+  <p>You agree to contribute only data that is truly yours to share, and to provide accurate information. Do not submit other people's private data, or content you do not have the right to share.</p>
 
-  <h2>7. Privacy</h2>
-  <p>Your use of our service is also governed by our <a href="/policy">Privacy Policy</a>, which is incorporated into these Terms by reference.</p>
+  <h2>7. SMS Communications</h2>
+  <p>If you give us your phone number, you consent to receive text messages from Brantvale about your contributions and payments. You may opt out at any time by replying <strong>STOP</strong>. Message and data rates may apply.</p>
 
-  <h2>8. Changes to Terms</h2>
-  <p>We may update these Terms at any time. Continued use of the service after changes constitutes acceptance of the revised Terms.</p>
+  <h2>8. Limitation of Liability</h2>
+  <p>Brantvale is provided "as is." We are a small operation still under construction and make no guarantee that any set will sell or earn. Our liability is limited to the maximum extent permitted by law.</p>
 
-  <h2>9. Governing Law</h2>
+  <h2>9. Privacy</h2>
+  <p>Your use of Brantvale is also governed by our <a href="/policy">Privacy Policy</a>, which is incorporated into these Terms by reference.</p>
+
+  <h2>10. Changes to Terms</h2>
+  <p>We may update these Terms as the service develops. Continued use after changes constitutes acceptance of the revised Terms.</p>
+
+  <h2>11. Governing Law</h2>
   <p>These Terms are governed by the laws of the State of Texas, without regard to conflict of law principles.</p>
 
-  <h2>10. Contact Us</h2>
+  <h2>12. Contact Us</h2>
   <p>For questions about these Terms: <a href="mailto:hello@brantvale.com">hello@brantvale.com</a></p>
 
-  <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
+  <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale &mdash; operated by Shanon Williams, sole proprietor &middot; Burnet County, Texas.</div>
 </div></body></html>`);
 });
 
@@ -16869,10 +16874,10 @@ app.get(['/sms-consent', '/messaging-policy'], (_req, res) => {
   <p class="sub">Brantvale &nbsp;·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
 
   <h2>1. Consent to Receive Text Messages</h2>
-  <p>By providing your phone number during a call to our intake service, you consent to receive text messages (SMS) from Brantvale at that number. Consent is not a condition of any purchase.</p>
+  <p>By providing your phone number when you contribute to Brantvale, you consent to receive text messages (SMS) from Brantvale at that number. Consent is not a condition of any purchase.</p>
 
   <h2>2. What Messages You Will Receive</h2>
-  <p>Texts are contact and appointment confirmations and follow-up communications about the inquiry you made during your call. We do not send marketing or promotional text messages.</p>
+  <p>Texts are about your contributions and your payments &mdash; confirmations, updates about your data or sets, and account follow-ups. We do not send marketing or promotional text messages.</p>
 
   <h2>3. Message Frequency</h2>
   <p>Message frequency varies depending on your inquiry and any follow-up needed.</p>
@@ -16889,7 +16894,7 @@ app.get(['/sms-consent', '/messaging-policy'], (_req, res) => {
   <h2>7. Contact Us</h2>
   <p>For questions about our messaging program: <a href="mailto:hello@brantvale.com">hello@brantvale.com</a></p>
 
-  <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/terms">Terms of Service</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
+  <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/terms">Terms of Service</a><br>Brantvale &mdash; operated by Shanon Williams, sole proprietor &middot; Burnet County, Texas.</div>
 </div></body></html>`);
 });
 
