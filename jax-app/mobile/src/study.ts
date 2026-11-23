@@ -36,6 +36,7 @@ export const TOPICS = [
   { id: 'politics', name: 'Politics', explain: 'Questions about your political views and the news you follow.' },
   { id: 'race_ethnicity', name: 'Race or ethnicity', explain: 'Questions about how you describe your race or ethnic background.' },
   { id: 'sex_life', name: 'Sex life', explain: 'Questions about your sex life and how satisfied you are with it.' },
+  { id: 'ethics_values', name: 'Ethics or values', explain: 'Questions about your core values and what matters most to you.' },
 ] as const;
 export type TopicId = (typeof TOPICS)[number]['id'];
 const DATA_NAMES: Record<string, string> = { route: 'Driving routes', precise_location: 'Precise location' };

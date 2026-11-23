@@ -17,7 +17,7 @@ import { aiQuestionsFor, getAiQuestion, markAiQuestion } from './jaxObserver.js'
 import { ALL_POPUP, REPEAT_DAYS } from './jaxQuestionPool.js';
 import { ensureJaxSettingsTable, getQuestionSettings, setQuestionSettings } from './jaxSettings.js';
 
-export const JAX_TOPICS = ['religion', 'sexual_orientation_gender', 'health', 'politics', 'race_ethnicity', 'sex_life'];
+export const JAX_TOPICS = ['religion', 'sexual_orientation_gender', 'health', 'politics', 'race_ethnicity', 'sex_life', 'ethics_values'];
 // Data kinds that are always asked about before sale, on top of the topics.
 export const SENSITIVE_DATA = ['route', 'precise_location'];
 const SALE_TOPICS = [...JAX_TOPICS, ...SENSITIVE_DATA];
@@ -98,6 +98,7 @@ const QUESTIONS = [
   { id: 'p-race', section: 'profile', category: 'views', topic: 'race_ethnicity', kind: 'multiple_choice', prompt: 'How would you describe your race or ethnicity?', choices: ['White / Caucasian', 'Black / African American', 'Hispanic / Latino', 'Asian', 'Native American / Indigenous', 'Pacific Islander', 'Middle Eastern / North African', 'Multiracial', 'Other', 'Prefer not to say'] },
   { id: 'p-orientation', section: 'profile', category: 'views', topic: 'sexual_orientation_gender', kind: 'multiple_choice', prompt: 'How would you describe your sexual orientation?', choices: ['Straight / Heterosexual', 'Gay', 'Lesbian', 'Bisexual', 'Pansexual', 'Asexual', 'Queer', 'Prefer not to say'] },
   { id: 'p-relationship', section: 'profile', category: 'views', topic: 'sex_life', kind: 'multiple_choice', prompt: 'What best describes your relationship status?', choices: ['Single', 'Dating', 'Married', 'Divorced', 'Widowed', 'In an open relationship', 'Prefer not to say'] },
+  { id: 'p-values', section: 'profile', category: 'views', topic: 'ethics_values', kind: 'multiple_choice', prompt: 'How would you describe your core values?', choices: ['Traditional / Conservative', 'Progressive / Liberal', 'Moderate', 'Libertarian', 'Humanitarian', 'Spiritual / Faith-based', 'Other'] },
 ];
 
 const sha = s => createHash('sha256').update(String(s)).digest();

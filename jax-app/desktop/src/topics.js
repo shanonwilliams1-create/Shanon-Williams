@@ -14,6 +14,7 @@ const TOPICS = [
   ['race_ethnicity', 'Race or ethnicity', 'How you describe your race or ethnic background.'],
   ['sexual_orientation_gender', 'Sexual orientation or gender identity', 'Who you are attracted to and how you describe your gender.'],
   ['sex_life', 'Sex life', 'Your sex life and how satisfied you are with it.'],
+  ['ethics_values', 'Ethics or values', 'Your core values and what matters most to you.'],
 ];
 
 let win = null;

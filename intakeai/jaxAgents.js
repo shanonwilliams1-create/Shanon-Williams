@@ -26,7 +26,7 @@ const DAY = 86400000;
 const LOOKBACK_DAYS = 30;     // agents catch up on at most this many past days
 const MAX_DAYS_PER_RUN = 60;  // device-days per agent run
 const AI_MODEL = 'claude-opus-5-5';
-const SENSITIVE = ['religion', 'sexual_orientation_gender', 'health', 'politics', 'race_ethnicity', 'sex_life'];
+const SENSITIVE = ['religion', 'sexual_orientation_gender', 'health', 'politics', 'race_ethnicity', 'sex_life', 'ethics_values'];
 
 export async function ensureJaxAgentTables(pool) {
   if (!pool) return;
