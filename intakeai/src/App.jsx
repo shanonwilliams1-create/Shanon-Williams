@@ -43,7 +43,6 @@ import JaxFamilyPage from './pages/JaxFamilyPage.jsx';
 import JaxVerifyPage from './pages/JaxVerifyPage.jsx';
 import JaxOwnerPage from './pages/JaxOwnerPage.jsx';
 import JaxWhyHealthPage from './pages/JaxWhyHealthPage.jsx';
-import JaxPrivacyPage from './pages/JaxPrivacyPage.jsx';
 
 export default function App() {
   return (
@@ -73,7 +72,6 @@ export default function App() {
         <Route path="/jax/admin/verify" element={<JaxVerifyPage />} />
         <Route path="/jax/admin/members" element={<JaxOwnerPage />} />
         <Route path="/jax/why-health" element={<JaxWhyHealthPage />} />
-        <Route path="/jax/privacy" element={<JaxPrivacyPage />} />
         <Route path="/advertise"       element={<AdvertisePage />} />
         <Route path="/refer"          element={<ReferralPage />} />
         <Route path="/order-cover"    element={<CoverOrderPage />} />

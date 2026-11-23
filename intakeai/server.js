@@ -16782,7 +16782,7 @@ app.get('/policy', (_req, res) => {
   <p class="sub">Brantvale &nbsp;·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
 
   <h2>1. Who We Are</h2>
-  <p>Brantvale ("we," "us") is run by Shanon Williams, a sole proprietor in Burnet County, Texas. With people's consent, we gather everyday data (how they use their phone or computer, photos, voice, video, answers to short questions, and health information they choose to add), organize it into sets, and sell those sets to companies and researchers. The people in a set get half of what it earns after costs. Our app is called <strong>Brantvale Jax</strong>; its full privacy details are on our <a href="/jax/privacy">Jax privacy page</a>.</p>
+  <p>Brantvale ("we," "us") is run by Shanon Williams, a sole proprietor in Burnet County, Texas. With people's consent, we gather everyday data (how they use their phone or computer, photos, voice, video, answers to short questions, and health information they choose to add), organize it into sets, and sell those sets to companies and researchers. The people in a set get half of what it earns after costs. This policy covers everything Brantvale does, including the <strong>Brantvale Jax</strong> app (Android phones and tablets, and Windows family computers) and our website.</p>
 
   <h2>2. Nothing Starts Without Your Yes</h2>
   <p>Before anything is collected, the app walks you through the agreement one part at a time, in plain words, and you can tap "Read it to me" to hear it. Nothing is collected until you agree. If what we collect or how we use it ever changes, we show you the new agreement and ask again.</p>
@@ -16834,12 +16834,21 @@ app.get('/policy', (_req, res) => {
   <h2>12. Security</h2>
   <p>Everything is encrypted in transit and at rest, including recordings, answers, health information, contact details and where photos were taken. Each device has its own secret key, and every time health or contact information is read, it's logged.</p>
 
-  <h2>13. Contact Us</h2>
+  <h2>13. How Long We Keep It</h2>
+  <p>We keep your data while you take part. If you withdraw or ask us to delete it, we delete what we hold, except records the law makes us keep (like payment records) and data already sold.</p>
+
+  <h2>14. Changes</h2>
+  <p>If we change what's collected or how it's used, the app shows you the new agreement and asks you to agree again before anything new is collected.</p>
+
+  <h2>15. Contact Us</h2>
   <p>For any privacy question, a copy of your data, or to pause, withdraw or delete: <a href="mailto:hello@brantvale.com">hello@brantvale.com</a>, or tap <strong>Ideas &amp; problems</strong> in the app.</p>
 
   <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/terms">Terms of Service</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale &mdash; operated by Shanon Williams, sole proprietor &middot; Burnet County, Texas.</div>
 </div></body></html>`);
 });
+
+// Jax is one of Brantvale's apps, not its own company: one privacy policy for all.
+app.get('/jax/privacy', (_req, res) => res.redirect(301, '/policy'));
 
 app.get('/terms', (_req, res) => {
   res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>Terms of Service — Brantvale</title></head><body>
