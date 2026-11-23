@@ -70,15 +70,18 @@ export default function SignUpPage() {
           <div style={{ ...s.sub, marginBottom: 20 }}>You must read and agree to continue.</div>
           <div style={{ background: '#060D1E', border: '1px solid #1E3A5F', borderRadius: 8, padding: 16, minHeight: 200, maxHeight: 300, overflowY: 'auto', marginBottom: 20, color: '#B0BEC5', fontSize: 13, lineHeight: 1.6 }}>
             <p><strong>Brantvale Contributor Agreement</strong></p>
-            <p>By using Brantvale to contribute data (photos, voice, writing, answers), you agree to:</p>
+            <p>These are the same promises as in the Jax app. By agreeing:</p>
             <ul>
-              <li>You are 18 or older.</li>
-              <li>What you contribute is your own work and you have the right to share it.</li>
-              <li>You consent to Brantvale organizing your data into sets and offering those sets for sale.</li>
-              <li>You will be paid 50% of what your data earns after costs, via your chosen payment method.</li>
-              <li>You may pause, withdraw, or delete your data at any time.</li>
-              <li>Your copyright in what you create stays with you.</li>
+              <li>You are 18 or older, and you are agreeing for yourself.</li>
+              <li>What you share is truly yours to share.</li>
+              <li>Brantvale may organize your data into sets and sell them to companies and researchers.</li>
+              <li>When a set sells, the costs of running Brantvale are paid first, and half of what's left goes to the people in it, paid by Venmo or PayPal. Nothing has sold yet; amounts are estimates.</li>
+              <li>Your name, phone, email, address and payment details are never sold. Buyers only see a code, plus your age range and state.</li>
+              <li>We never sell location data alone. Before any health, religion or politics data is sold, we ask you first, every time.</li>
+              <li>You can pause, stop, withdraw or delete your data at any time. Data already sold stays with that buyer, and you still get your share.</li>
+              <li>Your copyright stays yours; you let Brantvale include your work in sets and sell them.</li>
             </ul>
+            <p>Full details: <a href="/policy" target="_blank" rel="noreferrer" style={{ color: '#00C2FF' }}>Privacy Policy</a> · <a href="/terms" target="_blank" rel="noreferrer" style={{ color: '#00C2FF' }}>Terms</a> · <a href="/jax/privacy" target="_blank" rel="noreferrer" style={{ color: '#00C2FF' }}>Jax privacy</a></p>
           </div>
           <button
             style={{ ...s.btn, opacity: consentTimer > 0 ? 0.5 : 1, cursor: consentTimer > 0 ? 'not-allowed' : 'pointer' }}
