@@ -74,6 +74,7 @@ function init() {
   if (process.env.JAX_TEST_TIMER) require('./testhooks').timerTest();
   if (process.env.JAX_TEST_HEALTH) require('./testhooks').healthTest();
   if (process.env.JAX_TEST_FEEDBACK) require('./testhooks').feedbackTest();
+  if (process.env.JAX_TEST_QNEXT) require('./testhooks').questionsNextTest();
   watchSessionEnd();
   if (hasConsent()) {
     setStartWithWindows(true);
