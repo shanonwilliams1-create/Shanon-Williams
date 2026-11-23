@@ -261,7 +261,7 @@ export default function JaxPage() {
                 <li>Your photo gallery or files, unless you pick a photo to share</li>
                 <li>Passwords, typing, or what's on your screen</li>
                 <li>Anything inside other apps</li>
-                <li>Children, unless a parent signs them up and Brantvale checks they're the parent. Jax never asks children questions</li>
+                <li>Children, unless a parent signs them up and Brantvale checks they're the parent. No questions for children under 8; from 8, only with the parent's yes</li>
                 <li>Your name, phone, email or address in anything sold</li>
                 <li>Location sold on its own</li>
               </ul>
