@@ -216,30 +216,47 @@ async def jax_voice_bridge():
     return RedirectResponse(url=f"{JAX_BASE}/jax/voice", status_code=307)
 
 
+# Legal pages: Brantvale's own privacy policy, terms and SMS policy. The text
+# lives on the intakeai service, but brantvale.com shows it itself (fetched and
+# served here) so the address bar always says brantvale.com, never the old
+# intakeai name. Falls back to a redirect only if that service can't be reached.
+async def _legal_page(path: str):
+    import httpx
+    from fastapi.responses import HTMLResponse, RedirectResponse
+    try:
+        async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
+            r = await client.get(f"{JAX_BASE}{path}")
+        if r.status_code == 200:
+            return HTMLResponse(r.text, headers={"Cache-Control": "public, max-age=300"})
+    except Exception as e:  # noqa: BLE001
+        logger.warning("legal page fetch failed for %s: %s", path, e)
+    return RedirectResponse(url=f"{JAX_BASE}{path}", status_code=307)
+
+
 @app.get("/policy")
 @app.get("/policy/")
-async def jax_policy_bridge():
-    """Privacy policy lives on the intakeai service."""
-    from fastapi.responses import RedirectResponse
-    return RedirectResponse(url=f"{JAX_BASE}/policy", status_code=307)
+@app.get("/privacy")
+@app.get("/privacy/")
+@app.get("/jax/privacy")
+async def legal_policy():
+    """Brantvale privacy policy (covers the Jax app too)."""
+    return await _legal_page("/policy")
 
 
 @app.get("/terms")
 @app.get("/terms/")
-async def jax_terms_bridge():
-    """Terms of service live on the intakeai service."""
-    from fastapi.responses import RedirectResponse
-    return RedirectResponse(url=f"{JAX_BASE}/terms", status_code=307)
+async def legal_terms():
+    """Brantvale terms of service."""
+    return await _legal_page("/terms")
 
 
 @app.get("/sms-consent")
 @app.get("/sms-consent/")
 @app.get("/messaging-policy")
 @app.get("/messaging-policy/")
-async def jax_sms_bridge():
-    """SMS / messaging policy lives on the intakeai service."""
-    from fastapi.responses import RedirectResponse
-    return RedirectResponse(url=f"{JAX_BASE}/sms-consent", status_code=307)
+async def legal_sms():
+    """Brantvale SMS / messaging policy."""
+    return await _legal_page("/sms-consent")
 
 
 @app.get("/knox")
