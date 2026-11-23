@@ -1,14 +1,15 @@
-// About me: how to reach and pay this person. Kept locked and never in anything
-// sold. Only the age range (from the birth date) and the state can go into sets.
+// About me: how to reach and pay this person. Kept locked. Phone, email, address
+// and payment details are never sold; age range and state can go into sets, and
+// the name only if they turn on "Put my name on my data".
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Text, TextInput } from 'react-native';
 import { fetchMe, saveMe, type Me } from '../study';
-import { Button, Card, Page, colors, s } from '../ui';
+import { Button, Card, Checkbox, Page, colors, s } from '../ui';
 
 const EMPTY: Me = { fullName: '', phone: '', email: '', street: '', city: '', state: '', zip: '', birthDate: '', payMethod: '', payHandle: '' };
 const PAY: [string, string][] = [['venmo', 'Venmo'], ['paypal', 'PayPal']];
 const box = { borderWidth: 1, borderColor: colors.line, borderRadius: 10, padding: 12, fontSize: 17, backgroundColor: '#fff' };
-const FIELDS: [keyof Me, string, string, 'default' | 'phone-pad' | 'email-address' | 'number-pad'][] = [
+const FIELDS: [Exclude<keyof Me, 'nameOnData'>, string, string, 'default' | 'phone-pad' | 'email-address' | 'number-pad'][] = [
   ['fullName', 'Full name', 'Jane Smith', 'default'],
   ['phone', 'Phone number', '214 555 0100', 'phone-pad'],
   ['email', 'Email', 'jane@example.com', 'email-address'],
@@ -45,7 +46,7 @@ export function AboutMeScreen({ onBack }: { onBack: () => void }) {
     setError(null);
     try {
       await saveMe({ ...me, birthDate: normalizeBirthDate(me.birthDate) });
-      Alert.alert('Saved', 'Thank you. This is locked and never sold.');
+      Alert.alert('Saved', 'Thank you. This is kept locked.');
     } catch (e) {
       setError(String((e as Error).message ?? e));
     } finally {
@@ -57,8 +58,8 @@ export function AboutMeScreen({ onBack }: { onBack: () => void }) {
   return (
     <Page title="About me" onBack={onBack}>
       <Card>
-        <Text style={s.body}>This is how Brantvale reaches you and pays you. It's kept locked, and your name, phone, email and address are never sold.</Text>
-        <Text style={s.muted}>Only your age range (like 35–44) and your state can go into data sets, and only alongside your other data.</Text>
+        <Text style={s.body}>This is how Brantvale reaches you and pays you. It's kept locked. Your phone, email, address and payment details are never sold.</Text>
+        <Text style={s.muted}>Your age range (like 35–44) and your state can go into data sets, along with your other data. Your name only goes in if you turn it on below.</Text>
       </Card>
       <Card>
         {FIELDS.map(([k, label, hint, kb]) => (
@@ -74,6 +75,8 @@ export function AboutMeScreen({ onBack }: { onBack: () => void }) {
           <TextInput value={me.payHandle} onChangeText={(v) => setMe({ ...me, payHandle: v })} autoCapitalize="none" style={box}
             placeholder={me.payMethod === 'paypal' ? 'PayPal email or phone' : 'Venmo name, like @jane-smith'} />
         )}
+        <Text style={[s.body, { fontWeight: '700', marginTop: 8 }]}>Your name on your data</Text>
+        <Checkbox checked={!!me.nameOnData} label="Put my name on my data in the sets Brantvale sells. (Off means buyers only see a code.)" onPress={() => setMe({ ...me, nameOnData: !me.nameOnData })} />
         <Text style={s.muted}>Brantvale will never call or text you asking for card numbers, codes or passwords.</Text>
         {error && <Text style={{ color: colors.red }}>{error}</Text>}
         <Button label={busy ? 'Saving…' : 'Save'} disabled={busy || !me.fullName.trim()} onPress={() => void save()} />

@@ -24,7 +24,7 @@ export default function JaxPrivacyPage() {
       <h1 style={s.h1}>Brantvale Jax Privacy Policy</h1>
       <p style={{ ...s.p, color: c.muted }}>Last updated: {UPDATED}</p>
       <P>This policy covers the Brantvale Jax app for Android phones and tablets, the Jax app for Windows family computers, and the Jax family sign-up page. Brantvale ("we," "us") runs Jax. Jax is for adults 18 and older.</P>
-      <P><b>The short version:</b> Jax collects data about your daily life only after you agree, in plain words. We sell sets of that data to companies and researchers, never with your name, and you get half of what it earns after costs. You choose what is collected, and you can pause, stop or quit any time.</P>
+      <P><b>The short version:</b> Jax collects data about your daily life only after you agree, in plain words. We sell sets of that data to companies and researchers, never with your name unless you choose to put it on your data, and you get half of what it earns after costs. You choose what is collected, and you can pause, stop or quit any time.</P>
 
       <h2 style={s.h2}>1. What we collect</h2>
       <P><b>Always, once you agree</b> (phone or tablet): when your screen turns on and off, when it locks and unlocks, which apps you open and for how long (only the app's name), and your device model and Android version. On a Windows family computer: which program is in front and for how long (only its name), whether someone is at the keyboard, and when the computer starts, sleeps and wakes.</P>
@@ -56,8 +56,8 @@ export default function JaxPrivacyPage() {
       <h2 style={s.h2}>3. Selling data, and what is never sold</h2>
       <P>Yes, we sell data. When a set sells, the costs of running Jax are paid first, and half of what is left goes to the people in the set, split by how much of the set is theirs. Dollar amounts shown in the app are estimates until real sales happen.</P>
       <L items={[
-        'Buyers never get your name, phone number, email, mailing address or payment details. You are known by a code.',
-        'Only your age range (like 35 to 44) and your state may go into a set, along with your other data.',
+        'Buyers never get your phone number, email, mailing address or payment details. They know you by a code, not your name, unless you turn on "Put my name on my data" in About me.',
+        'Your age range (like 35 to 44) and your state may go into a set, along with your other data.',
         'We never sell location data alone, and we never sell sets of just location data. Where a photo or video was taken is kept locked and is not sold with it.',
         'Before any health, religion, politics or other sensitive data is sold, Jax asks you first, every time. If you say no, only your part is left out.',
         'A clip of a child being hurt is never sold.',

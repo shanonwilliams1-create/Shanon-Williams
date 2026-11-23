@@ -112,7 +112,7 @@ export const deleteHealth = (id: string) => call('DELETE', `/health/${encodeURIC
 // Ideas & problems -> the owner.
 export const sendFeedback = (f: { kind: string; text: string; canReply: boolean }) => call('POST', '/feedback', { ...f, app: 'phone' });
 // About me: how to reach and pay this person. Private: never in anything sold.
-export type Me = { fullName: string; phone: string; email: string; street: string; city: string; state: string; zip: string; birthDate: string; payMethod: string; payHandle: string };
+export type Me = { fullName: string; phone: string; email: string; street: string; city: string; state: string; zip: string; birthDate: string; payMethod: string; payHandle: string; nameOnData?: boolean };
 export const fetchMe = async () => (await call<{ me: Me | null }>('GET', '/me')).me;
 export const saveMe = (me: Me) => call('PUT', '/me', me);
 

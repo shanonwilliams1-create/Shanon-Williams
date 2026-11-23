@@ -16802,7 +16802,7 @@ app.get('/policy', (_req, res) => {
 
   <h2>5. What Is Never Sold</h2>
   <ul>
-    <li><strong>Your name, phone, email, address or payment details.</strong> Buyers know you by a code. Only your age range (like 35 to 44) and your state may go into a set, along with your other data.</li>
+    <li><strong>Your phone, email, address or payment details.</strong> Buyers know you by a code, not your name, unless you choose to put your name on your data (it's off unless you turn it on). Your age range (like 35 to 44) and your state may go into a set, along with your other data.</li>
     <li><strong>Location on its own.</strong> We never sell location data alone, or sets of just location.</li>
     <li><strong>Sensitive data without asking.</strong> Before any health, religion, politics or other sensitive data is sold, we ask you first, every time. If you say no, only your part is left out.</li>
     <li><strong>A clip of a child being hurt.</strong></li>
@@ -16866,7 +16866,7 @@ app.get('/terms', (_req, res) => {
   <p>Only share data that is truly yours to share. Don't record or upload other people's private information, or anything you don't have the right to share. Visitors and people who haven't signed up are handled as described in the Privacy Policy.</p>
 
   <h2>7. Your Work</h2>
-  <p>You keep the copyright in anything creative you contribute, and you give Brantvale permission to include it in sets and sell them. Your name is never sold with it.</p>
+  <p>You keep the copyright in anything creative you contribute, and you give Brantvale permission to include it in sets and sell them. Your name goes with it only if you choose to put your name on your data.</p>
 
   <h2>8. Ideas You Send Us</h2>
   <p>If you send an idea through Ideas &amp; problems, Brantvale may use it. If Shanon uses your idea in the app, he'll pay you for it; how much is up to him.</p>
