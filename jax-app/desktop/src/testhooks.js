@@ -256,3 +256,18 @@ module.exports.questionsNextTest = async function () {
     log(`after answer ${i + 1}:`, (await prompt()).slice(0, 90), '| window still open:', !w.isDestroyed());
   }
 };
+
+// JAX_TEST_TOPICS: turn on Politics in the Sensitive topics window, then check
+// that politics questions come up.
+module.exports.topicsTest = async function () {
+  await wait(2000);
+  require('./topics').open();
+  await wait(2500);
+  const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.getTitle().includes('Sensitive'));
+  const js = (c) => w.webContents.executeJavaScript(c);
+  log('topics:', (await js(`[...document.querySelectorAll('.card')].map(c => c.querySelector('b').textContent + '=' + c.querySelector('button').textContent).join(' | ')`)));
+  await js(`window.confirm = () => true; [...document.querySelectorAll('.card')].find(c => c.textContent.includes('Politics')).querySelector('button').click(); true`);
+  await wait(2000);
+  log('after turn on:', (await js(`[...document.querySelectorAll('.card')].find(c => c.textContent.includes('Politics')).querySelector('button').textContent`)));
+  require('fs').writeFileSync(`${process.env.JAX_TEST_SHOTS}/topics.png`, (await w.capturePage()).toPNG());
+};

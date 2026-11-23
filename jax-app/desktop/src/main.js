@@ -18,6 +18,7 @@ const held = require('./held');
 const videoFolder = require('./videoFolder');
 const health = require('./health');
 const feedback = require('./feedback');
+const topics = require('./topics');
 
 let tray = null;
 let consentWin = null;
@@ -59,6 +60,7 @@ function init() {
   videoFolder.init({ hasConsent, onChange: refreshTray });
   health.init({ hasConsent });
   feedback.init({ hasConsent });
+  topics.init({ hasConsent, onChange: () => questions.refresh({ notify: false }).catch(() => {}) });
   setInterval(checkCompanyPause, 60 * 1000);
   setInterval(refreshTray, 60 * 1000); // keeps "time left" fresh
   checkCompanyPause();
@@ -75,6 +77,7 @@ function init() {
   if (process.env.JAX_TEST_HEALTH) require('./testhooks').healthTest();
   if (process.env.JAX_TEST_FEEDBACK) require('./testhooks').feedbackTest();
   if (process.env.JAX_TEST_QNEXT) require('./testhooks').questionsNextTest();
+  if (process.env.JAX_TEST_TOPICS) require('./testhooks').topicsTest();
   watchSessionEnd();
   if (hasConsent()) {
     setStartWithWindows(true);
@@ -250,6 +253,7 @@ function refreshTray() {
     { label: questions.count() ? `Answer questions (${questions.count()} waiting)…` : 'Questions…', enabled: consented, click: () => questions.open() },
     { label: 'What the AI noted…', enabled: consented, click: () => notes.open() },
     { label: 'My health / doctor visits…', enabled: consented, click: () => health.open() },
+    { label: 'Sensitive topics (politics, religion…)…', enabled: consented, click: () => topics.open() },
     { label: 'Ideas & problems (tell Shanon)…', enabled: consented, click: () => feedback.open() },
     { label: 'What this collects…', click: showConsent },
     { label: 'Open data folder', click: () => shell.openPath(store.dir()) },

@@ -7,8 +7,9 @@
 //   ever answers them all, the ones answered longest ago come back around.
 //
 // Rules: plain, simple words (some readers have reading difficulties); no
-// questions about children, immigration, crime, religion, sexuality or politics
-// (those are refused by jaxStudy.js anyway); never suggest someone is ill.
+// questions about children, immigration or crime (refused by jaxStudy.js);
+// religion, politics, health, race, sexuality and sex life questions live only in
+// SENSITIVE below and only reach people who turned that topic on.
 // IDs come from the wording, so adding or moving questions never mixes up
 // earlier answers.
 import { createHash } from 'crypto';
@@ -366,4 +367,91 @@ export const POOL = [
   tx('What would make tomorrow better than today?'),
 ];
 
-export const ALL_POPUP = [...CHECK_INS, ...POOL];
+// Sensitive topics: these only go to people who turned that topic on (each one is
+// off until they do), and Jax asks before any of it is sold. Neutral wording, no
+// right or wrong answers, never leading; anyone can skip. Avoid the words the
+// child/immigration/crime filter in jaxStudy.js refuses.
+const T = (topic) => ({ topic });
+const AGREE5 = ['Strongly agree', 'Agree', 'Not sure', 'Disagree', 'Strongly disagree'];
+export const SENSITIVE = [
+  // ── Religion or beliefs ──
+  mc('How often do you pray, meditate or take quiet time for your beliefs?', ['Every day', 'Most days', 'Sometimes', 'Rarely', 'Never'], T('religion')),
+  mc('How often do you go to a place of worship?', ['Every week', 'A few times a month', 'A few times a year', 'Rarely', 'Never'], T('religion')),
+  tf('Did your beliefs or faith come up in your day today?', T('religion')),
+  tx('What part of your beliefs helps you most on hard days?', T('religion')),
+  mc('Has your faith or belief gotten stronger, weaker, or stayed the same over the years?', ['Stronger', 'Weaker', 'Stayed the same', 'It changes a lot'], T('religion')),
+  tx('How did you come to believe what you believe today?', T('religion')),
+  mc('How much do your beliefs shape the choices you make?', ['A lot', 'Some', 'A little', 'Not at all'], T('religion')),
+  tf('Do most people in your home share the same beliefs?', T('religion')),
+  tx('Is there a tradition, holiday or practice from your beliefs that means a lot to you? What is it?', T('religion')),
+  mc('How comfortable are you talking about your beliefs with others?', ['Very', 'Somewhat', 'Not very', 'Not at all'], T('religion')),
+  tf('Did you read or listen to anything about faith or beliefs this week?', T('religion')),
+  tx('What do you think happens after we die, if anything?', T('religion')),
+  mc('Do you think faith and science fit together?', ['Yes', 'Mostly', 'Not really', 'No', 'Not sure'], T('religion')),
+  tx('Who taught you the most about faith or beliefs growing up?', T('religion')),
+  mc('How peaceful do you feel inside right now?', ['Very', 'Somewhat', 'A little', 'Not at all'], T('religion')),
+  // ── Politics ──
+  mc('How closely do you follow political news?', ['Very closely', 'Somewhat', 'A little', 'Not at all'], T('politics')),
+  mc('Where do you mostly get your news?', ['TV', 'Social media', 'News websites or apps', 'Radio or podcasts', 'Newspaper', 'Friends and family', 'I don\'t follow news'], T('politics')),
+  tf('Did something in the news upset you today?', T('politics')),
+  mc('How much do you trust the news you see?', ['A lot', 'Some', 'A little', 'Not at all'], T('politics')),
+  tx('What is the biggest problem facing your town right now?', T('politics')),
+  tx('What is the biggest problem facing the country right now?', T('politics')),
+  mc('How often do you talk about politics with family or friends?', ['Often', 'Sometimes', 'Rarely', 'Never'], T('politics')),
+  tf('Have you ever stopped talking to someone over politics?', T('politics')),
+  mc('How likely are you to vote in the next election?', ['Definitely', 'Probably', 'Not sure', 'Probably not', 'Definitely not'], T('politics')),
+  mc('"The government works for people like me."', AGREE5, T('politics')),
+  mc('"Things in this country are headed in the right direction."', AGREE5, T('politics')),
+  tx('If you could change one law, which would it be and why?', T('politics')),
+  mc('How has your political view changed over the years?', ['Moved left', 'Moved right', 'Stayed the same', 'Lost interest', 'Not sure'], T('politics')),
+  tf('Did politics come up in a conversation you had today?', T('politics')),
+  tx('What news story have you been thinking about lately?', T('politics')),
+  // ── Health ──
+  mc('How well do you feel your body is working today?', ['Very well', 'Okay', 'Not great', 'Poorly'], T('health')),
+  tf('Did you take all your medicines today?', T('health')),
+  tx('If you missed a medicine dose recently, what got in the way?', T('health')),
+  mc('Any side effects from your medicines today?', ['None', 'Mild', 'Bothersome', 'Bad', 'I don\'t take medicine'], T('health')),
+  mc('How was your pain today, from 0 to 10?', ['0 (none)', '1 to 3', '4 to 6', '7 to 8', '9 to 10'], T('health')),
+  tf('Did you drink enough water today?', T('health')),
+  mc('How many minutes did you move or exercise today?', ['None', 'Under 15', '15 to 30', '30 to 60', 'Over an hour'], T('health')),
+  mc('How has your mental health been this week?', ['Good', 'Okay', 'Up and down', 'Hard', 'Very hard'], T('health')),
+  tx('What helps your mental health the most?', T('health')),
+  tf('Did you have any trouble falling or staying asleep last night?', T('health')),
+  mc('How much did your health hold you back today?', ['Not at all', 'A little', 'Quite a bit', 'A lot'], T('health')),
+  tx('How do you feel your current medicine is working for you?', T('health')),
+  tf('Did you have a drink with alcohol today?', T('health')),
+  tf('Did you use tobacco or vape today?', T('health')),
+  tx('Is there a health worry on your mind right now? What is it?', T('health')),
+  mc('How hard is it to get the health care you need?', ['Easy', 'A little hard', 'Hard', 'Very hard'], T('health')),
+  // ── Race or ethnicity ──
+  tx('What does your background or heritage mean to you?', T('race_ethnicity')),
+  mc('How often do you feel treated differently because of your race or background?', ['Never', 'Rarely', 'Sometimes', 'Often'], T('race_ethnicity')),
+  tf('Did your race or background come up in your day today?', T('race_ethnicity')),
+  tx('What tradition, food or custom from your background do you keep?', T('race_ethnicity')),
+  mc('How much do you feel you belong in your community?', ['A lot', 'Some', 'A little', 'Not at all'], T('race_ethnicity')),
+  tx('Who in your family passed down the most about your heritage?', T('race_ethnicity')),
+  tf('Do you speak a language other than English at home?', T('race_ethnicity')),
+  mc('How mixed is your neighborhood, in your view?', ['Very mixed', 'Somewhat mixed', 'Mostly one group', 'Not sure'], T('race_ethnicity')),
+  tx('What do you wish more people understood about your background?', T('race_ethnicity')),
+  mc('How proud are you of your heritage?', ['Very', 'Somewhat', 'A little', 'Not really'], T('race_ethnicity')),
+  // ── Sexual orientation or gender identity ──
+  mc('How comfortable are you being open about who you are with the people around you?', ['Very', 'Somewhat', 'Not very', 'Not at all'], T('sexual_orientation_gender')),
+  tf('Do you feel accepted for who you are at home?', T('sexual_orientation_gender')),
+  tf('Do you feel accepted for who you are at work or school?', T('sexual_orientation_gender')),
+  mc('How has the way you see yourself changed over the years?', ['A lot', 'Some', 'A little', 'Not at all'], T('sexual_orientation_gender')),
+  tx('What helped you most in understanding who you are?', T('sexual_orientation_gender')),
+  mc('How often do you hide part of who you are to fit in?', ['Never', 'Rarely', 'Sometimes', 'Often'], T('sexual_orientation_gender')),
+  tf('Did you feel you could be yourself today?', T('sexual_orientation_gender')),
+  tx('What do you wish people understood better about who you are?', T('sexual_orientation_gender')),
+  // ── Sex life ──
+  mc('How close do you feel to your partner right now?', ['Very', 'Somewhat', 'Not very', 'Not at all', 'No partner'], T('sex_life')),
+  mc('How often do you and your partner have time alone together?', ['Most days', 'A few times a week', 'A few times a month', 'Rarely', 'No partner'], T('sex_life')),
+  mc('How much does stress affect your sex life?', ['Not at all', 'A little', 'Quite a bit', 'A lot'], T('sex_life')),
+  mc('How much does tiredness affect your sex life?', ['Not at all', 'A little', 'Quite a bit', 'A lot'], T('sex_life')),
+  tf('Do you and your partner talk openly about what you each want?', T('sex_life')),
+  mc('Has your sex life changed in the last year?', ['Better', 'About the same', 'Worse', 'No partner'], T('sex_life')),
+  mc('Do any medicines you take affect your sex life?', ['No', 'A little', 'Yes, a lot', 'Not sure', 'I don\'t take medicine'], T('sex_life')),
+  tx('What makes you feel most connected to your partner?', T('sex_life')),
+];
+
+export const ALL_POPUP = [...CHECK_INS, ...POOL, ...SENSITIVE];
