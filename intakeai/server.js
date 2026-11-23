@@ -16812,7 +16812,7 @@ app.get('/policy', (_req, res) => {
   <p>An AI checks every recording before it's used. It deletes nudity and personal papers like IDs or bank cards, and holds anything with someone who hasn't signed up (held 7 days; if they don't join, they're blacked out and the sound removed). Nobody at Brantvale watches or listens to your recordings, except that one person reviews a clip the safety system flags as possibly showing someone, especially a child, being seriously hurt, to decide whether it must be reported as the law requires.</p>
 
   <h2>7. Children</h2>
-  <p><strong>Children are in when their parent signs them up.</strong> A parent or legal guardian can sign up their own child and agree for them; that is the child's consent, and their data is part of Brantvale like anyone else's. We check that the person signing up is really the child's parent or guardian. Until that check is done, and for any child nobody has signed up (like a visiting child), a clip with a child is held and then blacked out or deleted. We never ask children questions. A child's share of a sale goes into an account in the child's own name. Adults 18 and older sign up and agree for themselves.</p>
+  <p><strong>Children are in when their parent signs them up.</strong> A parent or legal guardian can sign up their own child and agree for them; that is the child's consent, and their data is part of Brantvale like anyone else's. We check that the person signing up is really the child's parent or guardian. Until that check is done, and for any child nobody has signed up (like a visiting child), a clip with a child is held and then blacked out or deleted. <strong>We never ask children under 8 any questions.</strong> From age 8, only if their parent says yes, we may ask short, kid-friendly questions (never about health, religion, politics or money); the child can always skip, and the parent can turn it off any time. A child's share of a sale goes into an account in the child's own name. Adults 18 and older sign up and agree for themselves.</p>
 
   <h2>8. Your Choices: Pause, Stop, Delete</h2>
   <ul>
@@ -16863,7 +16863,7 @@ app.get('/terms', (_req, res) => {
   <p>Brantvale is run by Shanon Williams, a sole proprietor in Burnet County, Texas. With people's consent, we gather everyday data, organize it into sets, and sell the sets to companies and researchers. See our <a href="/policy">Privacy Policy</a> for exactly what's collected and what's never sold.</p>
 
   <h2>3. Who Can Join</h2>
-  <p>Adults 18 and older sign up and agree for themselves; nobody can agree for another adult. <strong>Children are in when their parent or legal guardian signs them up</strong> and agrees for them. Brantvale checks that the person is really the child's parent or guardian, and never asks children questions.</p>
+  <p>Adults 18 and older sign up and agree for themselves; nobody can agree for another adult. <strong>Children are in when their parent or legal guardian signs them up</strong> and agrees for them. Brantvale checks that the person is really the child's parent or guardian. Children under 8 are never asked questions; from age 8, only with the parent's yes, and only kid-friendly questions they can always skip.</p>
 
   <h2>4. Your Consent and Your Control</h2>
   <p>By agreeing in the app, you let Brantvale collect the data you've turned on and include it in sets that may be sold, by the rules in the agreement and Privacy Policy. You can pause, stop, turn things off, withdraw, or ask us to delete your data at any time.</p>

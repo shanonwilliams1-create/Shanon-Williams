@@ -1,6 +1,6 @@
 // Generated from jax-app/consent/consent-v2.json by sync.js. Do not edit here.
 export const CONSENT_TEXT = {
-  "version": "2.5",
+  "version": "2.6",
   "readingWordsPerMinute": 110,
   "maxWaitSeconds": 10,
   "note": {
@@ -65,7 +65,7 @@ export const CONSENT_TEXT = {
       "title": "What about children?",
       "body": [
         "Children are never kept in recordings unless a parent signs them up and Brantvale checks that the parent is really the parent.",
-        "Until then, any clip with a child is held and then blacked out or deleted. Jax never asks children questions.",
+        "Until then, any clip with a child is held and then blacked out or deleted. Jax never asks children under 8 any questions. From age 8, only if their parent says yes, Jax may ask short, kid-friendly questions (never about health, religion, politics or money), and they can always skip.",
         "A clip of a child being hurt is never sold."
       ]
     },

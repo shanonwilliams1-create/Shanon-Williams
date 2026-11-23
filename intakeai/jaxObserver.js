@@ -256,7 +256,7 @@ async function makeQuestions(pool, client, clip, member, answers, roster) {
   if (!notable.length) return;
   // Guests (visitors who joined through the invite link) are only asked on their own Jax phone.
   if (member.role === 'guest' && !member.phoneDeviceId) return;
-  if (member.isChild) return; // never ask children questions
+  if (member.isChild) return; // kids: none under 8; age-8+ questions with a parent's yes are not built yet
   const target = member.phoneDeviceId || clip.device_id;
   const { rows } = await pool.query(
     `SELECT COUNT(*)::int AS n FROM jax_ai_questions WHERE member_id=$1 AND created_at > NOW() - INTERVAL '1 day'`,
