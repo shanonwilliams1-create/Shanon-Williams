@@ -239,3 +239,20 @@ module.exports.feedbackTest = async function () {
   await js(`document.getElementById('text').value = 'Please add Zelle'; document.getElementById('send').click(); true`); await wait(1500);
   log('feedback:', await js(`document.getElementById('msg').textContent`));
 };
+
+// JAX_TEST_QNEXT: answer a question and check the next one comes up by itself.
+module.exports.questionsNextTest = async function () {
+  await wait(2000);
+  require('./questions').open();
+  await wait(3000);
+  const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.getTitle().includes('Questions'));
+  const js = (c) => w.webContents.executeJavaScript(c);
+  const prompt = () => js(`(document.querySelector('.prompt') || {}).textContent || document.getElementById('list').innerText`);
+  const first = await prompt();
+  log('q1:', first);
+  for (let i = 0; i < 4; i++) {
+    await js(`(() => { const c = document.querySelector('.choice'); if (c) c.click(); else { const t = document.querySelector('textarea'); if (t) { t.value = 'test'; t.oninput(); } } const s = document.querySelector('button.send'); if (s) s.click(); return true; })()`);
+    await wait(2500);
+    log(`after answer ${i + 1}:`, (await prompt()).slice(0, 90), '| window still open:', !w.isDestroyed());
+  }
+};

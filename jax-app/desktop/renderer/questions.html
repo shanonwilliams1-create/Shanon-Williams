@@ -34,6 +34,12 @@
     </div>
     <script>
       const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+      // One question at a time. After Send or Skip, the next one comes up right
+      // away (fetching more from the server when the list runs out), so nobody
+      // has to go back to the clock icon for each question. "Done for now" closes.
+      let queue = [];
+      let answered = 0;
+      const list = document.getElementById('list');
       function card(q) {
         const c = el('div', 'card');
         if (q.forName) c.appendChild(el('div', 'for', `For ${q.forName} — only ${q.forName} should answer`));
@@ -60,18 +66,38 @@
           send.disabled = true; skip.disabled = true;
           const r = await window.jaxQuestions.answer({ id: q.id, ...v });
           if (r.error) { msg.textContent = r.error; skip.disabled = false; check(); return; }
+          answered++;
           c.textContent = ''; c.appendChild(el('p', 'done', doneText));
+          setTimeout(next, 700);
         }
-        send.onclick = () => go(q.kind === 'text' ? { answer: ta.value } : { answer: picked, note: ta.value }, 'Thanks! Saved.');
-        skip.onclick = () => go({ skip: true }, 'Skipped.');
+        send.onclick = () => go(q.kind === 'text' ? { answer: ta.value } : { answer: picked, note: ta.value }, 'Thanks! Saved. Next one…');
+        skip.onclick = () => go({ skip: true }, 'Skipped. Next one…');
         return c;
       }
-      window.jaxQuestions.get().then((r) => {
-        const list = document.getElementById('list'); list.textContent = '';
-        if (r.error) return list.appendChild(el('p', 'err', `Could not load questions: ${r.error}`));
-        if (!r.questions.length) return list.appendChild(el('p', 'empty', 'No questions right now. Thanks!'));
-        r.questions.forEach((q) => list.appendChild(card(q)));
-      });
+      function doneButton() {
+        const d = el('button', 'skip', answered ? `Done for now (${answered} answered)` : 'Done for now');
+        d.style.width = '100%'; d.style.marginTop = '10px';
+        d.onclick = () => window.close();
+        return d;
+      }
+      async function next() {
+        if (!queue.length) {
+          list.textContent = ''; list.appendChild(el('p', 'empty', 'Loading the next question…'));
+          const r = await window.jaxQuestions.get();
+          if (r.error) { list.textContent = ''; list.appendChild(el('p', 'err', `Could not load questions: ${r.error}`)); list.appendChild(doneButton()); return; }
+          queue = r.questions || [];
+        }
+        list.textContent = '';
+        const q = queue.shift();
+        if (!q) {
+          list.appendChild(el('p', 'empty', answered ? `That's all for now. Thanks, you answered ${answered}!` : 'No questions right now. Thanks!'));
+          list.appendChild(doneButton());
+          return;
+        }
+        list.appendChild(card(q));
+        list.appendChild(doneButton());
+      }
+      next();
     </script>
   </body>
 </html>
