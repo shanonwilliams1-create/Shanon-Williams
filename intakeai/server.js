@@ -16782,58 +16782,60 @@ app.get('/policy', (_req, res) => {
   <p class="sub">Brantvale &nbsp;·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
 
   <h2>1. Who We Are</h2>
-  <p>Brantvale ("we," "us," or "our") is a small, independent operation run by Shanon Williams, a sole proprietor in Burnet County, Texas. We gather everyday data that people choose to contribute &mdash; photos, voice recordings, writing, answers to short questions, and device-usage information &mdash; organize it into sets, and offer those sets for sale to companies and researchers who build and train technology.</p>
+  <p>Brantvale ("we," "us") is run by Shanon Williams, a sole proprietor in Burnet County, Texas. With people's consent, we gather everyday data (how they use their phone or computer, photos, voice, video, answers to short questions, and health information they choose to add), organize it into sets, and sell those sets to companies and researchers. The people in a set get half of what it earns after costs. Our app is called <strong>Brantvale Jax</strong>; its full privacy details are on our <a href="/jax/privacy">Jax privacy page</a>.</p>
 
-  <h2>2. What We Collect &mdash; and Only This</h2>
-  <p>We collect <strong>only what you choose to upload or record and submit to us</strong>. That may include:</p>
+  <h2>2. Nothing Starts Without Your Yes</h2>
+  <p>Before anything is collected, the app walks you through the agreement one part at a time, in plain words, and you can tap "Read it to me" to hear it. Nothing is collected until you agree. If what we collect or how we use it ever changes, we show you the new agreement and ask again.</p>
+
+  <h2>3. What We Collect</h2>
+  <p><strong>Once you agree, on a phone or tablet:</strong> when your screen turns on and off, when it locks and unlocks, which apps you open and for how long (only the app's name), and your device model. <strong>On a family computer:</strong> which program is in front and for how long (only its name), whether someone is at the keyboard, and when it starts, sleeps and wakes.</p>
+  <p><strong>Only if you turn it on, one at a time:</strong> location and steps; sound or video you record; sleep sounds; heart rate, sleep and steps from a watch; your drives; photos and videos you pick to share; health information (medicines, doctor visits); sensitive topics like religion or politics; and, on a family computer, short room clips with a red sign and a Stop button on screen every time.</p>
+  <p><strong>About you:</strong> your name, phone, email, mailing address, birth date and how you want to be paid, so we can reach you and pay you.</p>
+  <p><strong>We never collect:</strong> your messages, emails, calls or contacts; passwords or what you type; what's on your screen; what you do inside other apps; or websites you visit. We never go through your photo gallery; we only receive photos you pick. We do not scrape your social media.</p>
+
+  <h2>4. How We Use It</h2>
   <ul>
-    <li>Photos and videos you upload</li>
-    <li>Voice recordings you make</li>
-    <li>Writing you submit</li>
-    <li>Your answers to a few short questions</li>
-    <li>Device-usage information you choose to share</li>
-    <li>A profile and contact details you provide (so we can reach you and pay you)</li>
+    <li>We organize it into sets and sell them to companies and researchers (for example to train AI or for health research).</li>
+    <li>When a set sells, the costs of running Brantvale are paid first, and <strong>half of what's left goes to the people in the set</strong>, split by how much of the set is theirs. Nothing has sold yet; any amounts shown are estimates.</li>
+    <li>We use your contact details only to reach you and pay you.</li>
   </ul>
-  <p>We do <strong>not</strong> reach into your phone, accounts, or files on our own. We do not scrape your social media. If you didn't send it, we don't have it.</p>
 
-  <h2>3. How We Use Your Data</h2>
+  <h2>5. What Is Never Sold</h2>
   <ul>
-    <li>We organize what you contribute into sets.</li>
-    <li>We offer those sets for sale to companies and researchers.</li>
-    <li>When a set that includes your data sells, <strong>you receive half of what it earns after costs.</strong></li>
-    <li>We use your contact details only to reach you about your contributions and your payment.</li>
+    <li><strong>Your name, phone, email, address or payment details.</strong> Buyers know you by a code. Only your age range (like 35 to 44) and your state may go into a set, along with your other data.</li>
+    <li><strong>Location on its own.</strong> We never sell location data alone, or sets of just location.</li>
+    <li><strong>Sensitive data without asking.</strong> Before any health, religion, politics or other sensitive data is sold, we ask you first, every time. If you say no, only your part is left out.</li>
+    <li><strong>A clip of a child being hurt.</strong></li>
   </ul>
-  <p>Please note: nothing has sold yet. Brantvale is still being built, and we will always tell you plainly what the costs are and where your data goes.</p>
 
-  <h2>4. Your Name Is Your Choice</h2>
-  <p>You decide whether your name is attached to your data. You can contribute with your name on it, or ask that it be kept off. Tell us your preference and we honor it.</p>
+  <h2>6. Recordings Are Checked First</h2>
+  <p>An AI checks every recording before it's used. It deletes nudity and personal papers like IDs or bank cards, and holds anything with someone who hasn't signed up (held 7 days; if they don't join, they're blacked out and the sound removed). Nobody at Brantvale watches or listens to your recordings, except that one person reviews a clip the safety system flags as possibly showing someone, especially a child, being seriously hurt, to decide whether it must be reported as the law requires.</p>
 
-  <h2>5. Your Rights &mdash; Pause, Withdraw, Delete</h2>
-  <p>Your data stays yours. At any time you may:</p>
+  <h2>7. Children</h2>
+  <p>Brantvale is for adults 18 and older. Children are never kept in recordings unless a parent signs them up and we check that they're the parent; until then, any clip with a child is held and then blacked out or deleted. We never ask children questions. A child's share of a sale goes into an account in the child's own name.</p>
+
+  <h2>8. Your Choices: Pause, Stop, Delete</h2>
   <ul>
-    <li><strong>Pause</strong> &mdash; stop contributing without losing what you've built.</li>
-    <li><strong>Withdraw</strong> &mdash; pull your data out of any set that hasn't already sold.</li>
-    <li><strong>Delete</strong> &mdash; have your data removed from our systems.</li>
+    <li><strong>Pause or stop</strong> any time with the big buttons in the app, and turn each kind of data on or off.</li>
+    <li><strong>Withdraw</strong>: stops everything on that device and deletes anything not yet sent.</li>
+    <li><strong>Delete</strong>: ask us and we remove what we hold, except records the law makes us keep (like payment records).</li>
   </ul>
-  <p>To do any of these, contact us at the address below and we will carry it out.</p>
+  <p>Data already sold stays with that buyer under their contract, and you still get your share of that sale.</p>
 
-  <h2>6. Your Copyright Stays Yours</h2>
-  <p>Anything creative you make &mdash; your writing, your recordings, your photos &mdash; remains your own work. Contributing it to Brantvale does not sign your copyright away.</p>
+  <h2>9. Your Copyright</h2>
+  <p>Anything creative you make (writing, recordings, photos) stays your work. By contributing it, you give Brantvale permission to include it in sets and sell them; you don't sign your copyright away.</p>
 
-  <h2>7. Messaging</h2>
-  <p>If you give us your phone number, you consent to receive text messages from us about your contributions and your payments. Message and data rates may apply. You can opt out any time by replying <strong>STOP</strong>; reply <strong>HELP</strong> for help. We do not sell or share your phone number with third parties for their marketing.</p>
+  <h2>10. Who Else Handles Your Data</h2>
+  <p>Service providers that run Brantvale for us: Railway (servers and database), Anthropic (the AI that checks recordings and reads labels you photograph), Deepgram (speech to text for those checks) and Expo (app updates). They may not sell it or use it for themselves. We also share data with buyers as described above, and with authorities only when the law requires it.</p>
 
-  <h2>8. Who We Share With</h2>
-  <p>We sell organized data sets, which is the purpose you contribute for. We do not otherwise sell, rent, or hand off your personal contact information to third parties for their own marketing.</p>
+  <h2>11. Messaging</h2>
+  <p>If you give us your phone number, you consent to texts from us about your data and your payments. Message and data rates may apply. Reply <strong>STOP</strong> to opt out or <strong>HELP</strong> for help. We never sell or share your phone number for anyone's marketing.</p>
 
-  <h2>9. Not for Children</h2>
-  <p>Brantvale is for adults 18 and older. We do not knowingly collect data from anyone under 18. If you believe a minor has contributed, contact us and we will remove it.</p>
+  <h2>12. Security</h2>
+  <p>Everything is encrypted in transit and at rest, including recordings, answers, health information, contact details and where photos were taken. Each device has its own secret key, and every time health or contact information is read, it's logged.</p>
 
-  <h2>10. Security</h2>
-  <p>Data you contribute is encrypted in transit and at rest, and stored on secured systems.</p>
-
-  <h2>11. Contact Us</h2>
-  <p>For any privacy question, or to pause, withdraw, or delete your data: <a href="mailto:hello@brantvale.com">hello@brantvale.com</a></p>
+  <h2>13. Contact Us</h2>
+  <p>For any privacy question, a copy of your data, or to pause, withdraw or delete: <a href="mailto:hello@brantvale.com">hello@brantvale.com</a>, or tap <strong>Ideas &amp; problems</strong> in the app.</p>
 
   <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/terms">Terms of Service</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale &mdash; operated by Shanon Williams, sole proprietor &middot; Burnet County, Texas.</div>
 </div></body></html>`);
@@ -16845,41 +16847,44 @@ app.get('/terms', (_req, res) => {
   <h1>Terms of Service</h1>
   <p class="sub">Brantvale &nbsp;·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
 
-  <h2>1. Acceptance of Terms</h2>
-  <p>By using Brantvale or contributing your data to us, you agree to these Terms of Service. If you do not agree, please do not use the service.</p>
+  <h2>1. Agreeing to These Terms</h2>
+  <p>By using Brantvale or the Brantvale Jax app, you agree to these Terms and to the in-app agreement you read and accept before anything is collected. If they ever disagree, the in-app agreement wins. If you don't agree, please don't use Brantvale.</p>
 
   <h2>2. What Brantvale Is</h2>
-  <p>Brantvale is a small, independent operation run by Shanon Williams, a sole proprietor in Burnet County, Texas. People contribute everyday data they choose to share &mdash; photos, voice, writing, answers, and device-usage information. We organize those contributions into sets and offer the sets for sale to companies and researchers who build and train technology.</p>
+  <p>Brantvale is run by Shanon Williams, a sole proprietor in Burnet County, Texas. With people's consent, we gather everyday data, organize it into sets, and sell the sets to companies and researchers. See our <a href="/policy">Privacy Policy</a> for exactly what's collected and what's never sold.</p>
 
-  <h2>3. Your Contributions and Your Consent</h2>
-  <p>You only ever give us what you choose to upload or record. By submitting data, you give Brantvale permission to include it in organized sets that may be sold. You can pause contributing, withdraw your data from any set that has not yet sold, or ask us to delete it, at any time &mdash; see our <a href="/policy">Privacy Policy</a>.</p>
+  <h2>3. Who Can Join</h2>
+  <p>You must be 18 or older and agree for yourself; nobody can agree for another adult. A parent may sign up their own child; Brantvale checks that they're the parent before the child is kept in any recording, and never asks children questions.</p>
 
-  <h2>4. Your Share</h2>
-  <p>When a set that includes your data sells, you receive <strong>half of what that set earns after costs</strong>. We will tell you plainly what the costs are. Nothing has sold yet; Brantvale is still being built, and no earnings are promised or guaranteed.</p>
+  <h2>4. Your Consent and Your Control</h2>
+  <p>By agreeing in the app, you let Brantvale collect the data you've turned on and include it in sets that may be sold, by the rules in the agreement and Privacy Policy. You can pause, stop, turn things off, withdraw, or ask us to delete your data at any time.</p>
 
-  <h2>5. Your Rights to Your Work</h2>
-  <p>You keep the copyright in anything creative you contribute. You decide whether your name is attached to your data.</p>
+  <h2>5. Your Share</h2>
+  <p>When a set that includes your data sells, the costs of running Brantvale are paid first, and <strong>half of what's left goes to the people in the set</strong>, split by how much of the set is theirs. We'll tell you plainly what the costs were. Nothing has sold yet; no earnings are promised or guaranteed, and amounts shown in the app are estimates. You're responsible for any taxes on what you're paid; we'll send tax forms where the law requires.</p>
 
-  <h2>6. Accuracy and Ownership of What You Submit</h2>
-  <p>You agree to contribute only data that is truly yours to share, and to provide accurate information. Do not submit other people's private data, or content you do not have the right to share.</p>
+  <h2>6. What You Share Must Be Yours</h2>
+  <p>Only share data that is truly yours to share. Don't record or upload other people's private information, or anything you don't have the right to share. Visitors and people who haven't signed up are handled as described in the Privacy Policy.</p>
 
-  <h2>7. SMS Communications</h2>
-  <p>If you give us your phone number, you consent to receive text messages from Brantvale about your contributions and payments. You may opt out at any time by replying <strong>STOP</strong>. Message and data rates may apply.</p>
+  <h2>7. Your Work</h2>
+  <p>You keep the copyright in anything creative you contribute, and you give Brantvale permission to include it in sets and sell them. Your name is never sold with it.</p>
 
-  <h2>8. Limitation of Liability</h2>
-  <p>Brantvale is provided "as is." We are a small operation still under construction and make no guarantee that any set will sell or earn. Our liability is limited to the maximum extent permitted by law.</p>
+  <h2>8. Ideas You Send Us</h2>
+  <p>If you send an idea through Ideas &amp; problems, Brantvale may use it. If Shanon uses your idea in the app, he'll pay you for it; how much is up to him.</p>
 
-  <h2>9. Privacy</h2>
-  <p>Your use of Brantvale is also governed by our <a href="/policy">Privacy Policy</a>, which is incorporated into these Terms by reference.</p>
+  <h2>9. Text Messages</h2>
+  <p>If you give us your phone number, you agree to texts about your data and payments. Reply <strong>STOP</strong> to opt out. Message and data rates may apply. See our <a href="/sms-consent">SMS Policy</a>.</p>
 
-  <h2>10. Changes to Terms</h2>
-  <p>We may update these Terms as the service develops. Continued use after changes constitutes acceptance of the revised Terms.</p>
+  <h2>10. Limits</h2>
+  <p>Brantvale is a small operation still being built and is provided "as is." We don't guarantee that any set will sell or earn. Our liability is limited to the fullest extent the law allows.</p>
 
-  <h2>11. Governing Law</h2>
-  <p>These Terms are governed by the laws of the State of Texas, without regard to conflict of law principles.</p>
+  <h2>11. Changes</h2>
+  <p>We may update these Terms as Brantvale grows. If a change affects what's collected or how your data is used, the app shows you the new agreement and asks you to agree again before anything new is collected.</p>
 
-  <h2>12. Contact Us</h2>
-  <p>For questions about these Terms: <a href="mailto:hello@brantvale.com">hello@brantvale.com</a></p>
+  <h2>12. Texas Law</h2>
+  <p>These Terms are governed by the laws of the State of Texas.</p>
+
+  <h2>13. Contact Us</h2>
+  <p>Questions about these Terms: <a href="mailto:hello@brantvale.com">hello@brantvale.com</a>, or tap <strong>Ideas &amp; problems</strong> in the app.</p>
 
   <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale &mdash; operated by Shanon Williams, sole proprietor &middot; Burnet County, Texas.</div>
 </div></body></html>`);
