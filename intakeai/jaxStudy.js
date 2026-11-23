@@ -91,10 +91,13 @@ const QUESTIONS = [
   { id: 'p-stressed', section: 'profile', category: 'health', topic: 'health', kind: 'multiple_choice', prompt: 'How often do you feel stressed?', choices: ['Rarely', 'Sometimes', 'Often', 'Almost always'] },
   { id: 'p-daily-normal', section: 'profile', category: 'health', topic: 'health', kind: 'true_false', prompt: 'Do you take anything every day to feel normal, such as medicine, supplements or coffee?' },
   { id: 'p-daily-what', section: 'profile', category: 'health', topic: 'health', kind: 'text', prompt: 'If you do, what do you take each day?' },
-  // Profile (d): personal views, only on the Sensitive Topics page
-  { id: 'p-religion', section: 'profile', category: 'views', topic: 'religion', kind: 'multiple_choice', prompt: 'Which best describes your religion or beliefs?', choices: ['Christian', 'Muslim', 'Jewish', 'Hindu', 'Buddhist', 'Other faith', 'Spiritual, not religious', 'No religion'] },
-  { id: 'p-politics', section: 'profile', category: 'views', topic: 'politics', kind: 'multiple_choice', prompt: 'Which best describes your political leaning?', choices: ['Very liberal', 'Liberal', 'Moderate', 'Conservative', 'Very conservative', 'None of these'] },
-  { id: 'p-orientation', section: 'profile', category: 'views', topic: 'sexual_orientation_gender', kind: 'multiple_choice', prompt: 'Which best describes your sexual orientation?', choices: ['Straight', 'Gay or lesbian', 'Bisexual', 'Another orientation', 'Prefer to describe in my own words'] },
+  // Profile (d): personal views, only on the Sensitive Topics page. Each is a
+  // pick-from-a-list the person sees only after turning the topic on.
+  { id: 'p-politics', section: 'profile', category: 'views', topic: 'politics', kind: 'multiple_choice', prompt: 'What is your political affiliation?', choices: ['Democrat', 'Republican', 'Independent', 'Libertarian', 'Green Party', 'No affiliation', 'Prefer not to say'] },
+  { id: 'p-religion', section: 'profile', category: 'views', topic: 'religion', kind: 'multiple_choice', prompt: 'What is your religious belief?', choices: ['Christian', 'Catholic', 'Muslim', 'Jewish', 'Hindu', 'Buddhist', 'Atheist', 'Agnostic', 'Spiritual but not religious', 'Other', 'Prefer not to say'] },
+  { id: 'p-race', section: 'profile', category: 'views', topic: 'race_ethnicity', kind: 'multiple_choice', prompt: 'How would you describe your race or ethnicity?', choices: ['White / Caucasian', 'Black / African American', 'Hispanic / Latino', 'Asian', 'Native American / Indigenous', 'Pacific Islander', 'Middle Eastern / North African', 'Multiracial', 'Other', 'Prefer not to say'] },
+  { id: 'p-orientation', section: 'profile', category: 'views', topic: 'sexual_orientation_gender', kind: 'multiple_choice', prompt: 'How would you describe your sexual orientation?', choices: ['Straight / Heterosexual', 'Gay', 'Lesbian', 'Bisexual', 'Pansexual', 'Asexual', 'Queer', 'Prefer not to say'] },
+  { id: 'p-relationship', section: 'profile', category: 'views', topic: 'sex_life', kind: 'multiple_choice', prompt: 'What best describes your relationship status?', choices: ['Single', 'Dating', 'Married', 'Divorced', 'Widowed', 'In an open relationship', 'Prefer not to say'] },
 ];
 
 const sha = s => createHash('sha256').update(String(s)).digest();
