@@ -81,7 +81,7 @@ export default function SignUpPage() {
               <li>You can pause, stop, withdraw or delete your data at any time. Data already sold stays with that buyer, and you still get your share.</li>
               <li>Your copyright stays yours; you let Brantvale include your work in sets and sell them.</li>
             </ul>
-            <p>Full details: <a href="/policy" target="_blank" rel="noreferrer" style={{ color: '#00C2FF' }}>Privacy Policy</a> · <a href="/terms" target="_blank" rel="noreferrer" style={{ color: '#00C2FF' }}>Terms</a></p>
+            <p>Full details: <a href="https://www.brantvale.com/policy" target="_blank" rel="noreferrer" style={{ color: '#00C2FF' }}>Privacy Policy</a> · <a href="https://www.brantvale.com/terms" target="_blank" rel="noreferrer" style={{ color: '#00C2FF' }}>Terms</a></p>
           </div>
           <button
             style={{ ...s.btn, opacity: consentTimer > 0 ? 0.5 : 1, cursor: consentTimer > 0 ? 'not-allowed' : 'pointer' }}

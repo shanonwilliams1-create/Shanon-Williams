@@ -277,7 +277,7 @@ export default function JaxPage() {
             <a href="/jax/why-health" style={{ color: c.accent, fontWeight: 700 }}>Why we ask for your health information: a note from Shanon Williams →</a>
           </p>
           <p style={{ ...s.sub, margin: '8px 0 0', textAlign: 'left', fontSize: 16 }}>
-            <a href="/policy" style={{ color: c.accent, fontWeight: 700 }}>Brantvale privacy policy</a> · <a href="/terms" style={{ color: c.accent, fontWeight: 700 }}>Terms of service</a>
+            <a href="https://www.brantvale.com/policy" style={{ color: c.accent, fontWeight: 700 }}>Brantvale privacy policy</a> · <a href="https://www.brantvale.com/terms" style={{ color: c.accent, fontWeight: 700 }}>Terms of service</a>
           </p>
         </section>
 
