@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <title>Brantvale Jax — Sensitive topics</title>
+    <style>
+      :root { color-scheme: light; }
+      body { font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #0f172a; }
+      .wrap { max-width: 540px; margin: 0 auto; padding: 22px; }
+      h1 { font-size: 24px; margin: 0 0 8px; }
+      p { font-size: 16px; line-height: 1.5; margin: 6px 0; } .muted { color: #64748b; font-size: 14px; }
+      .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; display: flex; gap: 14px; align-items: center; }
+      .card .txt { flex: 1; } .card b { font-size: 17px; }
+      button { border-radius: 10px; padding: 10px 14px; font-size: 15px; font-weight: 700; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; min-width: 96px; }
+      button.on { background: #15803d; color: #fff; border: none; }
+      .err { color: #b42318; font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>Sensitive topics</h1>
+      <p>These are extra question topics. Each one is <b>off</b> until you turn it on. Before anything from them is sold, Jax asks you first, every time, and you can say no.</p>
+      <p class="muted">Questions on this computer can be answered by anyone in your family who uses it. You can turn a topic off any time.</p>
+      <div id="list"><p class="muted">Loading…</p></div>
+    </div>
+    <script>
+      const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+      const list = document.getElementById('list');
+      async function load() {
+        const r = await window.jaxTopics.get();
+        list.textContent = '';
+        if (r.error) return list.appendChild(el('p', 'err', `Could not load: ${r.error}`));
+        r.topics.forEach((t) => {
+          const c = el('div', 'card');
+          const tx = el('div', 'txt'); tx.appendChild(el('b', null, t.name)); tx.appendChild(el('p', 'muted', t.explain));
+          const b = el('button', t.on ? 'on' : null, t.on ? 'On ✓' : 'Turn on');
+          b.onclick = async () => {
+            if (!t.on && !confirm(`Turn on "${t.name}" questions? Jax will ask before any of this is sold.`)) return;
+            b.disabled = true;
+            const res = await window.jaxTopics.set(t.id, !t.on);
+            if (res.error) { alert(res.error); b.disabled = false; return; }
+            load();
+          };
+          c.appendChild(tx); c.appendChild(b); list.appendChild(c);
+        });
+      }
+      load();
+    </script>
+  </body>
+</html>
