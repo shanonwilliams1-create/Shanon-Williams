@@ -74,7 +74,7 @@ export const WHY_HEALTH: readonly { t: 'title' | 'h' | 'p' | 'li' | 'note'; text
   },
   {
     "t": "li",
-    "text": "It's stored locked (encrypted). Buyers know you by a code, never your name."
+    "text": "It's stored locked (encrypted). Buyers know you by a code, not your name, unless you choose to put your name on your data."
   },
   {
     "t": "li",

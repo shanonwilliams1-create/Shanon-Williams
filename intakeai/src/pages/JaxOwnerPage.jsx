@@ -37,6 +37,7 @@ function Person({ p, big }) {
       {p.email && <div style={s.row}>✉️ {p.email} <Copy text={p.email} /></div>}
       {pay ? <div style={s.row}>💵 {pay} <Copy text={p.payHandle} /></div> : <div style={{ ...s.row, color: c.gold }}>💵 No Venmo or PayPal yet</div>}
       {(p.city || p.state) && <div style={{ ...s.row, color: c.muted }}>📍 {[p.city, p.state].filter(Boolean).join(', ')}</div>}
+      <div style={{ ...s.row, color: c.muted, fontSize: 15 }}>{p.nameOnData ? '🏷️ Name goes on their data (they said yes)' : '🔒 Code only (name not on their data)'}</div>
     </div>
   );
 }

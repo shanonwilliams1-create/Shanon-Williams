@@ -76,7 +76,7 @@ export default function SignUpPage() {
               <li>What you share is truly yours to share.</li>
               <li>Brantvale may organize your data into sets and sell them to companies and researchers.</li>
               <li>When a set sells, the costs of running Brantvale are paid first, and half of what's left goes to the people in it, paid by Venmo or PayPal. Nothing has sold yet; amounts are estimates.</li>
-              <li>Your name, phone, email, address and payment details are never sold. Buyers only see a code, plus your age range and state.</li>
+              <li>Your phone, email, address and payment details are never sold. Buyers see a code, your age range and state, and your name only if you choose to put it on your data.</li>
               <li>We never sell location data alone. Before any health, religion or politics data is sold, we ask you first, every time.</li>
               <li>You can pause, stop, withdraw or delete your data at any time. Data already sold stays with that buyer, and you still get your share.</li>
               <li>Your copyright stays yours; you let Brantvale include your work in sets and sell them.</li>

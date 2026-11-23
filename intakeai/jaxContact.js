@@ -1,5 +1,6 @@
 // About me: how to reach and pay each person (name, phone, email, mailing
-// address, birth date, and Venmo or PayPal for getting paid). Owner's rule: names never get sold. So all of this is
+// address, birth date, and Venmo or PayPal for getting paid). Owner's rule: phone, email, address and payment details are never sold; a person's
+// name goes into sets only if they turn on "Put my name on my data" (nameOnData). So all of this is
 // sealed, shown only back to that device, and never in any export. The only
 // parts that can ever go into a set are the age range (worked out from the
 // birth date, e.g. "35-44") and the state, through ageRangeAndState().
@@ -7,6 +8,7 @@ import { audit, open, seal } from './jaxSecure.js';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
 
 const FIELDS = { fullName: 120, phone: 30, email: 160, street: 160, city: 80, state: 2, zip: 10, birthDate: 10, payMethod: 10, payHandle: 80 };
+// nameOnData (true/false) is handled separately below: the person's yes to their name going into sets.
 const PAY_METHODS = new Set(['', 'venmo', 'paypal']); // owner can't use Cash App
 export const US_STATES = new Set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR'.split(' '));
 
@@ -37,6 +39,7 @@ export function cleanContact(b) {
   if (!PAY_METHODS.has(me.payMethod)) return { error: 'Pick Venmo or PayPal.' };
   if (me.payMethod && !me.payHandle) return { error: 'Write your Venmo or PayPal name.' };
   if (!me.payMethod) me.payHandle = '';
+  me.nameOnData = b?.nameOnData === true;
   if (me.birthDate) {
     // Accept the natural American way (2/11/1957 or 02/11/1957) and store it as year-month-day.
     const us = /^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/.exec(String(me.birthDate).trim());
@@ -64,14 +67,15 @@ export function ageRange(age) {
   return '75+';
 }
 
-// The only sellable parts: { ageRange, state } for each device (for set building).
+// The only sellable parts: { ageRange, state, name (only if nameOnData) } for each device.
 export async function ageRangeAndState(pool, deviceIds) {
   if (!deviceIds.length) return new Map();
   const { rows } = await pool.query(`SELECT device_id, data_enc FROM jax_contacts WHERE device_id = ANY($1)`, [deviceIds]);
   const out = new Map();
   for (const r of rows) {
     const me = open(r.data_enc);
-    out.set(r.device_id, { ageRange: ageRange(ageOn(me.birthDate, new Date())), state: me.state || null });
+    out.set(r.device_id, { ageRange: ageRange(ageOn(me.birthDate, new Date())), state: me.state || null,
+      name: me.nameOnData === true && me.fullName ? me.fullName : null }); // name only with their yes
   }
   return out;
 }

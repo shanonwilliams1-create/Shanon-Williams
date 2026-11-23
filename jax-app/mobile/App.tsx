@@ -410,7 +410,7 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
             [
               ['workup', 'Your data & value', "What you've put in, how complete you are, and an estimate"],
               ['live', 'Live view & pause', 'See what Jax collects and turn things off'],
-              ['me', 'About me', 'How to reach and pay you. Private, never sold'],
+              ['me', 'About me', 'How to reach and pay you. Kept private'],
               ['profile', 'Your profile', 'Optional questions. Each one raises your data value'],
               ['health', 'My health / doctor visits', 'What the doctor said. Paid extra. Only with Health on'],
               ['question', 'Answer a question', 'Quick questions add to your payout'],

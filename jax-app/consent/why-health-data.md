@@ -29,7 +29,7 @@ That fuller picture is worth more, too. When it sells for more, you get your hal
 ## How your health information is handled
 
 - It's only kept if you turn on Health. You can turn it off any time.
-- It's stored locked (encrypted). Buyers know you by a code, never your name.
+- It's stored locked (encrypted). Buyers know you by a code, not your name, unless you choose to put your name on your data.
 - Before any health data is sold, Jax asks you, every time. If you say no, only your part is left out.
 - You can change or delete any medicine or health note whenever you want.
 
