@@ -367,10 +367,313 @@ export function startJaxObserver(getPool) {
   }, 3 * 60 * 1000).unref();
 }
 
+// ── Markup engine: the AI marks up each kept item as it comes in ────────────
+// Owner-triggered, so it never runs up a bill on its own. For each clean item
+// without a markup: one cheap Claude pass that ALWAYS guesses (with a
+// confidence), notes what is MISSING, gives its reasoning, and rates the value
+// (rare/odd = high). Then a REAL source lookup (live Wikipedia) attaches actual
+// references — never invented. Stored sealed in jax_markup, and the item's
+// value_tier is set so the "Your data" estimate reflects it.
+const MARKUP_SYSTEM =
+  'You mark up items for a consented research dataset. Describe exactly what you can see, concrete and specific (counts, colors, objects, any text, the setting). ' +
+  'ALWAYS give your single best guess for each question, even when unsure, with a confidence from 0 to 1. ' +
+  'Note what is MISSING: things shown but unexplained, or that cannot be told from the item. Give brief reasoning for your read. ' +
+  'Rate the value: "high" for rare, odd, unusual or surprising content (the valuable stuff), "low" for common or mundane, "normal" otherwise, with a one-line reason. ' +
+  'Never name or identify a real person; never guess race, religion, sexuality or immigration; never diagnose an illness.';
+
+const MARKUP_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    topic: { type: 'string' },
+    summary: { type: 'string' },
+    tags: { type: 'array', items: { type: 'string' } },
+    observations: { type: 'array', items: { type: 'string' } },
+    guesses: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { question: { type: 'string' }, answer: { type: 'string' }, confidence: { type: 'number' } }, required: ['question', 'answer', 'confidence'] } },
+    missing: { type: 'array', items: { type: 'string' } },
+    reasoning: { type: 'string' },
+    valueTier: { type: 'string', enum: ['high', 'normal', 'low'] },
+    valueReason: { type: 'string' },
+  },
+  required: ['topic', 'summary', 'tags', 'guesses', 'missing', 'reasoning', 'valueTier', 'valueReason'],
+};
+
+const markupPrompt = (isVideo, n) => isVideo
+  ? `These are ${n} pictures from a short home video, in order. Mark up the whole clip per the schema.`
+  : 'This is one photo from the dataset. Mark it up per the schema.';
+
+// Real references only — a live Wikipedia search on the subject, never invented.
+async function lookupSources(topic) {
+  const q = String(topic || '').trim().slice(0, 100);
+  if (!q) return [];
+  try {
+    const r = await fetch(`https://en.wikipedia.org/w/rest.php/v1/search/page?q=${encodeURIComponent(q)}&limit=3`, { headers: { 'User-Agent': 'BrantvaleJax/1.0 (dataset markup)' } });
+    if (!r.ok) return [];
+    const j = await r.json();
+    return (j.pages || []).slice(0, 3).map(p => ({ title: p.title, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(p.key)}`, note: p.description || '' }));
+  } catch { return []; }
+}
+
+const MARKUP_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — Markup</title>
+<style>
+ body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(16px,env(safe-area-inset-left)) 16px 60px}
+ .wrap{max-width:640px;margin:0 auto}
+ h1{font-size:1.4rem;color:#103D3A;margin:18px 0 4px}
+ input{width:100%;box-sizing:border-box;font-size:16px;padding:11px;border:1px solid #E4DDCE;border-radius:10px;margin-top:8px}
+ .row{display:flex;gap:10px;margin:12px 0}
+ button{flex:1;background:#103D3A;color:#fff;font-size:16px;font-weight:700;border:none;border-radius:10px;padding:13px;cursor:pointer}
+ button.alt{background:#C98A1E}
+ .item{background:#fff;border:1px solid #E4DDCE;border-radius:14px;padding:16px;margin:12px 0}
+ .tier{display:inline-block;font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;padding:2px 8px;border-radius:99px;color:#fff}
+ .high{background:#C98A1E}.normal{background:#3E8E82}.low{background:#8a8a8a}
+ .k{font-weight:700;color:#103D3A;margin-top:10px}
+ .muted{color:#566562;font-size:.92rem}
+ a{color:#2563eb}
+ #msg{margin:8px 0;font-weight:700}
+</style></head><body><div class="wrap">
+<h1>Jax markup</h1>
+<p class="muted">The AI's markup of your items — best guesses, what's missing, its reasoning, real sources, and a value rating. Each run calls the AI, so you pick the count.</p>
+<input id="code" type="password" placeholder="your code" autocomplete="off">
+<div class="row"><button id="run">Mark up 5 more</button><button id="load" class="alt">Load latest</button></div>
+<div id="msg"></div><div id="out"></div>
+<script>
+var out=document.getElementById('out'),msg=document.getElementById('msg');
+function code(){return document.getElementById('code').value.trim();}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+document.getElementById('run').onclick=async function(){
+ if(!code()){msg.textContent='Enter your code.';return;}
+ msg.textContent='Marking up 5… (this calls the AI, give it a moment)';
+ try{var r=await fetch('/api/jax/admin/markup-now',{method:'POST',headers:{'Content-Type':'application/json','X-Jax-Admin':code()},body:JSON.stringify({limit:5})});
+ var j=await r.json();
+ if(!r.ok){msg.textContent=j.error||('Error '+r.status);return;}
+ msg.textContent='Done: '+(j.done||0)+' marked up'+(j.failed?(', '+j.failed+' failed'):'')+(j.skipped?(' ('+j.skipped+')'):'')+'. Tap Load latest.';
+ }catch(e){msg.textContent=String(e);}
+};
+document.getElementById('load').onclick=async function(){
+ if(!code()){msg.textContent='Enter your code.';return;}
+ msg.textContent='Loading…';
+ try{var r=await fetch('/api/jax/admin/markup',{headers:{'X-Jax-Admin':code()}});
+ var j=await r.json();
+ if(!r.ok){msg.textContent=j.error||('Error '+r.status);return;}
+ msg.textContent=(j.markups||[]).length+' shown';out.innerHTML='';
+ (j.markups||[]).forEach(function(it){
+  var m=it.markup||{},d=document.createElement('div');d.className='item';
+  var h='<span class="tier '+(it.valueTier||'normal')+'">'+(it.valueTier||'normal')+' value</span>';
+  h+='<div class="k">'+esc(m.topic||'')+'</div><div class="muted">'+esc(m.summary||'')+'</div>';
+  if(m.valueReason)h+='<div class="muted">Why: '+esc(m.valueReason)+'</div>';
+  if(m.guesses&&m.guesses.length){h+='<div class="k">Best guesses</div>';m.guesses.forEach(function(g){h+='<div>'+esc(g.question)+' — <b>'+esc(g.answer)+'</b> <span class="muted">('+Math.round((g.confidence||0)*100)+'% sure)</span></div>';});}
+  if(m.missing&&m.missing.length){h+='<div class="k">Missing / can&#39;t tell</div>';m.missing.forEach(function(x){h+='<div class="muted">• '+esc(x)+'</div>';});}
+  if(m.reasoning)h+='<div class="k">Reasoning</div><div class="muted">'+esc(m.reasoning)+'</div>';
+  if(m.sources&&m.sources.length){h+='<div class="k">Real sources</div>';m.sources.forEach(function(s){h+='<div><a href="'+esc(s.url)+'" target="_blank">'+esc(s.title)+'</a> <span class="muted">'+esc(s.note||'')+'</span></div>';});}
+  d.innerHTML=h;out.appendChild(d);
+ });
+ }catch(e){msg.textContent=String(e);}
+};
+</script></div></body></html>`;
+
+export async function markupBatch(pool, limit = 5) {
+  if (!pool) return { skipped: 'no db' };
+  const client = clientOverride || (await claude());
+  if (!client) return { skipped: 'no ANTHROPIC_API_KEY' };
+  await pool.query(`CREATE TABLE IF NOT EXISTS jax_markup (device_id TEXT NOT NULL, media_id TEXT NOT NULL, markup_enc BYTEA NOT NULL, value_tier TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (device_id, media_id))`);
+  const n = Math.max(1, Math.min(Number(limit) || 5, 50));
+  const { rows } = await pool.query(
+    `SELECT device_id, media_id, kind, mime, bytes, encrypted FROM jax_media m
+     WHERE status='clean' AND bytes IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM jax_markup k WHERE k.device_id=m.device_id AND k.media_id=m.media_id)
+     ORDER BY received_at DESC LIMIT $1`, [n]);
+  const tally = { done: 0, failed: 0, items: [] };
+  for (const m of rows) {
+    try {
+      const bytes = m.encrypted ? openBytes(m.bytes) : m.bytes;
+      const isImage = String(m.kind).includes('photo') || String(m.mime || '').startsWith('image/');
+      let content;
+      if (isImage) {
+        const media_type = /^image\/(jpeg|png|webp|gif)$/.test(m.mime) ? m.mime : 'image/jpeg';
+        content = [{ type: 'image', source: { type: 'base64', media_type, data: bytes.toString('base64') } }, { type: 'text', text: markupPrompt(false) }];
+      } else {
+        const { frames } = await splitVideo(bytes, FRAMES);
+        if (!frames.length) throw new Error('no frames');
+        content = [...frameBlocks(frames), { type: 'text', text: markupPrompt(true, frames.length) }];
+      }
+      const out = await ask(client, { system: MARKUP_SYSTEM, content, schema: MARKUP_SCHEMA });
+      out.sources = await lookupSources(out.topic || (out.tags || [])[0]);
+      const tier = ['high', 'normal', 'low'].includes(out.valueTier) ? out.valueTier : 'normal';
+      await pool.query(
+        `INSERT INTO jax_markup (device_id, media_id, markup_enc, value_tier) VALUES ($1,$2,$3,$4)
+         ON CONFLICT (device_id, media_id) DO UPDATE SET markup_enc=$3, value_tier=$4, created_at=NOW()`,
+        [m.device_id, m.media_id, seal(out), tier]);
+      await pool.query(`UPDATE jax_media SET value_tier=$3, value_reason=$4 WHERE device_id=$1 AND media_id=$2`,
+        [m.device_id, m.media_id, tier, String(out.valueReason || '').slice(0, 300)]);
+      tally.done++; tally.items.push({ media_id: m.media_id, tier, topic: out.topic });
+    } catch (e) {
+      tally.failed++;
+      console.warn('[jax] markup', m.media_id, e.message);
+    }
+  }
+  return tally;
+}
+
+// ── Manager agent ────────────────────────────────────────────────────────────
+// Oversees the markup workers: on a timer it marks up a batch of clean items,
+// and declares a "set" ready each time the marked-up count crosses SET_SIZE.
+// Idles when nothing is clean to process; pauses itself when markups start
+// failing (usually the API budget is spent) so it doesn't thrash.
+const SET_SIZE = Number(process.env.JAX_SET_SIZE || 100);
+let managerPaused = false, managerBusy = false, lastManager = null, managerNotify = null;
+async function ensureSetsTable(pool) {
+  await pool.query(`CREATE TABLE IF NOT EXISTS jax_sets (set_no INT PRIMARY KEY, item_count INT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+}
+async function managerTick(pool) {
+  if (!pool || managerBusy || managerPaused) return;
+  managerBusy = true;
+  try {
+    await ensureSetsTable(pool);
+    const res = await markupBatch(pool, 10);
+    if ((res.done || 0) === 0 && (res.failed || 0) > 0) {
+      managerPaused = true;
+      console.warn('[jax] manager paused — markups failing (API budget spent?)');
+      const { rows: [t] } = await pool.query(`SELECT COUNT(*)::int n FROM jax_markup`);
+      const { rows: [s] } = await pool.query(`SELECT COUNT(*)::int n FROM jax_sets`);
+      try { managerNotify && managerNotify('Brantvale Jax — processing done', `The markup manager has stopped — the API budget looks spent.\n\nMarked up so far: ${t.n || 0} items\nComplete sets: ${s.n || 0}\n\nLook here: /jax/manager`); } catch {}
+    }
+    const { rows: [c] } = await pool.query(`SELECT COUNT(*)::int n FROM jax_markup`);
+    const marked = c.n || 0, ready = Math.floor(marked / SET_SIZE);
+    const { rows: [m] } = await pool.query(`SELECT COALESCE(MAX(set_no),0)::int mx FROM jax_sets`);
+    for (let k = (m.mx || 0) + 1; k <= ready; k++) {
+      await pool.query(`INSERT INTO jax_sets (set_no, item_count) VALUES ($1,$2) ON CONFLICT (set_no) DO NOTHING`, [k, SET_SIZE]);
+      console.log(`[jax] MANAGER: SET ${k} READY — ${SET_SIZE} items marked up`);
+      try { managerNotify && managerNotify(`Brantvale Jax — Set ${k} ready`, `Set ${k} is ready: ${SET_SIZE} items marked up.\n\nLook here: /jax/manager`); } catch {}
+    }
+    lastManager = { at: new Date().toISOString(), marked, setsReady: ready, lastBatch: res, paused: managerPaused };
+  } catch (e) {
+    console.error('[jax] manager tick', e.message);
+  } finally {
+    managerBusy = false;
+  }
+}
+export function startJaxManager(getPool, opts = {}) {
+  managerNotify = typeof opts.notify === 'function' ? opts.notify : null;
+  setInterval(() => managerTick(getPool()).catch(e => console.error('[jax] manager', e.message)), 2 * 60 * 1000).unref();
+}
+export function resumeManager() { managerPaused = false; }
+export async function managerStatus(pool) {
+  if (!pool) return { error: 'no db' };
+  await ensureSetsTable(pool);
+  const one = async sql => { try { return (await pool.query(sql)).rows[0]?.n || 0; } catch { return 0; } };
+  const marked = await one(`SELECT COUNT(*)::int n FROM jax_markup`);
+  const cleanReady = await one(`SELECT COUNT(*)::int n FROM jax_media WHERE status='clean' AND bytes IS NOT NULL AND NOT EXISTS (SELECT 1 FROM jax_markup k WHERE k.device_id=jax_media.device_id AND k.media_id=jax_media.media_id)`);
+  const pendingSafety = await one(`SELECT COUNT(*)::int n FROM jax_media WHERE status='pending'`);
+  const high = await one(`SELECT COUNT(*)::int n FROM jax_markup WHERE value_tier='high'`);
+  const { rows: sets } = await pool.query(`SELECT set_no, item_count, created_at FROM jax_sets ORDER BY set_no`);
+  return { markedUp: marked, highValue: high, cleanWaitingForMarkup: cleanReady, stillInSafetyCheck: pendingSafety, setSize: SET_SIZE, setsReady: sets.length, sets, paused: managerPaused, last: lastManager };
+}
+
+const MANAGER_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — Manager</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(18px,env(safe-area-inset-left)) 18px 60px}
+  .card{max-width:600px;margin:24px auto;background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:22px}
+  h1{font-size:1.5rem;margin:0 0 6px;color:#103D3A}
+  p{color:#566562;line-height:1.5}
+  label{display:block;font-weight:700;margin:16px 0 6px}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  button{margin-top:14px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+  .tile{background:#F4F0E6;border:1px solid #E4DDCE;border-radius:12px;padding:12px}
+  .tile .n{font-size:1.5rem;font-weight:800;color:#103D3A}
+  .tile .l{font-size:.82rem;color:#566562}
+  .sets{margin-top:16px}
+  .set{background:#103D3A;color:#fff;border-radius:10px;padding:10px 12px;margin:6px 0;font-weight:700}
+  .paused{color:#9a1c1c;font-weight:700;margin-top:12px}
+  .err{color:#9a1c1c;font-weight:700;margin-top:12px}
+  #out{display:none;margin-top:8px}
+  .sub{color:#7a857f;font-size:.82rem;margin-top:14px}
+</style></head><body>
+<div class="card">
+  <h1>Manager</h1>
+  <p>The manager runs the markup workers through your data and calls a <b>set</b> ready every ${'$' + '{setSizePlaceholder}'} items. This page refreshes on its own.</p>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="owner code">
+  <button id="go">Show manager</button>
+  <div id="err" class="err" style="display:none"></div>
+  <div id="out">
+    <div class="grid">
+      <div class="tile"><div class="n" id="marked">0</div><div class="l">Marked up</div></div>
+      <div class="tile"><div class="n" id="sets">0</div><div class="l">Sets ready</div></div>
+      <div class="tile"><div class="n" id="high">0</div><div class="l">Rare / high value</div></div>
+      <div class="tile"><div class="n" id="waiting">0</div><div class="l">Waiting for markup</div></div>
+      <div class="tile"><div class="n" id="safety">0</div><div class="l">In safety check</div></div>
+    </div>
+    <div class="sets" id="setlist"></div>
+    <div class="paused" id="paused" style="display:none">Manager paused — markups are failing (the API budget is likely spent). <button id="resume" style="margin-top:8px">Resume</button></div>
+    <div class="sub" id="last"></div>
+  </div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),err=document.getElementById('err'),out=document.getElementById('out'),timer=null;
+async function refresh(){
+  var code=codeEl.value.trim();
+  if(!code){err.textContent='Enter your code first.';err.style.display='block';return;}
+  try{
+    var r=await fetch('/api/jax/admin/manager',{headers:{'X-Jax-Admin':code}});
+    var j=await r.json();
+    if(!r.ok){err.textContent=j.error||('Error '+r.status);err.style.display='block';return;}
+    err.style.display='none';out.style.display='block';
+    document.getElementById('marked').textContent=j.markedUp||0;
+    document.getElementById('sets').textContent=j.setsReady||0;
+    document.getElementById('high').textContent=j.highValue||0;
+    document.getElementById('waiting').textContent=j.cleanWaitingForMarkup||0;
+    document.getElementById('safety').textContent=j.stillInSafetyCheck||0;
+    var sl=document.getElementById('setlist');sl.innerHTML='';
+    (j.sets||[]).forEach(function(s){var d=document.createElement('div');d.className='set';d.textContent='\\u2713 Set '+s.set_no+' \\u2014 '+s.item_count+' items ready';sl.appendChild(d);});
+    document.getElementById('paused').style.display=j.paused?'block':'none';
+    document.getElementById('last').textContent=j.last?('Last run: '+j.last.at+' \\u00b7 batch: '+(j.last.lastBatch? (j.last.lastBatch.done+' done, '+j.last.lastBatch.failed+' failed'):'-')):'';
+  }catch(e){err.textContent=''+e;err.style.display='block';}
+}
+document.getElementById('go').onclick=function(){refresh();if(timer)clearInterval(timer);timer=setInterval(refresh,10000);};
+document.addEventListener('click',function(e){ if(e.target&&e.target.id==='resume'){ fetch('/api/jax/admin/manager/resume',{method:'POST',headers:{'X-Jax-Admin':codeEl.value.trim()}}).then(refresh); }});
+</script></body></html>`.replace('${setSizePlaceholder}', String(SET_SIZE));
+
 // POST /api/jax/observe-now — a family computer asks the observer to run now
 // instead of waiting for its 10-minute timer (still under the daily limit).
-export function registerJaxObserverRoutes(app, { getPool, ingestKey, codeMatches, makeDeviceAuth }) {
+export function registerJaxObserverRoutes(app, { getPool, ingestKey, codeMatches, makeDeviceAuth, adminKey }) {
   const device = makeDeviceAuth({ getPool, ingestKey, codeMatches });
+  const owner = (req, res) => {
+    if (!adminKey || !adminKey()) { res.status(503).json({ error: 'No admin key set' }); return false; }
+    if (!codeMatches(req.get('x-jax-admin') || '', adminKey())) { res.status(401).json({ error: 'Unauthorized' }); return false; }
+    return true;
+  };
+  // Owner: mark up a batch of items now. You choose the count, so you control the cost.
+  app.post('/api/jax/admin/markup-now', async (req, res) => {
+    try { if (!owner(req, res)) return; res.json(await markupBatch(getPool(), (req.body || {}).limit)); }
+    catch (e) { console.error('[jax] markup-now', e.message); if (!res.headersSent) res.status(500).json({ error: 'Server error' }); }
+  });
+  // Owner: read the latest markups — the sample to show buyers.
+  app.get('/api/jax/admin/markup', async (req, res) => {
+    try {
+      if (!owner(req, res)) return;
+      const { rows } = await getPool().query(`SELECT media_id, value_tier, markup_enc, created_at FROM jax_markup ORDER BY created_at DESC LIMIT 20`);
+      res.json({ markups: rows.map(r => ({ mediaId: r.media_id, valueTier: r.value_tier, at: r.created_at, markup: open(r.markup_enc) })) });
+    } catch (e) { console.error('[jax] markup read', e.message); if (!res.headersSent) res.status(500).json({ error: 'Server error' }); }
+  });
+  // The markup viewer page (enter code, trigger a batch, see the results).
+  app.get('/jax/markup', (_req, res) => res.set('Cache-Control', 'no-store').type('html').send(MARKUP_PAGE_HTML));
+
+  // Manager: status, resume, and its page.
+  app.get('/api/jax/admin/manager', async (req, res) => {
+    try { if (!owner(req, res)) return; res.json(await managerStatus(getPool())); }
+    catch (e) { console.error('[jax] manager status', e.message); if (!res.headersSent) res.status(500).json({ error: 'Server error' }); }
+  });
+  app.post('/api/jax/admin/manager/resume', (req, res) => {
+    if (!owner(req, res)) return; resumeManager(); res.json({ ok: true, paused: false });
+  });
+  app.get('/jax/manager', (_req, res) => res.set('Cache-Control', 'no-store').type('html').send(MANAGER_PAGE_HTML));
+
   app.post('/api/jax/observe-now', async (req, res) => {
     try {
       const d = await device(req, res); if (!d) return;

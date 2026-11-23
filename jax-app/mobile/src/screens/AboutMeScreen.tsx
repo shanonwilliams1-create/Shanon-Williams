@@ -16,8 +16,19 @@ const FIELDS: [keyof Me, string, string, 'default' | 'phone-pad' | 'email-addres
   ['city', 'City', 'Dallas', 'default'],
   ['state', 'State (2 letters)', 'TX', 'default'],
   ['zip', 'ZIP code', '75001', 'number-pad'],
-  ['birthDate', 'Birth date (year-month-day)', '1980-05-17', 'default'],
+  ['birthDate', 'Birth date (month/day/year)', '2/11/1957', 'default'],
 ];
+
+// Accept the natural American way (2/11/1957 or 02/11/1957) and send it as the
+// year-month-day the server expects. Already-correct dates pass through.
+function normalizeBirthDate(v: string): string {
+  const t = (v || '').trim();
+  if (!t) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+  const m = /^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/.exec(t);
+  if (m) return `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+  return t; // leave as typed; server returns a friendly error
+}
 
 export function AboutMeScreen({ onBack }: { onBack: () => void }) {
   const [me, setMe] = useState<Me | null>(null);
@@ -33,7 +44,7 @@ export function AboutMeScreen({ onBack }: { onBack: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      await saveMe(me);
+      await saveMe({ ...me, birthDate: normalizeBirthDate(me.birthDate) });
       Alert.alert('Saved', 'Thank you. This is locked and never sold.');
     } catch (e) {
       setError(String((e as Error).message ?? e));

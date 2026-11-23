@@ -115,6 +115,14 @@ export const sendFeedback = (f: { kind: string; text: string; canReply: boolean 
 export type Me = { fullName: string; phone: string; email: string; street: string; city: string; state: string; zip: string; birthDate: string; payMethod: string; payHandle: string };
 export const fetchMe = async () => (await call<{ me: Me | null }>('GET', '/me')).me;
 export const saveMe = (me: Me) => call('PUT', '/me', me);
+
+export type Workup = {
+  estimate: { cents: number; dollars: number; note: string };
+  paidSoFarCents: number;
+  completion: { percent: number; items: { key: string; label: string; done: boolean; hint: string }[] };
+  counts: { events: number; answered: number; skipped: number; photos: number; clips: number; held: number; highValue: number; lowValue: number; samples: number; trips: number; healthEntries: number; medicines: number };
+};
+export const fetchWorkup = () => call<Workup>('GET', '/me/workup');
 // My medicines (Health topic on). Fields are all plain text; started is YYYY-MM-DD or ''.
 export type MedFields = { name: string; dose: string; how: string; often: string; why: string; started: string; notes: string;
   pharmacy: string; filled: string; quantity: string; refills: string; prescriber: string };

@@ -229,9 +229,9 @@ function refreshTray() {
     ...(consented ? [{ label: held.count() ? `Held clips (${held.count()}) — invite them…` : 'Held clips & invite link…', click: () => held.open() }] : []),
     { label: 'Sync now', enabled: consented, click: runSync },
     { type: 'separator' },
-    { label: 'Add videos (from your phone or anywhere)…', enabled: consented && !paused, click: () => videoFolder.addVideos() },
-    { label: 'Open "Jax videos" folder', enabled: consented, click: () => videoFolder.openFolder() },
-    ...(videoFolder.status() ? [{ label: `Last videos: ${videoFolder.status().sent} sent${videoFolder.status().failed ? `, ${videoFolder.status().failed} not sent` : ''} (${new Date(videoFolder.status().at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})`, enabled: false }] : []),
+    { label: 'Add photos or videos (from your phone or anywhere)…', enabled: consented && !paused, click: () => videoFolder.addVideos() },
+    { label: 'Open the Jax folder (photos & videos)', enabled: consented, click: () => videoFolder.openFolder() },
+    ...(videoFolder.status() ? [{ label: `Last added: ${videoFolder.status().sent} sent${videoFolder.status().failed ? `, ${videoFolder.status().failed} not sent` : ''} (${new Date(videoFolder.status().at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})`, enabled: false }] : []),
     { label: 'Record sound or video…', enabled: consented && !paused && recording.canRecord(), click: () => recording.openRecord() },
     { label: `Recording settings… (background clips: ${bg === 'off' ? 'off' : bg === 'audio' ? 'sound' : 'sound and video'})`, enabled: consented, click: () => recording.openSettings() },
     {

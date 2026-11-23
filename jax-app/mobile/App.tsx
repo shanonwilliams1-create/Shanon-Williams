@@ -47,6 +47,7 @@ import { CameraScreen } from './src/screens/CameraScreen';
 import { SleepScreen } from './src/screens/SleepScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { AboutMeScreen } from './src/screens/AboutMeScreen';
+import { WorkupScreen } from './src/screens/WorkupScreen';
 import { FeedbackScreen } from './src/screens/FeedbackScreen';
 import { GalleryScreen } from './src/screens/GalleryScreen';
 import { allOn, onDataTypeChange } from './src/prefs';
@@ -110,7 +111,7 @@ async function checkForUpdate(): Promise<{ build: number; url: string } | null> 
   }
 }
 
-const SCREENS: Screen[] = ['home', 'live', 'question', 'sensitive', 'sale', 'record', 'camera', 'sleep', 'profile', 'gallery', 'consent', 'health', 'me', 'feedback'];
+const SCREENS: Screen[] = ['home', 'live', 'question', 'sensitive', 'sale', 'record', 'camera', 'sleep', 'profile', 'gallery', 'consent', 'health', 'me', 'feedback', 'workup'];
 
 // Every on/off change is sent to the server (logged with a date there), and the
 // Car switch is passed to the native trip recorder.
@@ -157,6 +158,7 @@ export default function App() {
       {screen === 'sleep' && <SleepScreen onBack={home} />}
       {screen === 'profile' && <ProfileScreen onBack={home} />}
       {screen === 'me' && <AboutMeScreen onBack={home} />}
+      {screen === 'workup' && <WorkupScreen onBack={home} />}
       {screen === 'feedback' && <FeedbackScreen onBack={home} />}
       {screen === 'gallery' && <GalleryScreen onBack={home} />}
       {screen === 'start' && <StartScreen onOpen={home} />}
@@ -406,6 +408,7 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
           <Text style={styles.label}>More</Text>
           {(
             [
+              ['workup', 'Your data & value', "What you've put in, how complete you are, and an estimate"],
               ['live', 'Live view & pause', 'See what Jax collects and turn things off'],
               ['me', 'About me', 'How to reach and pay you. Private, never sold'],
               ['profile', 'Your profile', 'Optional questions. Each one raises your data value'],

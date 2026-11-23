@@ -10,6 +10,8 @@
 //      jax_audit_log: who (system or device), what (kind, records), when.
 
 import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from 'crypto';
+import { createReadStream, createWriteStream } from 'fs';
+import { open as fsOpen, stat } from 'fs/promises';
 
 const VERSION = 1;
 let cachedKey = null;
@@ -53,6 +55,57 @@ export function openBytes(buf) {
   const d = createDecipheriv('aes-256-gcm', key(), b.subarray(1, 13));
   d.setAuthTag(b.subarray(13, 29));
   return Buffer.concat([d.update(b.subarray(29)), d.final()]);
+}
+
+// ── Streaming encryption for LARGE files stored on a disk Volume ──────────────
+// Big files (long videos) are too large to hold in memory or in a Postgres
+// field, so they stream to the Volume. On-disk format differs from sealBytes
+// (the GCM tag can't be known until the end of a stream):
+//   [VERSION 1][iv 12][ciphertext ...][tag 16]   <- tag at the END
+// Encrypt a readable stream straight to a file. Resolves { bytes } (plaintext
+// length). Rejects (and the caller deletes the partial file) on error/too big.
+export function sealToFile(readable, filePath, maxBytes = 0) {
+  return new Promise((resolve, reject) => {
+    let settled = false, n = 0;
+    const done = (err, val) => { if (settled) return; settled = true; err ? reject(err) : resolve(val); };
+    const iv = randomBytes(12);
+    let c;
+    try { c = createCipheriv('aes-256-gcm', key(), iv); } catch (e) { return done(e); }
+    const out = createWriteStream(filePath);
+    out.on('error', done);
+    c.on('error', done);
+    readable.on('error', done);
+    // header: version + iv, before any ciphertext
+    out.write(Buffer.concat([Buffer.from([VERSION]), iv]));
+    readable.on('data', chunk => {
+      n += chunk.length;
+      if (maxBytes && n > maxBytes) { readable.destroy(); c.destroy(); out.destroy(); done(new Error('too_big')); }
+    });
+    readable.pipe(c);
+    c.pipe(out, { end: false });
+    c.on('end', () => { out.end(c.getAuthTag(), () => done(null, { bytes: n })); });
+  });
+}
+
+// Decrypt a Volume file; returns a Readable stream of the plaintext.
+export async function openFile(filePath) {
+  const size = (await stat(filePath)).size;
+  if (size < 1 + 12 + 16) throw new Error('file too small to be valid');
+  const fh = await fsOpen(filePath, 'r');
+  let iv, tag;
+  try {
+    const head = Buffer.alloc(13);
+    await fh.read(head, 0, 13, 0);
+    if (head[0] !== VERSION) throw new Error('unknown encryption version');
+    iv = Buffer.from(head.subarray(1, 13));
+    tag = Buffer.alloc(16);
+    await fh.read(tag, 0, 16, size - 16);
+  } finally {
+    await fh.close();
+  }
+  const d = createDecipheriv('aes-256-gcm', key(), iv);
+  d.setAuthTag(tag);
+  return createReadStream(filePath, { start: 13, end: size - 16 - 1 }).pipe(d);
 }
 
 // Which kinds of data count as health data.

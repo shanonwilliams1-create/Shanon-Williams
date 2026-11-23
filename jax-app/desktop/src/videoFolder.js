@@ -15,6 +15,8 @@ const media = require('./media');
 
 const FFMPEG = require('ffmpeg-static').replace('app.asar', 'app.asar.unpacked');
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.m4v']);
+const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.heic', '.heif', '.webp']);
+const MEDIA_EXT = new Set([...VIDEO_EXT, ...IMAGE_EXT]);
 const PIECE_SEC = Number(process.env.JAX_TEST_PIECE_SEC) || 5 * 60; // ~40 MB per piece, under the server's 80 MB limit
 const SCAN_MS = Number(process.env.JAX_TEST_SCAN_MS) || 60 * 1000;
 const SETTLE_MS = Number(process.env.JAX_TEST_SETTLE_MS) || 10 * 1000; // file untouched this long = finished copying
@@ -123,6 +125,35 @@ async function takeIn(file) {
   }
 }
 
+// Shrink a photo: longest side at most 1280 px, re-encoded to JPEG, all hidden
+// data (GPS, camera, date) removed. Sent as a gallery_photo, so it goes through
+// the same camera-roll rules as the phone (visitors held, kids need a verified
+// parent). HEIC may not decode with this ffmpeg; such files go to "Not sent".
+async function shrinkImage(file, outDir) {
+  const out = path.join(outDir, 'photo.jpg');
+  const scale = "scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))'";
+  const r = await run(['-hide_banner', '-loglevel', 'error', '-y', '-i', file, '-vf', scale, '-frames:v', '1', '-q:v', '3', '-map_metadata', '-1', out]);
+  if (r.code !== 0 || !fs.existsSync(out)) throw new Error((r.err || `ffmpeg exit ${r.code}`).trim().split('\n').pop());
+  return out;
+}
+
+async function takeInImage(file) {
+  const st = fs.statSync(file);
+  const at = Math.round(Math.min(st.birthtimeMs || Infinity, st.mtimeMs)) || Date.now();
+  const work = path.join(store.mediaDir(), `import-${crypto.randomBytes(4).toString('hex')}`);
+  fs.mkdirSync(work, { recursive: true });
+  try {
+    const out = await shrinkImage(file, work);
+    const id = `photo-import-${at}-${crypto.randomBytes(3).toString('hex')}`;
+    const dest = path.join(store.mediaDir(), `${id}.jpg`);
+    fs.renameSync(out, dest);
+    media.queueFile({ id, kind: 'gallery_photo', mime: 'image/jpeg', file: dest, recordedAt: at });
+    return 1;
+  } finally {
+    try { fs.rmSync(work, { recursive: true, force: true }); } catch {}
+  }
+}
+
 const active = () => opts.hasConsent() && !store.getPaused();
 
 async function scan() {
@@ -135,7 +166,8 @@ async function scan() {
     for (const name of fs.readdirSync(dir)) {
       if (!active()) break;
       const file = path.join(dir, name);
-      if (!VIDEO_EXT.has(path.extname(name).toLowerCase())) continue;
+      const ext = path.extname(name).toLowerCase();
+      if (!MEDIA_EXT.has(ext)) continue;
       let st;
       try { st = fs.statSync(file); } catch { continue; }
       if (!st.isFile() || alreadySent(name, st.size)) continue;
@@ -144,7 +176,7 @@ async function scan() {
       lastSize.set(name, st.size);
       if (!st.size || prev !== st.size || now - st.mtimeMs < SETTLE_MS) continue;
       try {
-        await takeIn(file);
+        if (IMAGE_EXT.has(ext)) await takeInImage(file); else await takeIn(file);
         sent++;
         if (!moveTo(file, 'Sent')) store.markVideoImported(`${name}|${st.size}`);
       } catch (e) {
@@ -174,7 +206,7 @@ const alreadySent = (name, size) => store.isVideoImported(`${name}|${size}`);
 function tell(sent, failed) {
   if (!Notification.isSupported()) return;
   const parts = [];
-  if (sent) parts.push(`${sent} video${sent === 1 ? '' : 's'} sent to Jax. The AI checks ${sent === 1 ? 'it' : 'them'} next.`);
+  if (sent) parts.push(`${sent} item${sent === 1 ? '' : 's'} sent to Jax. The AI checks ${sent === 1 ? 'it' : 'them'} next.`);
   if (failed) parts.push(`${failed} couldn't be read. ${failed === 1 ? 'It is' : 'They are'} in the "Not sent" folder.`);
   new Notification({ title: 'Brantvale Jax', body: parts.join(' ') }).show();
 }
@@ -182,9 +214,9 @@ function tell(sent, failed) {
 // Tray: pick videos from anywhere; they are copied into the folder and sent.
 async function addVideos() {
   const { canceled, filePaths } = await dialog.showOpenDialog({
-    title: 'Add videos to Jax',
+    title: 'Add photos or videos to Jax',
     properties: ['openFile', 'multiSelections'],
-    filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'm4v'] }],
+    filters: [{ name: 'Photos & videos', extensions: ['jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'mp4', 'mov', 'm4v'] }],
   });
   if (canceled || !filePaths.length) return;
   const dir = folder();

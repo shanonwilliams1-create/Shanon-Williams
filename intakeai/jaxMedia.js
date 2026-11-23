@@ -22,21 +22,33 @@
 // Nobody at Brantvale views the files; only these automated checks touch them.
 
 import { spawn } from 'child_process';
+import JSZip from 'jszip';
 import exifr from 'exifr';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile } from 'fs/promises';
+import { createReadStream } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { familyCountsAt } from './jaxFamily.js';
-import { audit, isHealthMedia, isHealthSample, open, openBytes, seal, sealBytes } from './jaxSecure.js';
+import { audit, isHealthMedia, isHealthSample, open, openBytes, openFile, seal, sealBytes, sealToFile } from './jaxSecure.js';
 
 const SAMPLE_KINDS = new Set(['location', 'steps', 'motion', 'wearable_heart_rate', 'wearable_steps', 'wearable_sleep']);
 const MEDIA_KINDS = new Set(['microphone', 'sleep_sounds', 'photo', 'video', 'gallery_photo', 'gallery_video']);
 const MEDIA_MIME = /^(audio\/(mp4|m4a|aac|mpeg|3gpp)|image\/(jpeg|png|webp)|video\/(mp4|3gpp|quicktime))$/;
 const IMAGE_KINDS = new Set(['photo', 'gallery_photo']);
 const VIDEO_KINDS = new Set(['video', 'gallery_video']);
-const MAX_MEDIA_BYTES = 80 * 1024 * 1024;
-export const FILTER_MODEL = 'claude-opus-5-5';
+const MAX_MEDIA_BYTES = 150 * 1024 * 1024;
+// Large files (long videos) stream to a disk Volume instead of memory/Postgres.
+const MAX_STREAM_BYTES = 8 * 1024 * 1024 * 1024; // 8 GB per streamed file
+const VOLUME_DIR = process.env.RAILWAY_VOLUME_MOUNT_PATH || process.env.JAX_MEDIA_DIR || '/data';
+const MEDIA_DIR = join(VOLUME_DIR, 'jax-media');
+async function ensureMediaDir() {
+  try { await mkdir(MEDIA_DIR, { recursive: true }); return true; }
+  catch (e) { console.error('[jax] media Volume not available at', MEDIA_DIR, '-', e.message); return false; }
+}
+// Safety-check model. Cheap by default so a small budget clears far more items;
+// override with JAX_FILTER_MODEL to use the sharp (pricier) model before a sale.
+export const FILTER_MODEL = process.env.JAX_FILTER_MODEL || 'claude-haiku-5-5';
 
 export async function ensureJaxMediaTables(pool) {
   if (!pool) return;
@@ -83,6 +95,10 @@ export async function ensureJaxMediaTables(pool) {
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS consent_override_kids INTEGER; -- children with a verified parent, after a release
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS redacted BOOLEAN NOT NULL DEFAULT FALSE; -- visitors blacked out, sound removed
       ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS owner_note_enc BYTEA; -- family's "the AI got it wrong" note, used on the re-check
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS value_tier TEXT;  -- AI's value rating: 'high' (rare/odd/unusual), 'normal', or 'low' (common). Weights the estimate. Set by the agent runner.
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS value_reason TEXT; -- one line on WHY it's rated that way
+      ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS file_path TEXT;    -- large files (long videos) live on the disk Volume, not in the bytes column
+      ALTER TABLE jax_media ALTER COLUMN size_bytes TYPE BIGINT;        -- files can exceed 2GB (INTEGER max)
       -- Every "the AI got it wrong" note, kept so the filter can be improved.
       CREATE TABLE IF NOT EXISTS jax_filter_feedback (
         id          BIGSERIAL PRIMARY KEY,
@@ -95,6 +111,11 @@ export async function ensureJaxMediaTables(pool) {
       );
       CREATE INDEX IF NOT EXISTS idx_jax_filter_feedback_item ON jax_filter_feedback(device_id, media_id);
     `);
+    // Run the columns the Volume uploader needs as their OWN statements, so a
+    // hiccup in the big block above can't leave them missing (that would make
+    // big-video inserts fail with a generic "Server error").
+    await pool.query(`ALTER TABLE jax_media ADD COLUMN IF NOT EXISTS file_path TEXT`).catch(e => console.error('[jax] add file_path:', e.message));
+    await pool.query(`ALTER TABLE jax_media ALTER COLUMN size_bytes TYPE BIGINT`).catch(e => console.error('[jax] widen size_bytes:', e.message));
     // Encrypt anything stored before encryption was added.
     const { rows: s1 } = await pool.query(`SELECT device_id, sample_id, data FROM jax_samples WHERE data IS NOT NULL AND data_enc IS NULL`);
     for (const r of s1) await pool.query(`UPDATE jax_samples SET data_enc=$3, data=NULL WHERE device_id=$1 AND sample_id=$2`, [r.device_id, r.sample_id, seal(r.data)]);
@@ -434,6 +455,25 @@ async function collectBatches(pool, client) {
 }
 
 let filtering = false;
+// During a bulk upload we want to just store files fast, not grind the AI
+// filter on each one (that churns memory + DB and makes later uploads fail).
+// Track the last upload and only let the filter run once uploads go quiet.
+let lastUploadAt = 0;
+let filterTimer = null;
+const UPLOAD_QUIET_MS = 15000;
+export function noteUpload() { lastUploadAt = Date.now(); }
+function uploadsBusy() { return Date.now() - lastUploadAt < UPLOAD_QUIET_MS; }
+// Run the filter ~UPLOAD_QUIET_MS after uploads stop, coalescing a whole batch
+// into one run instead of one run per file.
+function scheduleFilter(getPool) {
+  if (filterTimer) return;
+  filterTimer = setTimeout(function tick() {
+    if (uploadsBusy()) { filterTimer = setTimeout(tick, UPLOAD_QUIET_MS); return; }
+    filterTimer = null;
+    filterPending(getPool()).catch(e => console.error('[jax] filter', e.message));
+  }, UPLOAD_QUIET_MS);
+  if (filterTimer.unref) filterTimer.unref();
+}
 async function filterPending(pool) {
   if (filtering || !pool) return;
   filtering = true;
@@ -443,7 +483,7 @@ async function filterPending(pool) {
     if (BATCH()) await collectBatches(pool, client);
     const { rows } = await pool.query(
       `SELECT device_id, media_id, kind, mime, bytes, encrypted, metadata_stripped, recorded_at, consent_override_size, consent_override_kids, owner_note_enc FROM jax_media
-       WHERE status='pending' AND filter_batch IS NULL AND filter_tries < 5 ORDER BY received_at LIMIT ${BATCH() ? 20 : 3}`
+       WHERE status='pending' AND filter_batch IS NULL AND filter_tries < 5 AND file_path IS NULL ORDER BY received_at LIMIT ${BATCH() ? 20 : 3}`
     );
     const toBatch = [];
     for (const item of rows) {
@@ -492,7 +532,704 @@ async function filterPending(pool) {
 
 // ── Routes ─────────────────────────────────────────────────────────────────
 
-export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeMatches }) {
+// Self-contained owner upload page — works in any browser (incl. the iPhone),
+// no app needed. The owner types their code; files go straight into Jax and
+// through the same AI filter. For the owner's OWN material (they have consented).
+const UPLOAD_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — Upload</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(18px,env(safe-area-inset-left)) 18px 60px}
+  .card{max-width:560px;margin:24px auto;background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:22px}
+  h1{font-size:1.5rem;margin:0 0 6px;color:#103D3A}
+  p{color:#566562;line-height:1.5}
+  label{display:block;font-weight:700;margin:16px 0 6px}
+  input[type=password],input[type=file]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  button{margin-top:18px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  #log{margin-top:16px;font-size:14px}
+  #log div{padding:3px 0}
+  .ok{color:#1f7a3d;font-weight:700}
+  .err{color:#9a1c1c}
+</style></head><body>
+<div class="card">
+  <h1>Send photos &amp; videos to Jax</h1>
+  <p>Pick from this device and they go straight in. Photos and short clips go through the safety check; big videos stream to storage. Up to 8 GB each.</p>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="owner code">
+  <label for="files">Photos &amp; videos</label>
+  <input id="files" type="file" accept="image/*,video/*" multiple>
+  <button id="go">Send to Jax</button>
+  <div id="log"></div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),filesEl=document.getElementById('files'),log=document.getElementById('log'),MAX=8*1024*1024*1024,STREAM_THRESHOLD=120*1024*1024,CHUNK=5*1024*1024;
+function line(t,s){var p=document.createElement('div');p.textContent=t;if(s===true)p.className='ok';if(s===false)p.className='err';log.appendChild(p);return p;}
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
+document.getElementById('go').onclick=async function(){
+  log.innerHTML='';
+  var code=codeEl.value.trim();
+  if(!code){line('Enter your code first.',false);return;}
+  var files=filesEl.files;
+  if(!files.length){line('Pick some photos or videos.',false);return;}
+  var ok=0,bad=0;
+  function mediaId(i){return 'web-'+Date.now()+'-'+i+'-'+Math.random().toString(36).slice(2,8);}
+  // Small files: one POST (through the safety check, stored in the database).
+  async function sendSmall(f,i){
+    var isImg=f.type.indexOf('image/')===0;
+    var headers={'Content-Type':f.type,'X-Jax-Upload-Code':code,
+      'X-Jax-Media-Kind':isImg?'gallery_photo':'gallery_video',
+      'X-Jax-Media-Id':mediaId(i),'X-Jax-Recorded-At':String(f.lastModified||Date.now())};
+    var msg='failed';
+    for(var a=1;a<=5;a++){
+      try{
+        var r=await fetch('/api/jax/web-upload',{method:'POST',headers:headers,body:f});
+        if(r.ok)return{ok:true};
+        var j=await r.json().catch(function(){return{};});
+        msg=(j.error||('status '+r.status));
+        if(r.status>=400&&r.status<500)return{ok:false,msg:msg};
+      }catch(e){msg=''+e;}
+      if(a<5){line('   busy, retrying '+f.name+'\\u2026');await sleep(a*2000);}
+    }
+    return{ok:false,msg:msg};
+  }
+  // Big files: send in 5MB chunks with a live % so you can watch it climb, and
+  // a dropped connection only costs one chunk (that chunk retries).
+  async function sendBig(f,i,prog){
+    var isImg=f.type.indexOf('image/')===0, id=mediaId(i);
+    var total=Math.max(1,Math.ceil(f.size/CHUNK));
+    var base={'Content-Type':'application/octet-stream','X-Jax-Upload-Code':code,
+      'X-Jax-Media-Id':id,'X-Jax-Media-Kind':isImg?'gallery_photo':'gallery_video',
+      'X-Jax-Media-Mime':f.type,'X-Jax-Recorded-At':String(f.lastModified||Date.now())};
+    for(var ci=0;ci<total;ci++){
+      var blob=f.slice(ci*CHUNK,Math.min((ci+1)*CHUNK,f.size)), last=(ci===total-1), done=false, msg='failed';
+      for(var a=1;a<=6 && !done;a++){
+        try{
+          var h=Object.assign({},base,{'X-Jax-Chunk-Index':String(ci),'X-Jax-Chunk-Last':last?'1':'0'});
+          var r=await fetch('/api/jax/web-upload-chunk',{method:'POST',headers:h,body:blob});
+          if(r.ok){done=true;break;}
+          var j=await r.json().catch(function(){return{};});
+          msg=(j.error||('status '+r.status));
+          if(r.status>=400&&r.status<500)return{ok:false,msg:msg};
+        }catch(e){msg=''+e;}
+        if(a<6)await sleep(a*1500);
+      }
+      if(!done)return{ok:false,msg:msg};
+      prog.textContent='   '+f.name+' — '+Math.round(((ci+1)/total)*100)+'%'+(last?' (saving\\u2026)':'');
+    }
+    return{ok:true};
+  }
+  for(var i=0;i<files.length;i++){
+    var f=files[i],isImg=f.type.indexOf('image/')===0,isVid=f.type.indexOf('video/')===0;
+    if(!isImg&&!isVid){line('Skipped '+f.name+' (not a photo or video)',false);bad++;continue;}
+    if(f.size>MAX){line('Skipped '+f.name+' (over 8 GB)',false);bad++;continue;}
+    var big=f.size>STREAM_THRESHOLD;
+    var head=line((big?'Sending (large) ':'Sending ')+f.name+'\\u2026');
+    try{
+      var res=big?await sendBig(f,i,head):await sendSmall(f,i);
+      if(res.ok){ok++;head.textContent='\\u2713 Sent '+f.name;head.className='ok';}
+      else{bad++;head.textContent='\\u2717 '+f.name+': '+res.msg;head.className='err';}
+    }catch(e){bad++;head.textContent='\\u2717 '+f.name+': '+e;head.className='err';}
+    await sleep(250);
+  }
+  line('Done. '+ok+' sent'+(bad?(', '+bad+' failed'):'')+'. The AI checks them next.',true);
+};
+</script></body></html>`;
+
+// Rough ESTIMATE value per kept item, in cents (matches jaxWorkup.js).
+// Rare/odd items weigh more. This is a guess to motivate — NOT money earned.
+const WEB_VALUE = { photo: 25, clip: 60 };
+const WEB_TIER_WEIGHT = { high: 3, normal: 1, low: 0.3 };
+
+// "My words" — your own authored content together: writings, answers, voice
+// transcripts. The clean, owned stuff, in one readable view.
+const MINE_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — My words</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(16px,env(safe-area-inset-left)) 16px 60px}
+  .wrap{max-width:720px;margin:0 auto}
+  h1{font-size:1.6rem;margin:16px 0 4px;color:#103D3A}
+  h2{font-size:1.15rem;color:#103D3A;margin:28px 0 10px;border-bottom:1px solid #E4DDCE;padding-bottom:6px}
+  p{color:#566562;line-height:1.5}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  button{margin-top:14px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  .item{background:#fff;border:1px solid #E4DDCE;border-radius:12px;padding:14px 16px;margin:10px 0;line-height:1.55;white-space:pre-wrap}
+  .meta{color:#9aa3a0;font-size:.78rem;margin-top:8px}
+  .q{font-weight:700;color:#103D3A}
+  .a{margin-top:4px}
+  .count{color:#566562;font-size:.9rem}
+  .err{color:#9a1c1c;font-weight:700;margin-top:12px}
+  #out{display:none;margin-top:8px}
+  .empty{color:#9aa3a0;font-style:italic}
+</style></head><body><div class="wrap">
+  <h1>My words</h1>
+  <p>Your own stuff together &mdash; what you wrote, what you answered, and your voice. The clean, owned data.</p>
+  <input id="code" type="password" autocomplete="off" placeholder="your code">
+  <button id="go">Show my words</button>
+  <div id="err" class="err" style="display:none"></div>
+  <div id="out">
+    <div class="count" id="count"></div>
+    <h2>Writings &amp; talk (<span id="wn">0</span>)</h2><div id="writings"></div>
+    <h2>Voice (<span id="vn">0</span>)</h2><div id="voice"></div>
+    <h2>Answered questions (<span id="an">0</span>)</h2><div id="answers"></div>
+  </div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),err=document.getElementById('err'),out=document.getElementById('out');
+function esc(t){var d=document.createElement('div');d.textContent=(t==null?'':String(t));return d.innerHTML;}
+function when(s){ if(!s)return ''; try{return new Date(s).toLocaleDateString();}catch(e){return '';} }
+document.getElementById('go').onclick=async function(){
+  err.style.display='none';out.style.display='none';
+  var code=codeEl.value.trim();
+  if(!code){err.textContent='Enter your code first.';err.style.display='block';return;}
+  try{
+    var r=await fetch('/api/jax/web-set?code='+encodeURIComponent(code));
+    if(!r.ok){var t=await r.text();err.textContent='Error '+r.status+': '+t;err.style.display='block';return;}
+    var j=await r.json();
+    var w=j.writings||[],v=j.voice||[],a=j.answers||[];
+    document.getElementById('wn').textContent=w.length;
+    document.getElementById('vn').textContent=v.length;
+    document.getElementById('an').textContent=a.length;
+    document.getElementById('count').textContent=(w.length+v.length+a.length)+' pieces of your own content.';
+    document.getElementById('writings').innerHTML=w.length?w.map(function(x){return '<div class="item">'+esc(x.text)+'<div class="meta">'+(x.chars||'')+' characters \\u00b7 '+when(x.at)+'</div></div>';}).join(''):'<div class="empty">Nothing written yet.</div>';
+    document.getElementById('voice').innerHTML=v.length?v.map(function(x){var tr=x.transcript?(typeof x.transcript==='string'?x.transcript:(x.transcript.text||JSON.stringify(x.transcript))):null;return '<div class="item">'+(tr?esc(tr):'<span class="empty">(recorded \\u2014 transcript not ready yet)</span>')+'<div class="meta">voice \\u00b7 '+Math.round((x.bytes||0)/1024)+' KB \\u00b7 '+when(x.at)+'</div></div>';}).join(''):'<div class="empty">No voice recordings yet.</div>';
+    document.getElementById('answers').innerHTML=a.length?a.map(function(x){var ans=x.answer;if(ans&&typeof ans==='object')ans=(ans.answer||ans.text||JSON.stringify(ans));return '<div class="item"><div class="q">'+esc(x.topic||x.question_id||'Question')+'</div><div class="a">'+esc(ans)+'</div><div class="meta">'+when(x.at)+'</div></div>';}).join(''):'<div class="empty">No answered questions yet.</div>';
+    out.style.display='block';
+  }catch(e){err.textContent=''+e;err.style.display='block';}
+};
+</script></body></html>`;
+
+// Self-contained "see your data" page — type the owner code, see totals and an
+// estimated worth of everything sent in through the web uploader.
+const DATA_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — Your data</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(18px,env(safe-area-inset-left)) 18px 60px}
+  .card{max-width:560px;margin:24px auto;background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:22px}
+  h1{font-size:1.5rem;margin:0 0 6px;color:#103D3A}
+  p{color:#566562;line-height:1.5}
+  label{display:block;font-weight:700;margin:16px 0 6px}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  button{margin-top:18px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  .big{font-size:2.6rem;font-weight:800;color:#103D3A;margin:6px 0 0}
+  .sub{color:#566562;font-size:.9rem;margin:2px 0 0}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
+  .tile{background:#F4F0E6;border:1px solid #E4DDCE;border-radius:12px;padding:12px}
+  .tile .n{font-size:1.5rem;font-weight:800;color:#103D3A}
+  .tile .l{font-size:.82rem;color:#566562}
+  .note{margin-top:16px;font-size:.82rem;color:#7a857f;line-height:1.45}
+  .err{color:#9a1c1c;font-weight:700;margin-top:12px}
+  #out{display:none;margin-top:8px}
+</style></head><body>
+<div class="card">
+  <h1>Your data &amp; what it&rsquo;s worth</h1>
+  <p>Type your code to see everything you&rsquo;ve sent in and an estimated value.</p>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="owner code">
+  <button id="go">Show my data</button>
+  <div id="err" class="err" style="display:none"></div>
+  <div id="out">
+    <div class="big" id="dollars">$0.00</div>
+    <div class="sub">estimated &mdash; not money earned yet</div>
+    <div class="grid" id="tiles"></div>
+    <div class="note">This is an <b>estimate</b>, a rough guess to show momentum &mdash; nothing has sold yet. When data sells, you get half of what&rsquo;s left after costs. &ldquo;Checking&rdquo; items are still going through the safety check; &ldquo;blocked&rdquo; were held back by it.</div>
+  </div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),err=document.getElementById('err'),out=document.getElementById('out');
+function tile(n,l){return '<div class="tile"><div class="n">'+n+'</div><div class="l">'+l+'</div></div>';}
+document.getElementById('go').onclick=async function(){
+  err.style.display='none';out.style.display='none';
+  var code=codeEl.value.trim();
+  if(!code){err.textContent='Enter your code first.';err.style.display='block';return;}
+  try{
+    var r=await fetch('/api/jax/web-data',{method:'POST',headers:{'X-Jax-Upload-Code':code}});
+    var j=await r.json();
+    if(!r.ok){err.textContent=j.error||('Error '+r.status);err.style.display='block';return;}
+    document.getElementById('dollars').textContent='$'+Number(j.dollars||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+    var c=j.counts||{};
+    document.getElementById('tiles').innerHTML=
+      tile(j.total||0,'Total sent in')+
+      tile(c.clean||0,'In &amp; counted')+
+      tile(c.pending||0,'Checking')+
+      tile(c.blocked||0,'Blocked by safety')+
+      tile(c.photos||0,'Photos')+
+      tile(c.videos||0,'Videos')+
+      tile(c.high||0,'Rare / high value')+
+      tile(c.low||0,'Common / low value');
+    out.style.display='block';
+  }catch(e){err.textContent=''+e;err.style.display='block';}
+};
+</script></body></html>`;
+
+// Self-contained "everything on the server" overview — per device, with sizes.
+// Answers "where did it all go" and "how much storage do we need".
+const OVERVIEW_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — Everything stored</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(18px,env(safe-area-inset-left)) 18px 60px}
+  .card{max-width:620px;margin:24px auto;background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:22px}
+  h1{font-size:1.5rem;margin:0 0 6px;color:#103D3A}
+  p{color:#566562;line-height:1.5}
+  label{display:block;font-weight:700;margin:16px 0 6px}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  button{margin-top:18px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  .big{font-size:2.4rem;font-weight:800;color:#103D3A;margin:6px 0 0}
+  .sub{color:#566562;font-size:.9rem}
+  table{width:100%;border-collapse:collapse;margin-top:16px;font-size:.9rem}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #EDE7D9}
+  th{color:#566562;font-weight:700}
+  td.n,th.n{text-align:right}
+  .err{color:#9a1c1c;font-weight:700;margin-top:12px}
+  #out{display:none;margin-top:8px}
+</style></head><body>
+<div class="card">
+  <h1>Everything stored on the server</h1>
+  <p>Type your code to see every device, what it sent in, and how much space it&rsquo;s using &mdash; so we know where your recordings went and how big a Volume to buy.</p>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="owner code">
+  <button id="go">Show everything</button>
+  <div id="err" class="err" style="display:none"></div>
+  <div id="out">
+    <div class="big" id="totalgb">0 GB</div>
+    <div class="sub" id="totalitems">0 items total</div>
+    <table id="tbl"><thead><tr><th>Device</th><th class="n">Items</th><th class="n">Photos</th><th class="n">Videos</th><th class="n">Audio</th><th class="n">Size</th></tr></thead><tbody></tbody></table>
+    <p class="sub" id="hint" style="margin-top:14px"></p>
+  </div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),err=document.getElementById('err'),out=document.getElementById('out');
+function fmtSize(mb){return mb>=1024?((mb/1024).toFixed(1)+' GB'):(mb+' MB');}
+document.getElementById('go').onclick=async function(){
+  err.style.display='none';out.style.display='none';
+  var code=codeEl.value.trim();
+  if(!code){err.textContent='Enter your code first.';err.style.display='block';return;}
+  try{
+    var r=await fetch('/api/jax/web-overview',{method:'POST',headers:{'X-Jax-Upload-Code':code}});
+    var j=await r.json();
+    if(!r.ok){err.textContent=j.error||('Error '+r.status);err.style.display='block';return;}
+    document.getElementById('totalgb').textContent=(j.totalGB||0)+' GB';
+    document.getElementById('totalitems').textContent=(j.totalItems||0)+' items total  \\u00b7  '+fmtSize(j.totalMB||0);
+    var tb=document.querySelector('#tbl tbody');tb.innerHTML='';
+    (j.devices||[]).forEach(function(d){
+      var tr=document.createElement('tr');
+      tr.innerHTML='<td>'+d.device+'</td><td class="n">'+d.items+'</td><td class="n">'+d.photos+'</td><td class="n">'+d.videos+'</td><td class="n">'+d.audio+'</td><td class="n">'+fmtSize(d.mb)+'</td>';
+      tb.appendChild(tr);
+    });
+    var gb=j.totalGB||0;
+    document.getElementById('hint').textContent='That '+gb+' GB is what\\u2019s on the server now. Buy a Volume a bit bigger than this plus room to grow. If your phone videos aren\\u2019t showing here, they never uploaded \\u2014 they\\u2019re still on the phone.';
+    out.style.display='block';
+  }catch(e){err.textContent=''+e;err.style.display='block';}
+};
+</script></body></html>`;
+
+// Self-contained "download your set" page — type the owner code, get a ZIP:
+// a full manifest of everything + the actual photo files (capped for safety).
+const EXPORT_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — Download your set</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(18px,env(safe-area-inset-left)) 18px 60px}
+  .card{max-width:560px;margin:24px auto;background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:22px}
+  h1{font-size:1.5rem;margin:0 0 6px;color:#103D3A}
+  p{color:#566562;line-height:1.5}
+  label{display:block;font-weight:700;margin:16px 0 6px}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  button{margin-top:18px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  .note{margin-top:16px;font-size:.82rem;color:#7a857f;line-height:1.45}
+  .err{color:#9a1c1c;font-weight:700;margin-top:12px}
+  .ok{color:#1f7a3d;font-weight:700;margin-top:12px}
+</style></head><body>
+<div class="card">
+  <h1>Download your set</h1>
+  <p>Get a ZIP: a <b>manifest</b> listing everything you&rsquo;ve put in (your data card), plus the actual photo files bundled in. This is your dataset, in your hands.</p>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="owner code">
+  <button id="go">Build &amp; download my set (.zip)</button>
+  <button id="goj" style="margin-top:10px;background:#fff;color:#103D3A;border:1px solid #103D3A">Download as plain file (.json) &mdash; no zip</button>
+  <div id="msg"></div>
+  <div class="note">Your set is the manifest, the AI write-ups, your writings, voice transcripts and answers. If antivirus (like McAfee) blocks the <b>.zip</b>, use the <b>.json</b> button &mdash; it rarely gets blocked. This is <b>your own copy</b>; selling is a separate step.</div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),msg=document.getElementById('msg');
+document.getElementById('go').onclick=function(){
+  msg.className='';msg.textContent='';
+  var code=codeEl.value.trim();
+  if(!code){msg.className='err';msg.textContent='Enter your code first.';return;}
+  // Direct download straight from the server (most reliable) — the browser saves
+  // the streamed file itself, no blob to choke on.
+  var url='/api/jax/web-export?code='+encodeURIComponent(code);
+  var a=document.createElement('a');a.href=url;a.download='brantvale-jax-set.zip';document.body.appendChild(a);a.click();a.remove();
+  msg.className='ok';msg.textContent='Downloading your set\\u2026 check your Downloads folder. If nothing lands, click this: ';
+  var dl=document.createElement('a');dl.href=url;dl.setAttribute('download','brantvale-jax-set.zip');dl.textContent='Download set';dl.style.cssText='display:inline-block;margin-top:8px;color:#103D3A;font-weight:800;text-decoration:underline';
+  msg.appendChild(document.createElement('br'));msg.appendChild(dl);
+};
+document.getElementById('goj').onclick=function(){
+  msg.className='';msg.textContent='';
+  var code=codeEl.value.trim();
+  if(!code){msg.className='err';msg.textContent='Enter your code first.';return;}
+  var url='/api/jax/web-set?code='+encodeURIComponent(code);
+  var a=document.createElement('a');a.href=url;a.download='brantvale-jax-set.json';document.body.appendChild(a);a.click();a.remove();
+  msg.className='ok';msg.textContent='Downloading your set as a plain file\\u2026 check Downloads. If nothing lands, click this: ';
+  var dl=document.createElement('a');dl.href=url;dl.setAttribute('download','brantvale-jax-set.json');dl.textContent='Download set (.json)';dl.style.cssText='display:inline-block;margin-top:8px;color:#103D3A;font-weight:800;text-decoration:underline';
+  msg.appendChild(document.createElement('br'));msg.appendChild(dl);
+};
+</script></body></html>`;
+
+// "Write/talk to Jax" page — the owner types, or taps the keyboard mic and
+// talks (jokes, stories, anything). Original owned text = clean training data.
+const WRITE_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — Write</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(18px,env(safe-area-inset-left)) 18px 60px}
+  .card{max-width:560px;margin:24px auto;background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:22px}
+  h1{font-size:1.5rem;margin:0 0 6px;color:#103D3A}
+  p{color:#566562;line-height:1.5}
+  label{display:block;font-weight:700;margin:16px 0 6px}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  textarea{width:100%;box-sizing:border-box;font-size:17px;line-height:1.5;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff;min-height:240px;resize:vertical}
+  button{margin-top:16px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  #msg{margin-top:14px;font-weight:700}
+  .ok{color:#1f7a3d}.err{color:#9a1c1c}
+  .tip{background:#F4F0E6;border:1px solid #E4DDCE;border-radius:10px;padding:12px;font-size:.9rem;color:#566562;margin-top:12px}
+  .count{color:#7a857f;font-size:.85rem;margin-top:10px}
+</style></head><body>
+<div class="card">
+  <h1>Talk or write to Jax</h1>
+  <p>Jokes, stories, whatever you want to say. It&rsquo;s <b>your</b> words, so it&rsquo;s clean data.</p>
+  <div class="tip">Don&rsquo;t want to type? Tap the box, then tap the <b>microphone</b> on your keyboard and just talk. Spelling and missed words don&rsquo;t matter &mdash; real, natural writing is the valuable part. Don&rsquo;t clean it up.</div>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="owner code">
+  <label for="text">Say it</label>
+  <textarea id="text" placeholder="Tell a joke, a story, anything on your mind&hellip;"></textarea>
+  <button id="go">Save to Jax</button>
+  <div id="msg"></div>
+  <div class="count" id="count"></div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),textEl=document.getElementById('text'),msg=document.getElementById('msg'),countEl=document.getElementById('count'),saved=0;
+document.getElementById('go').onclick=async function(){
+  msg.textContent='';msg.className='';
+  var code=codeEl.value.trim(), text=textEl.value.trim();
+  if(!code){msg.textContent='Enter your code first.';msg.className='err';return;}
+  if(!text){msg.textContent='Write or say something first.';msg.className='err';return;}
+  try{
+    var r=await fetch('/api/jax/web-write',{method:'POST',headers:{'Content-Type':'application/json','X-Jax-Upload-Code':code},body:JSON.stringify({text:text})});
+    var j=await r.json();
+    if(!r.ok){msg.textContent=j.error||('Error '+r.status);msg.className='err';return;}
+    saved++;msg.textContent='\\u2713 Saved ('+(j.chars||text.length)+' characters)';msg.className='ok';
+    textEl.value='';countEl.textContent=saved+' saved this session. Keep going \\u2014 add another.';
+    textEl.focus();
+  }catch(e){msg.textContent=''+e;msg.className='err';}
+};
+</script></body></html>`;
+
+// "About me" — the owner's own facts about themselves (conditions, background,
+// anything). Self-reported ground truth that attaches to their data and that
+// the agents reason from. The owner controls what goes in.
+const PROFILE_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — About me</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(18px,env(safe-area-inset-left)) 18px 60px}
+  .card{max-width:560px;margin:24px auto;background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:22px}
+  h1{font-size:1.5rem;margin:0 0 6px;color:#103D3A}
+  p{color:#566562;line-height:1.5}
+  label{display:block;font-weight:700;margin:16px 0 6px}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  textarea{width:100%;box-sizing:border-box;font-size:17px;line-height:1.5;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff;min-height:200px;resize:vertical}
+  button{margin-top:14px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  button.sec{background:#fff;color:#103D3A;border:1px solid #103D3A}
+  #msg{margin-top:14px;font-weight:700}
+  .ok{color:#1f7a3d}.err{color:#9a1c1c}
+  .tip{background:#F4F0E6;border:1px solid #E4DDCE;border-radius:10px;padding:12px;font-size:.9rem;color:#566562;margin-top:12px}
+</style></head><body>
+<div class="card">
+  <h1>About me</h1>
+  <p>Your own facts, in your own words &mdash; this is the <b>truth</b> the agents reason from, not a guess.</p>
+  <div class="tip">Anything you want on the record with your data: age, where you&rsquo;re from, that you&rsquo;re bipolar, that you have a learning disability, your background &mdash; whatever. It travels with your data. You decide what goes in.</div>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="owner code">
+  <button id="open" class="sec">Open my profile</button>
+  <label for="text">About me</label>
+  <textarea id="text" placeholder="e.g. I'm 40-something, from Texas. I'm bipolar and I have a learning disability (dyslexia). ..."></textarea>
+  <button id="save">Save</button>
+  <div id="msg"></div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),textEl=document.getElementById('text'),msg=document.getElementById('msg');
+document.getElementById('open').onclick=async function(){
+  msg.textContent='';msg.className='';
+  var code=codeEl.value.trim(); if(!code){msg.textContent='Enter your code first.';msg.className='err';return;}
+  try{
+    var r=await fetch('/api/jax/web-profile',{headers:{'X-Jax-Upload-Code':code}});
+    var j=await r.json();
+    if(!r.ok){msg.textContent=j.error||('Error '+r.status);msg.className='err';return;}
+    textEl.value=j.text||'';msg.textContent=j.text?'Loaded. Edit and Save.':'Nothing saved yet \\u2014 write it and Save.';msg.className='ok';
+  }catch(e){msg.textContent=''+e;msg.className='err';}
+};
+document.getElementById('save').onclick=async function(){
+  msg.textContent='';msg.className='';
+  var code=codeEl.value.trim(), text=textEl.value.trim();
+  if(!code){msg.textContent='Enter your code first.';msg.className='err';return;}
+  try{
+    var r=await fetch('/api/jax/web-profile',{method:'POST',headers:{'Content-Type':'application/json','X-Jax-Upload-Code':code},body:JSON.stringify({text:text})});
+    var j=await r.json();
+    if(!r.ok){msg.textContent=j.error||('Error '+r.status);msg.className='err';return;}
+    msg.textContent='\\u2713 Saved';msg.className='ok';
+  }catch(e){msg.textContent=''+e;msg.className='err';}
+};
+</script></body></html>`;
+
+// Voice recorder — record your actual voice (not text). Stored as audio and
+// transcribed by the AI. The owner's real voice is rare, valuable data.
+const VOICE_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax — Record voice</title>
+<style>
+  :root{color-scheme:light}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(18px,env(safe-area-inset-left)) 18px 60px}
+  .card{max-width:560px;margin:24px auto;background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:22px}
+  h1{font-size:1.5rem;margin:0 0 6px;color:#103D3A}
+  p{color:#566562;line-height:1.5}
+  label{display:block;font-weight:700;margin:16px 0 6px}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  button{margin-top:16px;width:100%;font-size:18px;font-weight:700;border:none;border-radius:12px;padding:18px;cursor:pointer}
+  #rec{background:#9a1c1c;color:#fff}
+  #rec.recording{background:#c0392b}
+  #timer{text-align:center;font-size:2rem;font-weight:800;color:#103D3A;margin-top:14px;min-height:2.2rem}
+  #msg{margin-top:12px;font-weight:700}
+  .ok{color:#1f7a3d}.err{color:#9a1c1c}
+  .tip{background:#F4F0E6;border:1px solid #E4DDCE;border-radius:10px;padding:12px;font-size:.9rem;color:#566562;margin-top:12px}
+  #log div{padding:3px 0;font-size:14px}
+</style></head><body>
+<div class="card">
+  <h1>Record your voice</h1>
+  <p>Talk &mdash; a joke, a story, anything. This saves your <b>actual voice</b> (the sound), and the AI transcribes it.</p>
+  <div class="tip">Tap <b>Record</b>, allow the microphone, talk, then tap <b>Stop</b>. It saves on its own. Your real voice is rare data &mdash; worth more than text.</div>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="owner code">
+  <div id="timer"></div>
+  <button id="rec">\\u25CF Record</button>
+  <div id="msg"></div>
+  <div id="log"></div>
+</div>
+<script>
+var codeEl=document.getElementById('code'),recBtn=document.getElementById('rec'),msg=document.getElementById('msg'),timerEl=document.getElementById('timer'),log=document.getElementById('log');
+var mr=null,chunks=[],stream=null,t0=0,tick=null,recording=false;
+function line(t,s){var p=document.createElement('div');p.textContent=t;if(s)p.className='ok';log.appendChild(p);}
+function fmt(ms){var s=Math.floor(ms/1000);return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2);}
+recBtn.onclick=async function(){
+  var code=codeEl.value.trim();
+  if(!code){msg.textContent='Enter your code first.';msg.className='err';return;}
+  if(!recording){
+    msg.textContent='';msg.className='';
+    try{ stream=await navigator.mediaDevices.getUserMedia({audio:true}); }
+    catch(e){ msg.textContent='Microphone blocked \\u2014 allow it and try again.';msg.className='err';return; }
+    chunks=[];
+    try{ mr=new MediaRecorder(stream); }catch(e){ msg.textContent='This browser can\\u2019t record. Try Safari/Chrome.';msg.className='err';return; }
+    mr.ondataavailable=function(e){ if(e.data&&e.data.size) chunks.push(e.data); };
+    mr.onstop=async function(){
+      var blob=new Blob(chunks,{type:(mr.mimeType||'audio/mp4')});
+      stream.getTracks().forEach(function(t){t.stop();});
+      if(!blob.size){msg.textContent='Nothing recorded.';msg.className='err';return;}
+      msg.textContent='Saving\\u2026';msg.className='';
+      var id='voice-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
+      try{
+        var r=await fetch('/api/jax/web-voice',{method:'POST',headers:{'Content-Type':blob.type,'X-Jax-Upload-Code':code,'X-Jax-Media-Id':id,'X-Jax-Recorded-At':String(Date.now())},body:blob});
+        var j=await r.json();
+        if(r.ok){msg.textContent='\\u2713 Saved';msg.className='ok';line('\\u2713 Saved a recording ('+Math.round((j.bytes||blob.size)/1024)+' KB)',true);}
+        else{msg.textContent='\\u2717 '+(j.error||('Error '+r.status));msg.className='err';}
+      }catch(e){msg.textContent='\\u2717 '+e;msg.className='err';}
+    };
+    mr.start(); recording=true; t0=Date.now();
+    recBtn.textContent='\\u25A0 Stop'; recBtn.className='recording';
+    tick=setInterval(function(){timerEl.textContent=fmt(Date.now()-t0);},250);
+  } else {
+    recording=false; clearInterval(tick); timerEl.textContent='';
+    recBtn.textContent='\\u25CF Record'; recBtn.className='';
+    try{ mr.stop(); }catch(e){}
+  }
+};
+</script></body></html>`;
+
+// ── One hub: everything on a single page (code once, tabs for each tool) ──────
+const HUB_PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brantvale Jax</title>
+<style>
+  :root{color-scheme:light}
+  *{box-sizing:border-box}
+  body{font-family:-apple-system,system-ui,'Segoe UI',sans-serif;margin:0;background:#FAF6EE;color:#22302E;padding:max(16px,env(safe-area-inset-left)) 16px 60px}
+  .wrap{max-width:600px;margin:0 auto}
+  h1{font-size:1.7rem;margin:18px 0 2px;color:#103D3A}
+  .tag{color:#566562;margin:0 0 14px}
+  input[type=password],textarea,input[type=file]{width:100%;font-size:16px;padding:12px;border:1px solid #E4DDCE;border-radius:10px;background:#fff}
+  textarea{font-size:17px;line-height:1.5;min-height:200px;resize:vertical}
+  label{display:block;font-weight:700;margin:14px 0 6px}
+  .tabs{display:flex;gap:6px;overflow-x:auto;margin:16px 0 10px;-webkit-overflow-scrolling:touch}
+  .tabs button{flex:0 0 auto;background:#EDE7D9;color:#103D3A;border:none;border-radius:999px;padding:10px 16px;font-size:15px;font-weight:700;cursor:pointer}
+  .tabs button.on{background:#103D3A;color:#fff}
+  .card{background:#fff;border:1px solid #E4DDCE;border-radius:16px;padding:20px}
+  .go{margin-top:16px;width:100%;background:#103D3A;color:#fff;font-size:17px;font-weight:700;border:none;border-radius:12px;padding:15px;cursor:pointer}
+  #rec{background:#9a1c1c}#rec.on{background:#c0392b}
+  .sec{display:none}.sec.on{display:block}
+  .tip{background:#F4F0E6;border:1px solid #E4DDCE;border-radius:10px;padding:12px;font-size:.9rem;color:#566562;margin-top:10px}
+  .ok{color:#1f7a3d;font-weight:700}.err{color:#9a1c1c;font-weight:700}
+  .msg{margin-top:12px;font-weight:700}
+  #uplog div,#vlog div{padding:2px 0;font-size:14px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  .tile{background:#F4F0E6;border:1px solid #E4DDCE;border-radius:12px;padding:12px}
+  .tile .n{font-size:1.5rem;font-weight:800;color:#103D3A}.tile .l{font-size:.82rem;color:#566562}
+  #timer{text-align:center;font-size:2rem;font-weight:800;color:#103D3A;min-height:2.2rem}
+</style></head><body><div class="wrap">
+  <h1>Brantvale Jax</h1>
+  <p class="tag">Everything in one place. Enter your code once, then pick a tab.</p>
+  <label for="code">Your code</label>
+  <input id="code" type="password" autocomplete="off" placeholder="your code">
+  <div class="tabs">
+    <button data-t="upload" class="on">Upload</button>
+    <button data-t="voice">Record</button>
+    <button data-t="write">Write</button>
+    <button data-t="me">About me</button>
+    <button data-t="data">My data</button>
+  </div>
+
+  <div class="sec on" id="s-upload"><div class="card">
+    <h3>Photos &amp; videos</h3>
+    <div class="tip">Big videos upload in pieces with a %. Up to 8 GB each.</div>
+    <input id="files" type="file" accept="image/*,video/*" multiple>
+    <button class="go" id="send">Send to Jax</button>
+    <div id="uplog"></div>
+  </div></div>
+
+  <div class="sec" id="s-voice"><div class="card">
+    <h3>Record your voice</h3>
+    <div class="tip">Tap Record, allow the mic, talk, tap Stop. Saves your real voice.</div>
+    <div id="timer"></div>
+    <button class="go" id="rec">\\u25CF Record</button>
+    <div id="vmsg" class="msg"></div><div id="vlog"></div>
+  </div></div>
+
+  <div class="sec" id="s-write"><div class="card">
+    <h3>Talk or write</h3>
+    <div class="tip">Type, or tap the keyboard mic and talk. Jokes, stories, anything. Don&rsquo;t clean it up.</div>
+    <textarea id="wtext" placeholder="Say anything&hellip;"></textarea>
+    <button class="go" id="wsave">Save</button>
+    <div id="wmsg" class="msg"></div>
+  </div></div>
+
+  <div class="sec" id="s-me"><div class="card">
+    <h3>About me</h3>
+    <div class="tip">Your own facts, in your words &mdash; name, where you&rsquo;re from, anything you want on the record. Travels with your data.</div>
+    <button class="go" id="meopen" style="background:#fff;color:#103D3A;border:1px solid #103D3A">Open</button>
+    <textarea id="metext" placeholder="My name is&hellip;"></textarea>
+    <button class="go" id="mesave">Save</button>
+    <div id="memsg" class="msg"></div>
+  </div></div>
+
+  <div class="sec" id="s-data"><div class="card">
+    <h3>My data &amp; value</h3>
+    <button class="go" id="dshow">Show my data</button>
+    <div id="dbig" style="font-size:2.2rem;font-weight:800;color:#103D3A;margin-top:12px;display:none"></div>
+    <div class="grid" id="dtiles"></div>
+    <div id="dmsg" class="msg"></div>
+  </div></div>
+</div>
+<script>
+var CODE=function(){return document.getElementById('code').value.trim();};
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
+document.querySelectorAll('.tabs button').forEach(function(b){b.onclick=function(){
+  document.querySelectorAll('.tabs button').forEach(function(x){x.classList.remove('on');});
+  document.querySelectorAll('.sec').forEach(function(x){x.classList.remove('on');});
+  b.classList.add('on');document.getElementById('s-'+b.dataset.t).classList.add('on');
+};});
+function need(){ if(!CODE()){alert('Enter your code at the top first.');return false;} return true; }
+
+// Upload
+var STREAM_THRESHOLD=120*1024*1024,MAX=8*1024*1024*1024,CHUNK=5*1024*1024;
+function uline(t,cls){var d=document.createElement('div');d.textContent=t;if(cls)d.className=cls;document.getElementById('uplog').appendChild(d);return d;}
+async function sendSmall(f,i){
+  var isImg=f.type.indexOf('image/')===0;
+  var h={'Content-Type':f.type,'X-Jax-Upload-Code':CODE(),'X-Jax-Media-Kind':isImg?'gallery_photo':'gallery_video','X-Jax-Media-Id':'web-'+Date.now()+'-'+i+'-'+Math.random().toString(36).slice(2,8),'X-Jax-Recorded-At':String(f.lastModified||Date.now())};
+  for(var a=1;a<=5;a++){try{var r=await fetch('/api/jax/web-upload',{method:'POST',headers:h,body:f});if(r.ok)return{ok:true};var j=await r.json().catch(function(){return{};});if(r.status>=400&&r.status<500)return{ok:false,msg:j.error||r.status};}catch(e){}if(a<5)await sleep(a*2000);}
+  return{ok:false,msg:'failed'};
+}
+async function sendBig(f,i,prog){
+  var isImg=f.type.indexOf('image/')===0,id='web-'+Date.now()+'-'+i+'-'+Math.random().toString(36).slice(2,8),total=Math.max(1,Math.ceil(f.size/CHUNK));
+  var base={'Content-Type':'application/octet-stream','X-Jax-Upload-Code':CODE(),'X-Jax-Media-Id':id,'X-Jax-Media-Kind':isImg?'gallery_photo':'gallery_video','X-Jax-Media-Mime':f.type,'X-Jax-Recorded-At':String(f.lastModified||Date.now())};
+  for(var ci=0;ci<total;ci++){var blob=f.slice(ci*CHUNK,Math.min((ci+1)*CHUNK,f.size)),last=(ci===total-1),done=false,msg='failed';
+    for(var a=1;a<=6&&!done;a++){try{var h=Object.assign({},base,{'X-Jax-Chunk-Index':String(ci),'X-Jax-Chunk-Last':last?'1':'0'});var r=await fetch('/api/jax/web-upload-chunk',{method:'POST',headers:h,body:blob});if(r.ok){done=true;break;}var j=await r.json().catch(function(){return{};});msg=j.error||('status '+r.status);if(r.status>=400&&r.status<500)return{ok:false,msg:msg};}catch(e){msg=''+e;}if(a<6)await sleep(a*1500);}
+    if(!done)return{ok:false,msg:msg};prog.textContent='   '+f.name+' \\u2014 '+Math.round(((ci+1)/total)*100)+'%'+(last?' (saving\\u2026)':'');}
+  return{ok:true};
+}
+document.getElementById('send').onclick=async function(){
+  if(!need())return;var files=document.getElementById('files').files;if(!files.length){uline('Pick some photos or videos.','err');return;}
+  for(var i=0;i<files.length;i++){var f=files[i],isImg=f.type.indexOf('image/')===0,isVid=f.type.indexOf('video/')===0;
+    if(!isImg&&!isVid){uline('Skipped '+f.name,'err');continue;}
+    if(f.size>MAX){uline('Skipped '+f.name+' (over 8 GB)','err');continue;}
+    var big=f.size>STREAM_THRESHOLD,head=uline((big?'Sending (large) ':'Sending ')+f.name+'\\u2026');
+    try{var res=big?await sendBig(f,i,head):await sendSmall(f,i);if(res.ok){head.textContent='\\u2713 Sent '+f.name;head.className='ok';}else{head.textContent='\\u2717 '+f.name+': '+res.msg;head.className='err';}}catch(e){head.textContent='\\u2717 '+f.name+': '+e;head.className='err';}
+    await sleep(250);}
+};
+
+// Voice
+var mr=null,chunks=[],stream=null,t0=0,tk=null,rON=false;
+document.getElementById('rec').onclick=async function(){
+  if(!need())return;var vmsg=document.getElementById('vmsg'),rb=document.getElementById('rec');
+  if(!rON){vmsg.textContent='';vmsg.className='msg';
+    try{stream=await navigator.mediaDevices.getUserMedia({audio:true});}catch(e){vmsg.textContent='Microphone blocked.';vmsg.className='msg err';return;}
+    chunks=[];try{mr=new MediaRecorder(stream);}catch(e){vmsg.textContent='Can\\u2019t record in this browser.';vmsg.className='msg err';return;}
+    mr.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data);};
+    mr.onstop=async function(){var blob=new Blob(chunks,{type:(mr.mimeType||'audio/mp4')});stream.getTracks().forEach(function(t){t.stop();});if(!blob.size){vmsg.textContent='Nothing recorded.';vmsg.className='msg err';return;}
+      vmsg.textContent='Saving\\u2026';var id='voice-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
+      try{var r=await fetch('/api/jax/web-voice',{method:'POST',headers:{'Content-Type':blob.type,'X-Jax-Upload-Code':CODE(),'X-Jax-Media-Id':id,'X-Jax-Recorded-At':String(Date.now())},body:blob});var j=await r.json();if(r.ok){vmsg.textContent='\\u2713 Saved';vmsg.className='msg ok';var d=document.createElement('div');d.textContent='\\u2713 Recording saved ('+Math.round((j.bytes||blob.size)/1024)+' KB)';d.className='ok';document.getElementById('vlog').appendChild(d);}else{vmsg.textContent='\\u2717 '+(j.error||r.status);vmsg.className='msg err';}}catch(e){vmsg.textContent='\\u2717 '+e;vmsg.className='msg err';}};
+    mr.start();rON=true;t0=Date.now();rb.textContent='\\u25A0 Stop';rb.classList.add('on');tk=setInterval(function(){var s=Math.floor((Date.now()-t0)/1000);document.getElementById('timer').textContent=Math.floor(s/60)+':'+('0'+(s%60)).slice(-2);},250);
+  }else{rON=false;clearInterval(tk);document.getElementById('timer').textContent='';rb.textContent='\\u25CF Record';rb.classList.remove('on');try{mr.stop();}catch(e){}}
+};
+
+// Write
+document.getElementById('wsave').onclick=async function(){
+  if(!need())return;var wmsg=document.getElementById('wmsg'),text=document.getElementById('wtext').value.trim();if(!text){wmsg.textContent='Write or say something first.';wmsg.className='msg err';return;}
+  try{var r=await fetch('/api/jax/web-write',{method:'POST',headers:{'Content-Type':'application/json','X-Jax-Upload-Code':CODE()},body:JSON.stringify({text:text})});var j=await r.json();if(r.ok){wmsg.textContent='\\u2713 Saved ('+(j.chars||text.length)+' characters)';wmsg.className='msg ok';document.getElementById('wtext').value='';}else{wmsg.textContent=j.error||('Error '+r.status);wmsg.className='msg err';}}catch(e){wmsg.textContent=''+e;wmsg.className='msg err';}
+};
+
+// About me
+document.getElementById('meopen').onclick=async function(){
+  if(!need())return;var memsg=document.getElementById('memsg');try{var r=await fetch('/api/jax/web-profile',{headers:{'X-Jax-Upload-Code':CODE()}});var j=await r.json();if(r.ok){document.getElementById('metext').value=j.text||'';memsg.textContent=j.text?'Loaded. Edit and Save.':'Nothing yet \\u2014 write it and Save.';memsg.className='msg ok';}else{memsg.textContent=j.error||('Error '+r.status);memsg.className='msg err';}}catch(e){memsg.textContent=''+e;memsg.className='msg err';}
+};
+document.getElementById('mesave').onclick=async function(){
+  if(!need())return;var memsg=document.getElementById('memsg');try{var r=await fetch('/api/jax/web-profile',{method:'POST',headers:{'Content-Type':'application/json','X-Jax-Upload-Code':CODE()},body:JSON.stringify({text:document.getElementById('metext').value.trim()})});var j=await r.json();if(r.ok){memsg.textContent='\\u2713 Saved';memsg.className='msg ok';}else{memsg.textContent=j.error||('Error '+r.status);memsg.className='msg err';}}catch(e){memsg.textContent=''+e;memsg.className='msg err';}
+};
+
+// My data
+document.getElementById('dshow').onclick=async function(){
+  if(!need())return;var dmsg=document.getElementById('dmsg');try{var r=await fetch('/api/jax/web-data',{method:'POST',headers:{'X-Jax-Upload-Code':CODE()}});var j=await r.json();if(!r.ok){dmsg.textContent=j.error||('Error '+r.status);dmsg.className='msg err';return;}dmsg.textContent='';
+    var big=document.getElementById('dbig');big.style.display='block';big.textContent='$'+Number(j.dollars||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+' est.';
+    var c=j.counts||{};function tile(n,l){return '<div class="tile"><div class="n">'+n+'</div><div class="l">'+l+'</div></div>';}
+    document.getElementById('dtiles').innerHTML=tile(j.total||0,'Total in')+tile(c.clean||0,'Counted')+tile(c.pending||0,'Checking')+tile(c.photos||0,'Photos')+tile(c.videos||0,'Videos')+tile(c.high||0,'High value');
+  }catch(e){dmsg.textContent=''+e;dmsg.className='msg err';}
+};
+</script></body></html>`;
+
+function extForMime(mime) {
+  const m = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
+    'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/3gpp': '3gp',
+    'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/mpeg': 'mp3', 'audio/3gpp': '3gp' };
+  return m[mime] || 'bin';
+}
+
+export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeMatches, adminKey }) {
   const device = makeJaxDeviceAuth({ getPool, ingestKey, codeMatches });
   const wrap = fn => async (req, res) => {
     try { await fn(req, res); } catch (e) { console.error('[jax]', e.message); if (!res.headersSent) res.status(500).json({ error: 'Server error' }); }
@@ -534,8 +1271,9 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
       [d.id, id, kind, mime, req.body.length, sealBytes(req.body), Number.isFinite(at) ? at : Date.now()]
     );
     if (isHealthMedia(kind)) await audit(d.pool, { actor: `device:${d.id}`, action: 'write', dataKind: kind, deviceId: d.id, detail: id });
+    noteUpload();
     res.json({ ok: true });
-    filterPending(getPool()).catch(e => console.error('[jax] filter', e.message));
+    scheduleFilter(getPool);
   }));
 
   // GET /api/jax/media — this device's uploads and their filter status (no file contents).
@@ -549,8 +1287,387 @@ export function registerJaxMediaRoutes(app, express, { getPool, ingestKey, codeM
     res.json({ media: rows });
   }));
 
+  // ── Owner web uploader: send photos/videos from any browser (incl. iPhone) ──
+  const WEB_DEVICE = 'web-upload';
+  const ownerOK = (req, res) => {
+    if (!adminKey || !adminKey()) { res.status(503).json({ error: 'Uploader not set up (no owner key).' }); return false; }
+    if (!codeMatches(req.get('x-jax-upload-code') || '', adminKey())) { res.status(401).json({ error: 'Wrong code.' }); return false; }
+    return true;
+  };
+
+  // The contributor hub (code once, tabs). '/jax' stays the public landing page
+  // (the React "Get paid for your data" page); the hub is at /jax/home and /hub.
+  app.get('/jax/home', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(HUB_PAGE_HTML));
+  app.get('/hub', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(HUB_PAGE_HTML));
+
+  app.get('/jax/upload', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(UPLOAD_PAGE_HTML));
+
+  // Write / talk to Jax: the owner's own words (jokes, stories) — clean text.
+  app.get('/jax/write', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(WRITE_PAGE_HTML));
+  app.post('/api/jax/web-write', express.json({ limit: '2mb' }), wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    const text = String(req.body?.text || '').trim();
+    if (!text) return res.status(400).json({ error: 'Nothing to save.' });
+    if (text.length > 100000) return res.status(400).json({ error: 'Too long — save it in a couple of pieces.' });
+    await pool.query(`CREATE TABLE IF NOT EXISTS jax_writings (id BIGSERIAL PRIMARY KEY, device_id TEXT NOT NULL, kind TEXT, text_enc BYTEA NOT NULL, chars INT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    await pool.query(`INSERT INTO jax_writings (device_id, kind, text_enc, chars) VALUES ($1,$2,$3,$4)`,
+      [WEB_DEVICE, String(req.body?.kind || 'writing').slice(0, 40), seal(text), text.length]);
+    res.json({ ok: true, chars: text.length });
+  }));
+
+  // About me: the owner's self-reported facts (ground truth the agents use).
+  app.get('/jax/me', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(PROFILE_PAGE_HTML));
+  app.get('/api/jax/web-profile', wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    await pool.query(`CREATE TABLE IF NOT EXISTS jax_profile (device_id TEXT PRIMARY KEY, profile_enc BYTEA, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    const { rows } = await pool.query(`SELECT profile_enc FROM jax_profile WHERE device_id=$1`, [WEB_DEVICE]);
+    let text = '';
+    try { if (rows[0]?.profile_enc) text = open(rows[0].profile_enc); } catch { text = ''; }
+    res.json({ text: typeof text === 'string' ? text : '' });
+  }));
+  app.post('/api/jax/web-profile', express.json({ limit: '1mb' }), wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    const text = String(req.body?.text || '').slice(0, 20000);
+    await pool.query(`CREATE TABLE IF NOT EXISTS jax_profile (device_id TEXT PRIMARY KEY, profile_enc BYTEA, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    await pool.query(`INSERT INTO jax_profile (device_id, profile_enc, updated_at) VALUES ($1,$2,NOW())
+      ON CONFLICT (device_id) DO UPDATE SET profile_enc=$2, updated_at=NOW()`, [WEB_DEVICE, seal(text)]);
+    res.json({ ok: true });
+  }));
+
+  // Voice recorder: record actual audio (the owner's real voice), transcribed by the filter.
+  app.get('/jax/voice', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(VOICE_PAGE_HTML));
+  app.post('/api/jax/web-voice', express.raw({ type: () => true, limit: MAX_MEDIA_BYTES }), wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    const id = req.get('x-jax-media-id') || '';
+    const mime = (req.get('content-type') || '').split(';')[0].trim();
+    const at = Number(req.get('x-jax-recorded-at'));
+    if (!/^[\w.-]{1,120}$/.test(id) || !/^audio\//.test(mime) || !Buffer.isBuffer(req.body) || !req.body.length) {
+      return res.status(400).json({ error: 'Bad voice upload.' });
+    }
+    await pool.query(
+      `INSERT INTO jax_media (device_id, media_id, kind, mime, size_bytes, bytes, recorded_at, encrypted)
+       VALUES ($1,$2,'microphone',$3,$4,$5, to_timestamp($6 / 1000.0), TRUE) ON CONFLICT (device_id, media_id) DO NOTHING`,
+      [WEB_DEVICE, id, mime, req.body.length, sealBytes(req.body), Number.isFinite(at) ? at : Date.now()]
+    );
+    noteUpload();
+    res.json({ ok: true, bytes: req.body.length });
+    scheduleFilter(getPool);
+  }));
+
+  app.post('/api/jax/web-upload', express.raw({ type: () => true, limit: MAX_MEDIA_BYTES }), wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    const kind = req.get('x-jax-media-kind');
+    const id = req.get('x-jax-media-id') || '';
+    const mime = (req.get('content-type') || '').split(';')[0].trim();
+    const at = Number(req.get('x-jax-recorded-at'));
+    if (!['gallery_photo', 'gallery_video'].includes(kind) || !/^[\w.-]{1,120}$/.test(id) || !MEDIA_MIME.test(mime) || !Buffer.isBuffer(req.body) || !req.body.length) {
+      return res.status(400).json({ error: 'Bad upload (check the file type or size).' });
+    }
+    await pool.query(
+      `INSERT INTO jax_media (device_id, media_id, kind, mime, size_bytes, bytes, recorded_at, encrypted)
+       VALUES ($1,$2,$3,$4,$5,$6, to_timestamp($7 / 1000.0), TRUE) ON CONFLICT (device_id, media_id) DO NOTHING`,
+      [WEB_DEVICE, id, kind, mime, req.body.length, sealBytes(req.body), Number.isFinite(at) ? at : Date.now()]
+    );
+    noteUpload();
+    res.json({ ok: true });
+    scheduleFilter(getPool);
+  }));
+
+  // Large files (long videos): stream straight to the disk Volume, never into
+  // memory or Postgres. Encrypted on the way to disk. No express.raw here — we
+  // read the raw request stream directly.
+  app.post('/api/jax/web-upload-stream', wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    const kind = req.get('x-jax-media-kind');
+    const id = req.get('x-jax-media-id') || '';
+    const mime = (req.get('content-type') || '').split(';')[0].trim();
+    const at = Number(req.get('x-jax-recorded-at'));
+    const declared = Number(req.get('content-length') || 0);
+    if (!['gallery_photo', 'gallery_video'].includes(kind) || !/^[\w.-]{1,120}$/.test(id) || !MEDIA_MIME.test(mime)) {
+      return res.status(400).json({ error: 'Bad upload (check the file type).' });
+    }
+    if (declared && declared > MAX_STREAM_BYTES) {
+      return res.status(413).json({ error: 'That file is bigger than 8 GB.' });
+    }
+    if (!(await ensureMediaDir())) return res.status(503).json({ error: 'Storage Volume not ready yet.' });
+    const devDir = join(MEDIA_DIR, WEB_DEVICE);
+    await mkdir(devDir, { recursive: true });
+    const filePath = join(devDir, `${id}.enc`);
+    let result;
+    try {
+      result = await sealToFile(req, filePath, MAX_STREAM_BYTES);
+    } catch (e) {
+      await unlink(filePath).catch(() => {});
+      if (e.message === 'too_big') return res.status(413).json({ error: 'That file is bigger than 8 GB.' });
+      console.error('[jax] stream upload', e.message);
+      return res.status(500).json({ error: 'Upload failed partway — try again.' });
+    }
+    if (!result.bytes) {
+      await unlink(filePath).catch(() => {});
+      return res.status(400).json({ error: 'Empty upload.' });
+    }
+    const r = await pool.query(
+      `INSERT INTO jax_media (device_id, media_id, kind, mime, size_bytes, file_path, recorded_at, encrypted)
+       VALUES ($1,$2,$3,$4,$5,$6, to_timestamp($7 / 1000.0), TRUE) ON CONFLICT (device_id, media_id) DO NOTHING`,
+      [WEB_DEVICE, id, kind, mime, result.bytes, filePath, Number.isFinite(at) ? at : Date.now()]
+    );
+    if (!r.rowCount) await unlink(filePath).catch(() => {}); // duplicate id: drop the orphan file
+    noteUpload();
+    res.json({ ok: true, bytes: result.bytes });
+  }));
+
+  // Chunked upload: the browser sends a big video in small pieces (reliable on
+  // phone wifi — a dropped connection only costs one small piece). Pieces are
+  // appended to a .part file on the Volume; the last piece triggers encrypt +
+  // DB insert. This is the path the uploader uses for anything over ~120MB.
+  const CHUNK_MAX = 12 * 1024 * 1024;
+  app.post('/api/jax/web-upload-chunk', express.raw({ type: () => true, limit: CHUNK_MAX }), wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    const id = req.get('x-jax-media-id') || '';
+    const idx = Number(req.get('x-jax-chunk-index'));
+    const last = req.get('x-jax-chunk-last') === '1';
+    const kind = req.get('x-jax-media-kind');
+    const mime = (req.get('x-jax-media-mime') || '').split(';')[0].trim();
+    const at = Number(req.get('x-jax-recorded-at'));
+    if (!['gallery_photo', 'gallery_video'].includes(kind) || !/^[\w.-]{1,120}$/.test(id) || !MEDIA_MIME.test(mime) || !Number.isInteger(idx) || !Buffer.isBuffer(req.body)) {
+      return res.status(400).json({ error: 'Bad chunk.' });
+    }
+    if (!(await ensureMediaDir())) return res.status(503).json({ error: 'Storage Volume not ready yet.' });
+    const tmpDir = join(MEDIA_DIR, 'tmp'); await mkdir(tmpDir, { recursive: true });
+    const partPath = join(tmpDir, `${id}.part`);
+    if (idx === 0) await unlink(partPath).catch(() => {}); // a restart: begin fresh
+    if (req.body.length) await appendFile(partPath, req.body);
+    noteUpload();
+    if (!last) return res.json({ ok: true });
+    // Last piece: encrypt the assembled file onto the Volume, record it, clean up.
+    const devDir = join(MEDIA_DIR, WEB_DEVICE); await mkdir(devDir, { recursive: true });
+    const finalPath = join(devDir, `${id}.enc`);
+    let result;
+    try {
+      result = await sealToFile(createReadStream(partPath), finalPath, MAX_STREAM_BYTES);
+    } catch (e) {
+      await unlink(finalPath).catch(() => {}); await unlink(partPath).catch(() => {});
+      console.error('[jax] chunk finalize', e.message);
+      return res.status(500).json({ error: 'Could not save the video.' });
+    }
+    await unlink(partPath).catch(() => {});
+    if (!result.bytes) { await unlink(finalPath).catch(() => {}); return res.status(400).json({ error: 'Empty video.' }); }
+    let r;
+    try {
+      r = await pool.query(
+        `INSERT INTO jax_media (device_id, media_id, kind, mime, size_bytes, file_path, recorded_at, encrypted)
+         VALUES ($1,$2,$3,$4,$5,$6, to_timestamp($7 / 1000.0), TRUE) ON CONFLICT (device_id, media_id) DO NOTHING`,
+        [WEB_DEVICE, id, kind, mime, result.bytes, finalPath, Number.isFinite(at) ? at : Date.now()]
+      );
+    } catch (e) {
+      await unlink(finalPath).catch(() => {});
+      console.error('[jax] chunk insert', e.message);
+      return res.status(500).json({ error: 'save failed: ' + e.message });
+    }
+    if (!r.rowCount) await unlink(finalPath).catch(() => {});
+    res.json({ ok: true, bytes: result.bytes });
+  }));
+
+  // ── Owner "see your data" page + its totals ──────────────────────────────
+  app.get('/jax/data', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(DATA_PAGE_HTML));
+  app.get('/jax/mine', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(MINE_PAGE_HTML));
+
+  app.post('/api/jax/web-data', wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    const { rows } = await pool.query(
+      `SELECT kind, status, COALESCE(value_tier,'normal') AS tier, COUNT(*)::int AS n
+         FROM jax_media WHERE device_id=$1 GROUP BY 1,2,3`,
+      [WEB_DEVICE]
+    );
+    let total = 0, clean = 0, pending = 0, blocked = 0, photos = 0, videos = 0, high = 0, low = 0, cents = 0;
+    for (const m of rows) {
+      const n = Number(m.n || 0); total += n;
+      const isPhoto = String(m.kind).toLowerCase().includes('photo');
+      if (m.status === 'held' || m.status === 'removed') { blocked += n; continue; }
+      if (m.status === 'pending') { pending += n; continue; }
+      if (m.status === 'clean') {
+        clean += n;
+        if (isPhoto) photos += n; else videos += n;
+        if (m.tier === 'high') high += n; else if (m.tier === 'low') low += n;
+        cents += n * (isPhoto ? WEB_VALUE.photo : WEB_VALUE.clip) * (WEB_TIER_WEIGHT[m.tier] ?? 1);
+      }
+    }
+    res.json({
+      total,
+      cents: Math.round(cents),
+      dollars: Math.round(cents) / 100,
+      counts: { clean, pending, blocked, photos, videos, high, low },
+      note: 'Estimate only — not money earned. When your data sells, you get half of what is left after costs.',
+    });
+  }));
+
+  // ── Owner overview: everything on the server, per device, with sizes ──────
+  app.get('/jax/all', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(OVERVIEW_PAGE_HTML));
+
+  app.post('/api/jax/web-overview', wrap(async (req, res) => {
+    if (!ownerOK(req, res)) return;
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    const { rows } = await pool.query(
+      `SELECT device_id,
+              COUNT(*)::int AS items,
+              COUNT(*) FILTER (WHERE kind ILIKE '%photo%')::int AS photos,
+              COUNT(*) FILTER (WHERE kind ILIKE '%video%')::int AS videos,
+              COUNT(*) FILTER (WHERE kind IN ('microphone','sleep_sounds') OR mime LIKE 'audio/%')::int AS audio,
+              COALESCE(SUM(size_bytes),0)::bigint AS bytes
+         FROM jax_media GROUP BY device_id ORDER BY bytes DESC`
+    );
+    let totalItems = 0, totalBytes = 0;
+    const devices = rows.map(r => {
+      totalItems += Number(r.items); totalBytes += Number(r.bytes);
+      return { device: r.device_id, items: Number(r.items), photos: Number(r.photos), videos: Number(r.videos), audio: Number(r.audio), mb: Math.round(Number(r.bytes) / 1048576) };
+    });
+    res.json({
+      devices, totalItems,
+      totalMB: Math.round(totalBytes / 1048576),
+      totalGB: Math.round(totalBytes / 1073741824 * 10) / 10,
+    });
+  }));
+
+  // ── Owner "download your set" page + ZIP export ──────────────────────────
+  app.get('/jax/export', (_req, res) => res.set('Cache-Control', 'no-store, must-revalidate').type('html').send(EXPORT_PAGE_HTML));
+
+  app.get('/api/jax/web-export', wrap(async (req, res) => {
+    if (!adminKey || !adminKey()) return res.status(503).json({ error: 'Not set up (no owner key).' });
+    if (!codeMatches(String(req.query.code || ''), adminKey())) return res.status(401).json({ error: 'Wrong code.' });
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    try {
+    // Catalog + annotations only (no heavy media bytes) — builds instantly and
+    // can't stall. The media files stay on the server; this is the data set's
+    // index + the AI write-ups, which is what a buyer looks at first.
+    const { rows } = await pool.query(
+      `SELECT media_id, kind, mime, size_bytes, recorded_at, status,
+              COALESCE(value_tier,'normal') AS tier
+         FROM jax_media
+        WHERE device_id=$1 AND status IN ('clean','pending')
+        ORDER BY recorded_at`,
+      [WEB_DEVICE]
+    );
+
+    const zip = new JSZip();
+    const esc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const manifest = ['file,kind,recorded_at,size_bytes,value_tier,mime'];
+    let photos = 0, videos = 0, high = 0;
+    for (const r of rows) {
+      const base = `${r.media_id}.${extForMime(r.mime)}`;
+      if (String(r.kind).toLowerCase().includes('photo')) photos++; else videos++;
+      if (r.tier === 'high') high++;
+      const when = r.recorded_at ? new Date(r.recorded_at).toISOString() : '';
+      manifest.push([esc(base), esc(r.kind), esc(when), esc(r.size_bytes || 0), esc(r.tier), esc(r.mime)].join(','));
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    zip.file('manifest.csv', manifest.join('\n'));
+    // Stamp the owner's name / About-me onto the set as the creator record.
+    let creator = '';
+    try {
+      const { rows: pr } = await pool.query(`SELECT profile_enc FROM jax_profile WHERE device_id=$1`, [WEB_DEVICE]);
+      if (pr[0]?.profile_enc) { const t = open(pr[0].profile_enc); if (typeof t === 'string' && t.trim()) creator = t.trim(); }
+    } catch { /* no profile yet */ }
+    if (creator) zip.file('creator.txt', `Creator / owner of this data set\n(self-reported, travels with the data)\n\n${creator}\n`);
+    zip.file('README.txt',
+      `Brantvale Jax — data set\n` +
+      `Exported: ${today}\n\n` +
+      `Items in this set (your catalog): ${rows.length}\n` +
+      `  photos: ${photos}   videos: ${videos}   rated high value: ${high}\n\n` +
+      `manifest.csv lists EVERY item (id, kind, date, value rating).\n` +
+      `The actual media files stay on the server; this ZIP is the data set's index\n` +
+      `and its AI write-ups — what a buyer reviews first.\n\n` +
+      (creator ? `creator.txt names who this data belongs to (your About me).\n` : ``) +
+      `markups.json holds the AI write-up of each media item.\n` +
+      `writings.json holds your own written/talked pieces (jokes, stories).\n` +
+      `voice.json lists your voice recordings and their transcripts.\n` +
+      `answers.json holds the questions you've answered.\n\n` +
+      `This is your own copy of your own data. Nothing has been sold. If/when it sells,\n` +
+      `the agreement is half of what is left after costs.\n`);
+
+    // The markups (AI write-ups) — the labeled annotation layer, the valuable part.
+    try {
+      const { rows: mk } = await pool.query(`SELECT media_id, value_tier, markup_enc, created_at FROM jax_markup ORDER BY created_at DESC`);
+      if (mk.length) {
+        const markups = mk.map(m => {
+          let data = null; try { data = open(m.markup_enc); } catch { data = null; }
+          return { media_id: m.media_id, value_tier: m.value_tier, at: m.created_at, markup: data };
+        });
+        zip.file('markups.json', JSON.stringify(markups, null, 2));
+      }
+    } catch (e) { console.error('[jax] export markups', e.message); }
+
+    // Written pieces — the owner's own words (jokes, stories).
+    try {
+      const { rows: w } = await pool.query(`SELECT id, kind, text_enc, chars, created_at FROM jax_writings WHERE device_id=$1 ORDER BY created_at`, [WEB_DEVICE]);
+      if (w.length) {
+        const writings = w.map(x => { let t = ''; try { t = open(x.text_enc); } catch { t = ''; } return { id: Number(x.id), kind: x.kind, chars: x.chars, at: x.created_at, text: t }; });
+        zip.file('writings.json', JSON.stringify(writings, null, 2));
+      }
+    } catch (e) { console.error('[jax] export writings', e.message); }
+
+    // Voice recordings — the owner's real voice, with transcripts where ready.
+    try {
+      const { rows: v } = await pool.query(`SELECT media_id, mime, size_bytes, recorded_at, status, transcript_enc FROM jax_media WHERE device_id=$1 AND kind='microphone' ORDER BY recorded_at`, [WEB_DEVICE]);
+      if (v.length) {
+        const voice = v.map(x => { let tr = null; try { if (x.transcript_enc) tr = open(x.transcript_enc); } catch { tr = null; } return { media_id: x.media_id, mime: x.mime, bytes: Number(x.size_bytes || 0), at: x.recorded_at, status: x.status, transcript: tr }; });
+        zip.file('voice.json', JSON.stringify(voice, null, 2));
+      }
+    } catch (e) { console.error('[jax] export voice', e.message); }
+
+    // Answered questions (across the contributing devices).
+    try {
+      const { rows: a } = await pool.query(`SELECT device_id, question_id, topic, kind, answer, answer_enc, answered_at FROM jax_answers WHERE NOT skipped ORDER BY answered_at`);
+      if (a.length) {
+        const answers = a.map(x => { let ans = x.answer; try { if (x.answer_enc) ans = open(x.answer_enc); } catch {} return { device: x.device_id, question_id: x.question_id, topic: x.topic, kind: x.kind, at: x.answered_at, answer: ans }; });
+        zip.file('answers.json', JSON.stringify(answers, null, 2));
+      }
+    } catch (e) { console.error('[jax] export answers', e.message); }
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="brantvale-jax-set-${today}.zip"`);
+    zip.generateNodeStream({ type: 'nodebuffer', streamFiles: true, compression: 'STORE' })
+      .on('error', e => { console.error('[jax] export zip', e.message); if (!res.headersSent) res.status(500).end('export failed'); })
+      .pipe(res);
+    } catch (e) {
+      console.error('[jax] export', e.message);
+      if (!res.headersSent) return res.status(500).json({ error: 'export: ' + e.message });
+    }
+  }));
+
+  // Same set as a single plain .json file — antivirus (McAfee) rarely blocks it.
+  app.get('/api/jax/web-set', wrap(async (req, res) => {
+    if (!adminKey || !adminKey()) return res.status(503).json({ error: 'Not set up (no owner key).' });
+    if (!codeMatches(String(req.query.code || ''), adminKey())) return res.status(401).json({ error: 'Wrong code.' });
+    const pool = getPool(); if (!pool) return res.status(503).json({ error: 'No database' });
+    try {
+      const out = { exported: new Date().toISOString(), creator: null, items: [], markups: [], writings: [], voice: [], answers: [] };
+      const { rows } = await pool.query(`SELECT media_id, kind, mime, size_bytes, recorded_at, COALESCE(value_tier,'normal') AS tier FROM jax_media WHERE device_id=$1 AND status IN ('clean','pending') ORDER BY recorded_at`, [WEB_DEVICE]);
+      out.items = rows.map(r => ({ media_id: r.media_id, kind: r.kind, mime: r.mime, bytes: Number(r.size_bytes || 0), at: r.recorded_at, value_tier: r.tier }));
+      try { const { rows: pr } = await pool.query(`SELECT profile_enc FROM jax_profile WHERE device_id=$1`, [WEB_DEVICE]); if (pr[0]?.profile_enc) { const t = open(pr[0].profile_enc); if (typeof t === 'string') out.creator = t; } } catch {}
+      try { const { rows: mk } = await pool.query(`SELECT media_id, value_tier, markup_enc, created_at FROM jax_markup ORDER BY created_at DESC`); out.markups = mk.map(m => { let d = null; try { d = open(m.markup_enc); } catch {} return { media_id: m.media_id, value_tier: m.value_tier, at: m.created_at, markup: d }; }); } catch {}
+      try { const { rows: w } = await pool.query(`SELECT id, kind, text_enc, chars, created_at FROM jax_writings WHERE device_id=$1 ORDER BY created_at`, [WEB_DEVICE]); out.writings = w.map(x => { let t = ''; try { t = open(x.text_enc); } catch {} return { id: Number(x.id), kind: x.kind, chars: x.chars, at: x.created_at, text: t }; }); } catch {}
+      try { const { rows: v } = await pool.query(`SELECT device_id, media_id, mime, size_bytes, recorded_at, status, transcript_enc FROM jax_media WHERE kind='microphone' ORDER BY recorded_at`); out.voice = v.map(x => { let tr = null; try { if (x.transcript_enc) tr = open(x.transcript_enc); } catch {} return { device: x.device_id, media_id: x.media_id, mime: x.mime, bytes: Number(x.size_bytes || 0), at: x.recorded_at, status: x.status, transcript: tr }; }); } catch {}
+      try { const { rows: a } = await pool.query(`SELECT device_id, question_id, topic, kind, answer, answer_enc, answered_at FROM jax_answers WHERE NOT skipped ORDER BY answered_at`); out.answers = a.map(x => { let ans = x.answer; try { if (x.answer_enc) ans = open(x.answer_enc); } catch {} return { device: x.device_id, question_id: x.question_id, topic: x.topic, kind: x.kind, at: x.answered_at, answer: ans }; }); } catch {}
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Content-Disposition', `attachment; filename="brantvale-jax-set-${new Date().toISOString().slice(0, 10)}.json"`);
+      res.end(JSON.stringify(out, null, 2));
+    } catch (e) {
+      console.error('[jax] web-set', e.message);
+      if (!res.headersSent) return res.status(500).json({ error: 'set: ' + e.message });
+    }
+  }));
+
   // Keep working through anything still waiting (e.g. after keys are added).
-  setInterval(() => filterPending(getPool()).catch(e => console.error('[jax] filter', e.message)), 2 * 60 * 1000).unref();
+  setInterval(() => { if (!uploadsBusy()) filterPending(getPool()).catch(e => console.error('[jax] filter', e.message)); }, 2 * 60 * 1000).unref();
 }
 
 export const runFilterOnce = filterPending; // tests and manual runs

@@ -17,17 +17,19 @@ import { ensureJaxStudyTables, registerJaxStudyRoutes } from './jaxStudy.js';
 import { ensureJaxMediaTables, registerJaxMediaRoutes } from './jaxMedia.js';
 import { ensureJaxDataTables, registerJaxDataRoutes } from './jaxData.js';
 import { ensureJaxAgentTables, registerJaxAgentRoutes } from './jaxAgents.js';
+import { registerJaxWorkupRoutes } from './jaxWorkup.js';
 import { ensureJaxFamilyTables, registerJaxFamilyRoutes } from './jaxFamily.js';
 import { registerJaxNotesRoutes } from './jaxNotes.js';
 import { registerJaxHeldRoutes } from './jaxHeld.js';
 import { ensureJaxConsentTable, registerJaxConsentRoutes } from './jaxConsent.js';
 import { ensureJaxHealthTables, registerJaxHealthRoutes } from './jaxHealth.js';
-import { ensureJaxObserverTables, registerJaxObserverRoutes, startJaxObserver } from './jaxObserver.js';
+import { ensureJaxObserverTables, registerJaxObserverRoutes, startJaxObserver, startJaxManager } from './jaxObserver.js';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { ensureAuditTable, encryptionReady, seal as jaxSeal } from './jaxSecure.js';
 import { registerJaxGuards } from './jaxGuard.js';
 import { ensureJaxContactTable, registerJaxContactRoutes } from './jaxContact.js';
 import { ensureJaxFeedbackTable, registerJaxFeedbackRoutes } from './jaxFeedback.js';
+import { ensureJaxKnoxTable, registerJaxKnoxRoutes } from './jaxKnox.js';
 const require = createRequire(import.meta.url);
 const nodemailer = require('nodemailer');
 const { Pool } = pg;
@@ -12027,26 +12029,45 @@ app.post('/api/attorney/login', async (req, res) => {
 
 // ── BrantVale Community Auth ──────────────────────────────────────────────────
 app.post('/api/community/signup', async (req, res) => {
-  const { name, email, password } = req.body || {};
-  if (!name || !email || !password) return res.status(400).json({ error: 'Name, email, and password are required.' });
+  const { name, email, password, phone, address, paymentMethod, paymentHandle } = req.body || {};
+  if (!name || !email || !password || !phone || !address || !paymentMethod || !paymentHandle) {
+    return res.status(400).json({ error: 'All fields are required: name, email, password, phone, address, payment method and handle.' });
+  }
   if (password.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters.' });
   if (!dbPool) return res.status(503).json({ error: 'Service unavailable' });
   try {
+    // Ensure schema has payment fields
+    await dbPool.query(`ALTER TABLE brantvale_community_users ADD COLUMN IF NOT EXISTS phone TEXT`);
+    await dbPool.query(`ALTER TABLE brantvale_community_users ADD COLUMN IF NOT EXISTS address TEXT`);
+    await dbPool.query(`ALTER TABLE brantvale_community_users ADD COLUMN IF NOT EXISTS payment_method TEXT`);
+    await dbPool.query(`ALTER TABLE brantvale_community_users ADD COLUMN IF NOT EXISTS payment_handle TEXT`);
+
     const { rows: existing } = await dbPool.query(`SELECT id FROM brantvale_community_users WHERE LOWER(email)=LOWER($1)`, [email]);
     if (existing.length) return res.status(409).json({ error: 'An account with that email already exists.' });
+
     const userId = generateToken(16);
+    const deviceCode = `BV-${generateToken(8).toUpperCase()}`;
     const hash = await hashPassword(password);
+
     await dbPool.query(
-      `INSERT INTO brantvale_community_users (user_id, name, email, password_hash) VALUES ($1,$2,$3,$4)`,
-      [userId, name.trim(), email.toLowerCase().trim(), hash]
+      `INSERT INTO brantvale_community_users (user_id, name, email, password_hash, phone, address, payment_method, payment_handle, device_code)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [userId, name.trim(), email.toLowerCase().trim(), hash, phone.trim(), address.trim(), paymentMethod, paymentHandle.trim(), deviceCode]
     );
+
     const sessionToken = generateToken();
     const expires = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
     await dbPool.query(
       `INSERT INTO brantvale_community_sessions (session_token, user_id, expires_at) VALUES ($1,$2,$3)`,
       [sessionToken, userId, expires]
     );
-    res.json({ ok: true, token: sessionToken, user: { name: name.trim(), email: email.toLowerCase().trim(), tier: 'free' } });
+
+    res.json({
+      ok: true,
+      token: sessionToken,
+      deviceCode: deviceCode,
+      user: { name: name.trim(), email: email.toLowerCase().trim(), tier: 'free' }
+    });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -16761,44 +16782,60 @@ app.get('/policy', (_req, res) => {
   <p class="sub">Brantvale &nbsp;·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
 
   <h2>1. Who We Are</h2>
-  <p>Brantvale ("we," "us," or "our") provides an automated phone and chat intake service for law firms. Our service collects information from prospective legal clients on behalf of the law firm you contacted.</p>
+  <p>Brantvale ("we," "us," or "our") is a small, independent operation run by Shanon Williams, a sole proprietor in Burnet County, Texas. We gather everyday data that people choose to contribute &mdash; photos, voice recordings, writing, answers to short questions, and device-usage information &mdash; organize it into sets, and offer those sets for sale to companies and researchers who build and train technology.</p>
 
-  <h2>2. Information We Collect</h2>
+  <h2>2. What We Collect &mdash; and Only This</h2>
+  <p>We collect <strong>only what you choose to upload or record and submit to us</strong>. That may include:</p>
   <ul>
-    <li>Your name and phone number (captured automatically when you call)</li>
-    <li>Email address (if provided during intake)</li>
-    <li>A description of your legal matter, case type, and urgency</li>
-    <li>Appointment preferences</li>
-    <li>Call recordings (voicemail only, where applicable)</li>
+    <li>Photos and videos you upload</li>
+    <li>Voice recordings you make</li>
+    <li>Writing you submit</li>
+    <li>Your answers to a few short questions</li>
+    <li>Device-usage information you choose to share</li>
+    <li>A profile and contact details you provide (so we can reach you and pay you)</li>
   </ul>
+  <p>We do <strong>not</strong> reach into your phone, accounts, or files on our own. We do not scrape your social media. If you didn't send it, we don't have it.</p>
 
-  <h2>3. How We Use Your Information</h2>
+  <h2>3. How We Use Your Data</h2>
   <ul>
-    <li>To route your inquiry to the appropriate attorney or law firm</li>
-    <li>To send you SMS confirmation messages and follow-up communications</li>
-    <li>To schedule appointments and send reminders</li>
-    <li>To improve the accuracy and quality of our intake system</li>
+    <li>We organize what you contribute into sets.</li>
+    <li>We offer those sets for sale to companies and researchers.</li>
+    <li>When a set that includes your data sells, <strong>you receive half of what it earns after costs.</strong></li>
+    <li>We use your contact details only to reach you about your contributions and your payment.</li>
   </ul>
+  <p>Please note: nothing has sold yet. Brantvale is still being built, and we will always tell you plainly what the costs are and where your data goes.</p>
 
-  <h2>4. SMS Messaging</h2>
-  <p>By calling our intake line, you consent to receive SMS messages from us regarding your intake submission, appointment confirmations, and follow-up communications. Message and data rates may apply. You can opt out at any time by replying <strong>STOP</strong> to any message. For help, reply <strong>HELP</strong>.</p>
+  <h2>4. Your Name Is Your Choice</h2>
+  <p>You decide whether your name is attached to your data. You can contribute with your name on it, or ask that it be kept off. Tell us your preference and we honor it.</p>
 
-  <h2>5. Data Sharing</h2>
-  <p>Your information is shared only with the law firm you contacted. We do not sell, rent, or share your personal information with any third parties for marketing purposes.</p>
+  <h2>5. Your Rights &mdash; Pause, Withdraw, Delete</h2>
+  <p>Your data stays yours. At any time you may:</p>
+  <ul>
+    <li><strong>Pause</strong> &mdash; stop contributing without losing what you've built.</li>
+    <li><strong>Withdraw</strong> &mdash; pull your data out of any set that hasn't already sold.</li>
+    <li><strong>Delete</strong> &mdash; have your data removed from our systems.</li>
+  </ul>
+  <p>To do any of these, contact us at the address below and we will carry it out.</p>
 
-  <h2>6. Data Retention</h2>
-  <p>We retain your intake information for up to 2 years or until the law firm requests deletion, whichever comes first.</p>
+  <h2>6. Your Copyright Stays Yours</h2>
+  <p>Anything creative you make &mdash; your writing, your recordings, your photos &mdash; remains your own work. Contributing it to Brantvale does not sign your copyright away.</p>
 
-  <h2>7. Your Rights</h2>
-  <p>You may request access to, correction of, or deletion of your personal information at any time by contacting us at the address below.</p>
+  <h2>7. Messaging</h2>
+  <p>If you give us your phone number, you consent to receive text messages from us about your contributions and your payments. Message and data rates may apply. You can opt out any time by replying <strong>STOP</strong>; reply <strong>HELP</strong> for help. We do not sell or share your phone number with third parties for their marketing.</p>
 
-  <h2>8. Security</h2>
-  <p>We use industry-standard encryption and security practices to protect your information in transit and at rest.</p>
+  <h2>8. Who We Share With</h2>
+  <p>We sell organized data sets, which is the purpose you contribute for. We do not otherwise sell, rent, or hand off your personal contact information to third parties for their own marketing.</p>
 
-  <h2>9. Contact Us</h2>
-  <p>For privacy-related questions: <a href="mailto:hello@brantvale.com">hello@brantvale.com</a></p>
+  <h2>9. Not for Children</h2>
+  <p>Brantvale is for adults 18 and older. We do not knowingly collect data from anyone under 18. If you believe a minor has contributed, contact us and we will remove it.</p>
 
-  <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/terms">Terms of Service</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
+  <h2>10. Security</h2>
+  <p>Data you contribute is encrypted in transit and at rest, and stored on secured systems.</p>
+
+  <h2>11. Contact Us</h2>
+  <p>For any privacy question, or to pause, withdraw, or delete your data: <a href="mailto:hello@brantvale.com">hello@brantvale.com</a></p>
+
+  <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/terms">Terms of Service</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale &mdash; operated by Shanon Williams, sole proprietor &middot; Burnet County, Texas.</div>
 </div></body></html>`);
 });
 
@@ -16809,37 +16846,42 @@ app.get('/terms', (_req, res) => {
   <p class="sub">Brantvale &nbsp;·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
 
   <h2>1. Acceptance of Terms</h2>
-  <p>By calling our intake line or using any Brantvale service, you agree to these Terms of Service. If you do not agree, please discontinue use.</p>
+  <p>By using Brantvale or contributing your data to us, you agree to these Terms of Service. If you do not agree, please do not use the service.</p>
 
-  <h2>2. Description of Service</h2>
-  <p>Brantvale provides an automated voice and chat intake system that collects information from prospective legal clients and forwards that information to the relevant law firm. Brantvale is not a law firm and does not provide legal advice.</p>
-  <p>Brantvale also offers Recovery Services (Specialty Sourcing &amp; Research), in which we search suppliers, salvage yards, private sellers, and international markets to locate rare, discontinued, or hard-to-find items on your behalf. Submitting a search request does not guarantee that an item will be found; any purchase is agreed with you separately before it is made.</p>
+  <h2>2. What Brantvale Is</h2>
+  <p>Brantvale is a small, independent operation run by Shanon Williams, a sole proprietor in Burnet County, Texas. People contribute everyday data they choose to share &mdash; photos, voice, writing, answers, and device-usage information. We organize those contributions into sets and offer the sets for sale to companies and researchers who build and train technology.</p>
 
-  <h2>3. No Attorney-Client Relationship</h2>
-  <p>Submitting information through Brantvale does not create an attorney-client relationship. An attorney-client relationship is formed only when a law firm explicitly agrees to represent you in writing.</p>
+  <h2>3. Your Contributions and Your Consent</h2>
+  <p>You only ever give us what you choose to upload or record. By submitting data, you give Brantvale permission to include it in organized sets that may be sold. You can pause contributing, withdraw your data from any set that has not yet sold, or ask us to delete it, at any time &mdash; see our <a href="/policy">Privacy Policy</a>.</p>
 
-  <h2>4. SMS Communications</h2>
-  <p>By providing your phone number and calling our intake line, you consent to receive automated SMS messages related to your intake, including confirmations, appointment reminders, and follow-up messages. You may opt out at any time by replying <strong>STOP</strong>. Message and data rates may apply.</p>
+  <h2>4. Your Share</h2>
+  <p>When a set that includes your data sells, you receive <strong>half of what that set earns after costs</strong>. We will tell you plainly what the costs are. Nothing has sold yet; Brantvale is still being built, and no earnings are promised or guaranteed.</p>
 
-  <h2>5. Accuracy of Information</h2>
-  <p>You agree to provide accurate and truthful information during the intake process. Providing false information may affect the ability of an attorney to assist you.</p>
+  <h2>5. Your Rights to Your Work</h2>
+  <p>You keep the copyright in anything creative you contribute. You decide whether your name is attached to your data.</p>
 
-  <h2>6. Limitation of Liability</h2>
-  <p>Brantvale is provided "as is." We are not liable for any delays in attorney response, missed communications, or outcomes of your legal matter. Our liability is limited to the maximum extent permitted by law.</p>
+  <h2>6. Accuracy and Ownership of What You Submit</h2>
+  <p>You agree to contribute only data that is truly yours to share, and to provide accurate information. Do not submit other people's private data, or content you do not have the right to share.</p>
 
-  <h2>7. Privacy</h2>
-  <p>Your use of our service is also governed by our <a href="/policy">Privacy Policy</a>, which is incorporated into these Terms by reference.</p>
+  <h2>7. SMS Communications</h2>
+  <p>If you give us your phone number, you consent to receive text messages from Brantvale about your contributions and payments. You may opt out at any time by replying <strong>STOP</strong>. Message and data rates may apply.</p>
 
-  <h2>8. Changes to Terms</h2>
-  <p>We may update these Terms at any time. Continued use of the service after changes constitutes acceptance of the revised Terms.</p>
+  <h2>8. Limitation of Liability</h2>
+  <p>Brantvale is provided "as is." We are a small operation still under construction and make no guarantee that any set will sell or earn. Our liability is limited to the maximum extent permitted by law.</p>
 
-  <h2>9. Governing Law</h2>
+  <h2>9. Privacy</h2>
+  <p>Your use of Brantvale is also governed by our <a href="/policy">Privacy Policy</a>, which is incorporated into these Terms by reference.</p>
+
+  <h2>10. Changes to Terms</h2>
+  <p>We may update these Terms as the service develops. Continued use after changes constitutes acceptance of the revised Terms.</p>
+
+  <h2>11. Governing Law</h2>
   <p>These Terms are governed by the laws of the State of Texas, without regard to conflict of law principles.</p>
 
-  <h2>10. Contact Us</h2>
+  <h2>12. Contact Us</h2>
   <p>For questions about these Terms: <a href="mailto:hello@brantvale.com">hello@brantvale.com</a></p>
 
-  <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
+  <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale &mdash; operated by Shanon Williams, sole proprietor &middot; Burnet County, Texas.</div>
 </div></body></html>`);
 });
 
@@ -16852,10 +16894,10 @@ app.get(['/sms-consent', '/messaging-policy'], (_req, res) => {
   <p class="sub">Brantvale &nbsp;·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
 
   <h2>1. Consent to Receive Text Messages</h2>
-  <p>By providing your phone number during a call to our intake service, you consent to receive text messages (SMS) from Brantvale at that number. Consent is not a condition of any purchase.</p>
+  <p>By providing your phone number when you contribute to Brantvale, you consent to receive text messages (SMS) from Brantvale at that number. Consent is not a condition of any purchase.</p>
 
   <h2>2. What Messages You Will Receive</h2>
-  <p>Texts are contact and appointment confirmations and follow-up communications about the inquiry you made during your call. We do not send marketing or promotional text messages.</p>
+  <p>Texts are about your contributions and your payments &mdash; confirmations, updates about your data or sets, and account follow-ups. We do not send marketing or promotional text messages.</p>
 
   <h2>3. Message Frequency</h2>
   <p>Message frequency varies depending on your inquiry and any follow-up needed.</p>
@@ -16872,7 +16914,7 @@ app.get(['/sms-consent', '/messaging-policy'], (_req, res) => {
   <h2>7. Contact Us</h2>
   <p>For questions about our messaging program: <a href="mailto:hello@brantvale.com">hello@brantvale.com</a></p>
 
-  <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/terms">Terms of Service</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
+  <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/terms">Terms of Service</a><br>Brantvale &mdash; operated by Shanon Williams, sole proprietor &middot; Burnet County, Texas.</div>
 </div></body></html>`);
 });
 
@@ -37459,18 +37501,21 @@ registerJaxStudyRoutes(app, {
   adminKey: () => process.env.JAX_ADMIN_KEY || '',
   codeMatches,
 });
-registerJaxMediaRoutes(app, express, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
+registerJaxMediaRoutes(app, express, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
 registerJaxDataRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxFamilyRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
 registerJaxNotesRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxHeldRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
+registerJaxWorkupRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxConsentRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxHealthRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 registerJaxContactRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
 registerJaxFeedbackRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
-registerJaxObserverRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, makeDeviceAuth: makeJaxDeviceAuth });
+registerJaxObserverRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, makeDeviceAuth: makeJaxDeviceAuth, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
 startJaxObserver(() => dbPool);
+startJaxManager(() => dbPool, { notify: (subject, body) => { try { if (emailConfigured() && NOTIFY_EMAIL) sendNotification(NOTIFY_EMAIL, subject, body).catch(() => {}); } catch {} } });
 registerJaxAgentRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
+registerJaxKnoxRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
 
 // ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
@@ -37878,6 +37923,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureJaxFeedbackTable(dbPool))
     .then(() => ensureJaxObserverTables(dbPool))
     .then(() => ensureJaxAgentTables(dbPool))
+    .then(() => ensureJaxKnoxTable(dbPool))
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))

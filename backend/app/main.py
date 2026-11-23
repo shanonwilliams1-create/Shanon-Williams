@@ -113,6 +113,150 @@ async def health_check():
     }
 
 
+# ── Jax uploader bridge ─────────────────────────────────────────────
+# This domain (brantvale.com) still points at the old LeadForge service,
+# whose SPA catch-all returns a blank page for /jax/upload. The real Jax
+# web uploader lives on the intakeai service. Bounce there so the short
+# brantvale.com/jax/upload address lands on the working uploader.
+JAX_BASE = "https://intakeai-production.up.railway.app"
+
+
+@app.get("/")
+async def landing_page():
+    """Clean landing page — no sign-up wall. Download Jax app or access Knox."""
+    landing_file = os.path.join(os.path.dirname(__file__), "landing.html")
+    return FileResponse(landing_file, media_type="text/html", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
+
+@app.get("/jax")
+@app.get("/jax/")
+async def jax_landing_bridge():
+    """Bridge to Jax landing on intakeai (kept for backward compat)."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/jax", status_code=307)
+
+
+@app.get("/hub")
+@app.get("/hub/")
+@app.get("/jax/home")
+@app.get("/jax/home/")
+async def jax_hub_bridge():
+    """The contributor hub (upload, record, write, about me, my data)."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/jax/home", status_code=307)
+
+
+@app.get("/jax/upload")
+@app.get("/jax/upload/")
+@app.get("/upload")
+@app.get("/upload/")
+async def jax_upload_bridge():
+    """Redirect to the live Jax web uploader on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/jax/upload", status_code=307)
+
+
+@app.get("/jax/data")
+@app.get("/jax/data/")
+@app.get("/data")
+@app.get("/data/")
+async def jax_data_bridge():
+    """Redirect to the live Jax 'see your data' page on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/jax/data", status_code=307)
+
+
+@app.get("/jax/export")
+@app.get("/jax/export/")
+@app.get("/export")
+@app.get("/export/")
+async def jax_export_bridge():
+    """Redirect to the live Jax 'download your set' page on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/jax/export", status_code=307)
+
+
+@app.get("/jax/all")
+@app.get("/jax/all/")
+@app.get("/all")
+@app.get("/all/")
+async def jax_all_bridge():
+    """Redirect to the live Jax 'everything stored' overview on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/jax/all", status_code=307)
+
+
+@app.get("/jax/write")
+@app.get("/jax/write/")
+@app.get("/write")
+@app.get("/write/")
+async def jax_write_bridge():
+    """Redirect to the live Jax 'write/talk' page on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/jax/write", status_code=307)
+
+
+@app.get("/jax/me")
+@app.get("/jax/me/")
+@app.get("/me")
+@app.get("/me/")
+async def jax_me_bridge():
+    """Redirect to the live Jax 'about me' profile page on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/jax/me", status_code=307)
+
+
+@app.get("/jax/voice")
+@app.get("/jax/voice/")
+@app.get("/voice")
+@app.get("/voice/")
+async def jax_voice_bridge():
+    """Redirect to the live Jax voice recorder on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/jax/voice", status_code=307)
+
+
+@app.get("/policy")
+@app.get("/policy/")
+async def jax_policy_bridge():
+    """Privacy policy lives on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/policy", status_code=307)
+
+
+@app.get("/terms")
+@app.get("/terms/")
+async def jax_terms_bridge():
+    """Terms of service live on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/terms", status_code=307)
+
+
+@app.get("/sms-consent")
+@app.get("/sms-consent/")
+@app.get("/messaging-policy")
+@app.get("/messaging-policy/")
+async def jax_sms_bridge():
+    """SMS / messaging policy lives on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/sms-consent", status_code=307)
+
+
+@app.get("/knox")
+@app.get("/knox/")
+async def jax_knox_bridge():
+    """Knox number generator (owner tool) lives on the intakeai service."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/knox", status_code=307)
+
+
+@app.get("/k/{code}")
+async def jax_knox_lookup_bridge(code: str):
+    """Public Knox lookup — what a scanned barcode resolves to."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=f"{JAX_BASE}/k/{code}", status_code=307)
+
+
 # ── Static Files (Serves Built Frontend) ────────────────────────────
 if os.path.isdir(FRONTEND_DIR):
     app.mount("/assets", StaticFiles(directory=os.path.join(FRONTEND_DIR, "assets")), name="assets")
