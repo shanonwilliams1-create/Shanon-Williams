@@ -58,6 +58,32 @@ import { Linking } from 'react-native';
 import { ensureOn } from './src/optin';
 import { API_BASE } from './src/config';
 import type { DataType } from './src/prefs';
+import * as Updates from 'expo-updates';
+
+// Silently download and restart when an OTA update is available.
+// ON_LOAD in app.json handles the startup download; this hook:
+//   - immediately applies any pending download (flips isUpdatePending → reloads)
+//   - checks every 2 hours while the app is running
+function useAutoUpdate() {
+  const { isUpdatePending } = Updates.useUpdates();
+
+  useEffect(() => {
+    if (!isUpdatePending) return;
+    Updates.reloadAsync().catch(() => {});
+  }, [isUpdatePending]);
+
+  useEffect(() => {
+    if (!Updates.isEnabled) return;
+    const check = async () => {
+      try {
+        const result = await Updates.checkForUpdateAsync();
+        if (result.isAvailable) await Updates.fetchUpdateAsync();
+      } catch {}
+    };
+    const id = setInterval(check, 2 * 60 * 60 * 1000);
+    return () => clearInterval(id);
+  }, []);
+}
 
 type Snapshot = {
   update: { build: number; url: string } | null;
@@ -127,6 +153,7 @@ async function syncAllSettings() {
 }
 
 export default function App() {
+  useAutoUpdate();
   const fatal = useFatalError();
   const [screen, setScreen] = useState<Screen>('home');
 
