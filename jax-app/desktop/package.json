@@ -52,7 +52,13 @@
     ],
     "asarUnpack": [
       "node_modules/ffmpeg-static/**"
-    ]
+    ],
+    "publish": {
+      "provider": "github",
+      "owner": "shanonwilliams1-create",
+      "repo": "Shanon-Williams",
+      "private": true
+    }
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
@@ -60,6 +66,7 @@
     "electron-builder": "^25.1.8"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "ffmpeg-static": "^5.2.0"
   }
 }
