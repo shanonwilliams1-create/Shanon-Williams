@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - 'jax-app/mobile/**'
+  workflow_dispatch:
 
 jobs:
   update:
