@@ -12,7 +12,7 @@ export const CONSENT_VERSION: string = CONSENT_TEXT.version;
 // Falls back to the production server so sync never silently disables itself
 // when a build is made without EXPO_PUBLIC_API_URL set (this is not a secret;
 // the ingest KEY below still comes only from the build env).
-export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://intakeai-production.up.railway.app/api/jax';
+export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://www.brantvale.com/api/jax';
 // Shared ingest key; must match JAX_INGEST_KEY on the server.
 export const INGEST_KEY = process.env.EXPO_PUBLIC_JAX_KEY ?? '';
 export const API_BASE = API_URL.replace(/\/$/, '');
