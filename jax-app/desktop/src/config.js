@@ -5,7 +5,7 @@
 module.exports = {
   // Same backend + endpoint the phone uses.
   // JAX_API_BASE overrides it for local testing only.
-  API_BASE: process.env.JAX_API_BASE || 'https://intakeai-production.up.railway.app/api/jax',
+  API_BASE: process.env.JAX_API_BASE || 'https://www.brantvale.com/api/jax',
   // Shared ingest key (matches JAX_INGEST_KEY on Railway and the phone app).
   INGEST_KEY: '1b32a12fbb6eed1da67e2ab9abeb69cc6b8accd7fa7ef27b89a0ac02dd8bcb4e',
 
@@ -30,7 +30,7 @@ module.exports = {
   COMPANY_PAUSE_MS: 3 * 60 * 60 * 1000, // "We have company" pauses everything for 3 hours
 
   // Family members open this page on their own phone to join and agree.
-  FAMILY_PAGE_URL: process.env.JAX_FAMILY_PAGE_URL || 'https://intakeai-production.up.railway.app/jax/family',
+  FAMILY_PAGE_URL: process.env.JAX_FAMILY_PAGE_URL || 'https://www.brantvale.com/jax/family',
 
   // Event types — exactly the set the server accepts and the agents understand.
   //   APP_FOREGROUND / APP_BACKGROUND  -> which app is in focus, and for how long
