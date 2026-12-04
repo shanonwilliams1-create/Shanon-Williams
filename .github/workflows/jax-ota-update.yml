@@ -1,0 +1,40 @@
+name: Jax OTA Update
+
+# Runs automatically whenever jax-app/mobile code changes on main.
+# Pushes the update silently to all phones on the preview channel.
+# No builds, no manual steps needed.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'jax-app/mobile/**'
+
+jobs:
+  update:
+    name: Push OTA update to phones
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: jax-app/mobile/package-lock.json
+
+      - name: Install dependencies
+        working-directory: jax-app/mobile
+        run: npm install
+
+      - name: Push OTA update
+        working-directory: jax-app/mobile
+        run: |
+          npx eas-cli@latest update \
+            --channel preview \
+            --message "Auto update: ${{ github.event.head_commit.message }}" \
+            --non-interactive
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
