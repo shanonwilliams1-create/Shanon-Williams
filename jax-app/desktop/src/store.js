@@ -120,6 +120,16 @@ const getImportedVideos = () => readJson('importedVideos.json', []);
 const isVideoImported = (key) => getImportedVideos().includes(key);
 const markVideoImported = (key) => writeJson('importedVideos.json', [...getImportedVideos(), key].slice(-2000));
 
+// Photo library folders: folders the person pointed Jax at to process in full.
+// Files are never moved — just marked done so they are never sent twice.
+// Uses a hash map (object) so it scales to tens of thousands of files.
+const getLibraryFolders = () => readJson('libraryFolders.json', []);
+const addLibraryFolder = (d) => { const f = getLibraryFolders(); if (!f.includes(d)) writeJson('libraryFolders.json', [...f, d]); };
+const removeLibraryFolder = (d) => writeJson('libraryFolders.json', getLibraryFolders().filter(x => x !== d));
+const getLibraryDone = () => readJson('libraryDone.json', {});
+const isLibraryDone = (key) => !!getLibraryDone()[key];
+const markLibraryDone = (key) => { const m = getLibraryDone(); m[key] = 1; writeJson('libraryDone.json', m); };
+
 // The consent read-through record, until the server has it.
 const getPendingConsentRecord = () => readJson('consentRecord.json', null);
 const setPendingConsentRecord = (v) => writeJson('consentRecord.json', v);
@@ -135,5 +145,5 @@ module.exports = {
     writeJson('secret.json', { secret: crypto.randomBytes(32).toString('hex') });
     return id;
   },
-  getConsent, setConsent, getHeartbeat, setHeartbeat, getPaused, setPaused, getDeviceSecret, getRecording, setRecording, mediaDir, getMediaQueue, setMediaQueue, clearMedia, enqueue, getQueue, removeIds, clearAll, getLastSync, setLastSync, getFamily, setFamily, getPauseUntil, setPauseUntil, isVideoImported, markVideoImported, getPendingConsentRecord, setPendingConsentRecord,
+  getConsent, setConsent, getHeartbeat, setHeartbeat, getPaused, setPaused, getDeviceSecret, getRecording, setRecording, mediaDir, getMediaQueue, setMediaQueue, clearMedia, enqueue, getQueue, removeIds, clearAll, getLastSync, setLastSync, getFamily, setFamily, getPauseUntil, setPauseUntil, isVideoImported, markVideoImported, getLibraryFolders, addLibraryFolder, removeLibraryFolder, isLibraryDone, markLibraryDone, getPendingConsentRecord, setPendingConsentRecord,
 };

@@ -20,6 +20,7 @@ const MEDIA_EXT = new Set([...VIDEO_EXT, ...IMAGE_EXT]);
 const PIECE_SEC = Number(process.env.JAX_TEST_PIECE_SEC) || 5 * 60; // ~40 MB per piece, under the server's 80 MB limit
 const SCAN_MS = Number(process.env.JAX_TEST_SCAN_MS) || 60 * 1000;
 const SETTLE_MS = Number(process.env.JAX_TEST_SETTLE_MS) || 10 * 1000; // file untouched this long = finished copying
+const LIB_PER_SCAN = 20; // library files to process per scan pass (keeps the app responsive)
 
 let opts = { hasConsent: () => false, onChange: () => {} };
 let busy = false;
@@ -191,10 +192,18 @@ async function scan() {
   } finally {
     busy = false;
   }
+  // Also work through library folders, up to LIB_PER_SCAN items per pass.
+  const lib = await scanLibraries(LIB_PER_SCAN);
+  sent += lib.sent; failed += lib.failed;
+
   if (sent || failed) {
-    lastResult = { at: Date.now(), sent, failed };
-    tell(sent, failed);
+    lastResult = { at: Date.now(), sent, failed, libRemaining: lib.remaining };
+    tell(sent, failed, lib.remaining);
     void media.uploadMedia().catch(() => {});
+    opts.onChange();
+  } else if (lib.remaining) {
+    // Nothing sent this pass but library still has items — keep the remaining count fresh.
+    lastResult = { ...(lastResult || {}), libRemaining: lib.remaining };
     opts.onChange();
   }
 }
@@ -203,12 +212,69 @@ async function scan() {
 // so it is never sent twice.
 const alreadySent = (name, size) => store.isVideoImported(`${name}|${size}`);
 
-function tell(sent, failed) {
+// ── Library folder scanning ───────────────────────────────────────────────────
+// Walk a folder (recursively) and collect all media file paths.
+function collectMediaFiles(dir, out = []) {
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
+  for (const e of entries) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) collectMediaFiles(full, out);
+    else if (e.isFile() && MEDIA_EXT.has(path.extname(e.name).toLowerCase())) out.push(full);
+  }
+  return out;
+}
+
+// Process up to `budget` unprocessed files from all library folders.
+// Files are never moved — just marked done so they are not sent twice.
+async function scanLibraries(budget) {
+  const folders = store.getLibraryFolders();
+  if (!folders.length) return { sent: 0, failed: 0, remaining: 0 };
+  let sent = 0, failed = 0, remaining = 0;
+  for (const libDir of folders) {
+    if (!fs.existsSync(libDir)) continue;
+    const files = collectMediaFiles(libDir);
+    for (const file of files) {
+      let st;
+      try { st = fs.statSync(file); } catch { continue; }
+      const key = `${file}|${st.size}`;
+      if (store.isLibraryDone(key)) continue;
+      remaining++;
+      if (!active() || sent + failed >= budget) continue;
+      const ext = path.extname(file).toLowerCase();
+      try {
+        if (IMAGE_EXT.has(ext)) await takeInImage(file); else await takeIn(file);
+        store.markLibraryDone(key);
+        sent++;
+      } catch (e) {
+        console.error('[jax] library import failed', path.basename(file), e.message);
+        store.markLibraryDone(key); // skip bad files, never retry
+        failed++;
+      }
+    }
+  }
+  return { sent, failed, remaining: Math.max(0, remaining - sent - failed) };
+}
+
+// Tray: pick a whole folder and add it to the library.
+async function addLibraryFolder() {
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    title: 'Add a photo library folder to Jax',
+    properties: ['openDirectory'],
+  });
+  if (canceled || !filePaths[0]) return;
+  store.addLibraryFolder(filePaths[0]);
+  void scan(); // kick off immediately
+  if (Notification.isSupported()) new Notification({ title: 'Brantvale Jax', body: `Library folder added. Jax will work through it ${LIB_PER_SCAN} items at a time in the background.` }).show();
+}
+
+function tell(sent, failed, libRemaining = 0) {
   if (!Notification.isSupported()) return;
   const parts = [];
   if (sent) parts.push(`${sent} item${sent === 1 ? '' : 's'} sent to Jax. The AI checks ${sent === 1 ? 'it' : 'them'} next.`);
-  if (failed) parts.push(`${failed} couldn't be read. ${failed === 1 ? 'It is' : 'They are'} in the "Not sent" folder.`);
-  new Notification({ title: 'Brantvale Jax', body: parts.join(' ') }).show();
+  if (failed) parts.push(`${failed} couldn't be read.`);
+  if (libRemaining) parts.push(`${libRemaining.toLocaleString()} library items still to go.`);
+  if (parts.length) new Notification({ title: 'Brantvale Jax', body: parts.join(' ') }).show();
 }
 
 // Tray: pick videos from anywhere; they are copied into the folder and sent.
@@ -233,6 +299,7 @@ async function addVideos() {
 
 const openFolder = () => shell.openPath(folder());
 const status = () => lastResult;
+const libraryFolders = () => store.getLibraryFolders();
 
 function init(o) {
   opts = { ...opts, ...o };
@@ -241,4 +308,4 @@ function init(o) {
   setTimeout(() => void scan(), 5000);
 }
 
-module.exports = { init, scan, addVideos, openFolder, folder, status, alreadySent, _shrink: shrink, _filmedAt: filmedAt };
+module.exports = { init, scan, addVideos, addLibraryFolder, openFolder, folder, status, libraryFolders, alreadySent, _shrink: shrink, _filmedAt: filmedAt };
