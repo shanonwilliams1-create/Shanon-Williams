@@ -25,26 +25,34 @@ jobs:
         working-directory: jax-app/mobile
         run: npm install
 
-      - name: Build Android APK and download
+      - name: Build Android APK
         working-directory: jax-app/mobile
-        run: |
-          BUILD_URL=$(npx eas-cli@latest build \
-            --profile preview \
-            --platform android \
-            --non-interactive \
-            --json \
-            --no-wait=false \
-            2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin)[0]['artifacts']['buildUrl'])")
-          echo "APK_URL=$BUILD_URL" >> $GITHUB_ENV
-          curl -L "$BUILD_URL" -o brantvale-jax.apk
+        run: npx eas-cli@latest build --profile preview --platform android --non-interactive
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 
-      - name: Publish GitHub Release with APK
+      - name: Get APK download URL
+        working-directory: jax-app/mobile
+        run: |
+          APK_URL=$(npx eas-cli@latest build:list \
+            --platform android \
+            --limit 1 \
+            --json \
+            --non-interactive \
+            2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin)[0]['artifacts']['buildUrl'])")
+          echo "APK_URL=$APK_URL" >> $GITHUB_ENV
+          echo "URL: $APK_URL"
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Download APK
+        run: curl -L "$APK_URL" -o brantvale-jax.apk
+
+      - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: jax-app-latest
           name: Jax App (latest)
-          body: Latest Brantvale Jax Android app build.
-          files: jax-app/mobile/brantvale-jax.apk
+          body: Latest Brantvale Jax Android app. Install at brantvale.com/jax/install
+          files: brantvale-jax.apk
           make_latest: true
