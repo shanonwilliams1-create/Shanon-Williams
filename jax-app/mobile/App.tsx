@@ -403,12 +403,12 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
 
       {snap.value && (
         <View style={styles.card}>
-          <Text style={styles.label}>Your data value (estimate)</Text>
-          <Text style={[styles.name, { color: '#1a7f37' }]}>About {dollars(snap.value.monthlyNowCents)} a month</Text>
+          <Text style={styles.label}>Your data value</Text>
+          <Text style={styles.muted}>This is the market price for your data — like a price tag. You get paid your half when buyers purchase it. Nothing has sold yet.</Text>
+          <Text style={[styles.name, { color: '#1a7f37', marginTop: 6 }]}>About {dollars(snap.value.monthlyNowCents)} a month</Text>
           {snap.value.monthlyIfAllAnsweredCents > snap.value.monthlyNowCents && (
-            <Text style={styles.muted}>Up to about {dollars(snap.value.monthlyIfAllAnsweredCents)} if you answer your profile questions.</Text>
+            <Text style={styles.muted}>Up to about {dollars(snap.value.monthlyIfAllAnsweredCents)} a month if you answer your profile questions.</Text>
           )}
-          <Text style={styles.muted}>Estimates until real sale prices are in.</Text>
         </View>
       )}
 

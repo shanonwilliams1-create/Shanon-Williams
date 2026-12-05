@@ -34,9 +34,9 @@ export function WorkupScreen({ onBack }: { onBack: () => void }) {
   return (
     <Page title="Your data" onBack={onBack}>
       <Card>
-        <Text style={s.muted}>Estimated value so far — a guess</Text>
-        <Text style={{ fontSize: 44, fontWeight: '800', color: '#0f172a' }}>{money(w.estimate.cents)}</Text>
-        <Text style={s.muted}>{w.estimate.note}</Text>
+        <Text style={[s.body, { fontWeight: '700' }]}>Your data has a price tag</Text>
+        <Text style={[s.muted, { marginTop: 4 }]}>This is what your data is worth on the market right now. Think of it like a price tag on something you own. You get paid your half when a buyer purchases it. Nothing has sold yet — the number below is the price, not a check.</Text>
+        <Text style={{ fontSize: 44, fontWeight: '800', color: '#0f172a', marginTop: 12 }}>{money(w.estimate.cents)}</Text>
         <Text style={[s.body, { marginTop: 10, fontWeight: '700' }]}>Paid to you so far: {money(w.paidSoFarCents)}</Text>
       </Card>
 
