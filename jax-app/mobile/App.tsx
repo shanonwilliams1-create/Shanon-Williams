@@ -52,7 +52,7 @@ import { WorkupScreen } from './src/screens/WorkupScreen';
 import { FeedbackScreen } from './src/screens/FeedbackScreen';
 import { GalleryScreen } from './src/screens/GalleryScreen';
 import { allOn, onDataTypeChange } from './src/prefs';
-import { dollars, fetchValue, syncSettings, type DataValue } from './src/study';
+import { dollars, fetchValue, fetchWorkup, syncSettings, type DataValue } from './src/study';
 import { setCarEnabled } from './modules/usage-stats';
 import * as Application from 'expo-application';
 import { Linking } from 'react-native';
@@ -96,6 +96,7 @@ type Snapshot = {
   backgroundRegistered: boolean;
   queued: number;
   lastSync: { at: number; ok: boolean; message: string } | null;
+  done: Partial<Record<string, boolean>>;
 };
 
 async function loadSnapshot(): Promise<Snapshot> {
@@ -109,6 +110,9 @@ async function loadSnapshot(): Promise<Snapshot> {
       isBackgroundCollectionRegistered(),
     ]);
   const value = consentActive ? await fetchValue().catch(() => null) : null;
+  const workup = consentActive ? await fetchWorkup().catch(() => null) : null;
+  const done: Partial<Record<string, boolean>> = {};
+  for (const item of workup?.completion?.items ?? []) done[item.key] = item.done;
   return {
     update: await checkForUpdate(),
     value,
@@ -119,6 +123,7 @@ async function loadSnapshot(): Promise<Snapshot> {
     backgroundRegistered,
     queued: queue.length,
     lastSync,
+    done,
   };
 }
 
@@ -438,20 +443,20 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
           <Text style={styles.label}>More</Text>
           {(
             [
-              ['workup', 'Your data & value', "What you've put in, how complete you are, and an estimate"],
-              ['live', 'Live view & pause', 'See what Jax collects and turn things off'],
-              ['me', 'About me', 'How to reach and pay you. Kept private'],
-              ['profile', 'Your profile', 'Optional questions. Each one raises your data value'],
-              ['health', 'My health / doctor visits', 'What the doctor said. Paid extra. Only with Health on'],
-              ['question', 'Answer a question', 'Quick questions add to your payout'],
-              ['sensitive', 'Sensitive topics', 'Optional. Off unless you turn them on'],
-              ['sale', 'Buyer requests', 'Say Yes or No before your sensitive data is sold'],
-              ['feedback', 'Ideas & problems', 'Tell Shanon what to add or fix. He reads every one'],
+              ['workup', 'Your data & value', "What you've put in, how complete you are, and an estimate", null],
+              ['live', 'Live view & pause', 'See what Jax collects and turn things off', null],
+              ['me', 'About me', 'How to reach and pay you. Kept private', 'aboutMe'],
+              ['profile', 'Your profile', 'Optional questions. Each one raises your data value', 'questions'],
+              ['health', 'My health / doctor visits', 'What the doctor said. Paid extra. Only with Health on', 'health'],
+              ['question', 'Answer a question', 'Quick questions add to your payout', 'questions'],
+              ['sensitive', 'Sensitive topics', 'Optional. Off unless you turn them on', null],
+              ['sale', 'Buyer requests', 'Say Yes or No before your sensitive data is sold', null],
+              ['feedback', 'Ideas & problems', 'Tell Shanon what to add or fix. He reads every one', null],
             ] as const
-          ).map(([target, title, sub]) => (
+          ).map(([target, title, sub, doneKey]) => (
             <Pressable key={target} style={styles.navRow} onPress={() => onOpen(target)}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.status}>{title}</Text>
+                <Text style={styles.status}>{doneKey && snap.done[doneKey] ? `${title} ✅` : title}</Text>
                 <Text style={styles.muted}>{sub}</Text>
               </View>
               <Text style={styles.chev}>›</Text>

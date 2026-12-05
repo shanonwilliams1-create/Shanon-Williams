@@ -101,7 +101,9 @@
         window.jaxRec.recording(false);
         $('stop').hidden = true; $('status').hidden = true; $('start').hidden = false;
         await window.jaxRec.save(type, buf, started, false);
-        $('msg').textContent = 'Saved. It will be sent and checked by the AI filter.';
+        $('msg').textContent = 'Sending…';
+        const up = await window.jaxRec.waitUpload();
+        $('msg').textContent = up.ok ? 'Sent ✓ The AI filter will check it.' : 'Saved. Could not send right now — it will retry automatically.';
         showPreview();
       }
       $('stop').onclick = stop;

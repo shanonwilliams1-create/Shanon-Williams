@@ -168,6 +168,10 @@ function init(h) {
   ipcMain.handle('rec-info', () => ({
     settings: store.getRecording(), maxMs: cfg.RECORD_MAX_MS, videoBits: cfg.VIDEO_BITS, audioBits: cfg.AUDIO_BITS,
   }));
+  ipcMain.handle('rec-upload-wait', async () => {
+    try { const sent = await media.uploadMedia(); return { ok: true, sent }; }
+    catch (e) { return { ok: false, error: e.message }; }
+  });
   ipcMain.handle('rec-save', (e, { type, buffer, recordedAt, background }) => {
     const s = store.getRecording();
     const fromBg = bgWin && e.sender === bgWin.webContents;

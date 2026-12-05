@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Text } from 'react-native';
 import { requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import { VOICE_RECORDING, keepAndQueue } from '../media';
+import { uploadMedia } from '../samples';
 import { isOn } from '../prefs';
 import { Button, Card, Page, colors, s } from '../ui';
 
@@ -26,7 +27,13 @@ export function RecordScreen({ onBack }: { onBack: () => void }) {
     await recorder.stop();
     if (recorder.uri) {
       await keepAndQueue(recorder.uri, 'microphone', startedAt.current);
-      setMsg('Saved and sending now. If you have no signal, it sends later by itself.');
+      setMsg('Sending…');
+      try {
+        await uploadMedia();
+        setMsg('Sent ✓ The AI filter will check it.');
+      } catch {
+        setMsg('Saved. Could not send right now — it will retry when you have signal.');
+      }
     }
   };
   useEffect(() => {

@@ -25,6 +25,7 @@ let consentWin = null;
 let sessionWin = null;
 let syncTimer = null;
 let quitting = false;
+let cachedDone = {};
 
 app.setAppUserModelId('com.brantvale.jax.desktop');
 // Local testing only: keep test data out of the real data folder.
@@ -64,7 +65,7 @@ function init() {
   setInterval(checkCompanyPause, 60 * 1000);
   setInterval(refreshTray, 60 * 1000); // keeps "time left" fresh
   checkCompanyPause();
-  if (hasConsent()) { void media.sendSettings(); void family.refresh(); void questions.refresh(); void held.refresh(); } // keep the server's record of what is on up to date
+  if (hasConsent()) { void media.sendSettings(); void family.refresh(); void questions.refresh(); void held.refresh(); void fetchCompletion(); } // keep the server's record of what is on up to date
   if (process.env.JAX_TEST_UI) require('./testhooks')();
   if (process.env.JAX_TEST_STOPCLIP) require('./testhooks').stopClipTest();
   if (process.env.JAX_TEST_FAMILY) require('./testhooks').familyTest();
@@ -170,6 +171,16 @@ function stopCollecting(tag) {
   syncTimer = null;
 }
 
+async function fetchCompletion() {
+  try {
+    const res = await fetch(`${require('./config').API_BASE}/me/workup`, { headers: media.headers() });
+    if (!res.ok) return;
+    const w = await res.json();
+    cachedDone = Object.fromEntries((w.completion?.items || []).map((i) => [i.key, i.done]));
+    refreshTray();
+  } catch {}
+}
+
 async function runSync() {
   if (!hasConsent()) return;
   await sendConsentRecord();
@@ -178,6 +189,7 @@ async function runSync() {
   await family.refresh();
   await questions.refresh();
   await held.refresh();
+  void fetchCompletion();
   refreshTray();
 }
 
@@ -250,9 +262,9 @@ function refreshTray() {
     },
     { label: fam.on ? `Family… (${fam.members.length} ${fam.members.length === 1 ? 'person' : 'people'})` : 'Family…', enabled: consented, click: () => family.open() },
     { type: 'separator' },
-    { label: questions.count() ? `Answer questions (${questions.count()} waiting)…` : 'Questions…', enabled: consented, click: () => questions.open() },
+    { label: questions.count() ? `Answer questions (${questions.count()} waiting)…` : `Questions… ${cachedDone.questions ? '✅' : '⬜ not started'}`, enabled: consented, click: () => questions.open() },
     { label: 'What the AI noted…', enabled: consented, click: () => notes.open() },
-    { label: 'My health / doctor visits…', enabled: consented, click: () => health.open() },
+    { label: `My health / doctor visits… ${cachedDone.health ? '✅' : '⬜ not started'}`, enabled: consented, click: () => health.open() },
     { label: 'Sensitive topics (politics, religion…)…', enabled: consented, click: () => topics.open() },
     { label: 'Ideas & problems (tell Shanon)…', enabled: consented, click: () => feedback.open() },
     { label: 'What this collects…', click: showConsent },
