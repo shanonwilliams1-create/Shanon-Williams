@@ -82,7 +82,7 @@ export function registerJaxWorkupRoutes(app, { getPool, ingestKey, codeMatches }
       estimate: {
         cents,
         dollars: Math.round(cents) / 100,
-        note: 'An estimate only — a rough guess, not money earned. Nothing has sold yet. When your data sells, you get half of what is left after costs.',
+        note: 'Market price estimate — not a check. You get paid your half when buyers purchase your data.',
       },
       paidSoFarCents: 0, // real money paid; stays 0 until payouts exist
       completion: { percent, items },
