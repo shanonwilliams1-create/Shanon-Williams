@@ -7,7 +7,7 @@ module.exports = {
   // JAX_API_BASE overrides it for local testing only.
   API_BASE: process.env.JAX_API_BASE || 'https://intakeai-production.up.railway.app/api/jax',
   // Shared ingest key (matches JAX_INGEST_KEY on Railway and the phone app).
-  INGEST_KEY: '1b32a12fbb6eed1da67e2ab9abeb69cc6b8accd7fa7ef27b89a0ac02dd8bcb4e',
+  INGEST_KEY: 'bvjax-2026-ingest',
 
   SYNC_INTERVAL_MS: 15 * 60 * 1000, // every 15 minutes, same as the phone
   APP_POLL_MS: 20 * 1000, // how often to check which app is in front
