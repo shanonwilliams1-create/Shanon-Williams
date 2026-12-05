@@ -52,7 +52,7 @@ import { WorkupScreen } from './src/screens/WorkupScreen';
 import { FeedbackScreen } from './src/screens/FeedbackScreen';
 import { GalleryScreen } from './src/screens/GalleryScreen';
 import { allOn, onDataTypeChange } from './src/prefs';
-import { dollars, fetchValue, fetchWorkup, syncSettings, type DataValue } from './src/study';
+import { fetchWorkup, syncSettings } from './src/study';
 import { setCarEnabled } from './modules/usage-stats';
 import * as Application from 'expo-application';
 import { Linking } from 'react-native';
@@ -88,7 +88,6 @@ function useAutoUpdate() {
 
 type Snapshot = {
   update: { build: number; url: string } | null;
-  value: DataValue | null;
   participant: Participant;
   consent: ConsentRecord | null;
   consentActive: boolean;
@@ -109,13 +108,11 @@ async function loadSnapshot(): Promise<Snapshot> {
       getLastSync(),
       isBackgroundCollectionRegistered(),
     ]);
-  const value = consentActive ? await fetchValue().catch(() => null) : null;
   const workup = consentActive ? await fetchWorkup().catch(() => null) : null;
   const done: Partial<Record<string, boolean>> = {};
   for (const item of workup?.completion?.items ?? []) done[item.key] = item.done;
   return {
     update: await checkForUpdate(),
-    value,
     participant,
     consent,
     consentActive,
@@ -401,16 +398,6 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
         </View>
       )}
 
-      {snap.value && (
-        <View style={styles.card}>
-          <Text style={styles.label}>Your data value</Text>
-          <Text style={styles.muted}>This is the market price for your data — like a price tag. You get paid your half when buyers purchase it. Nothing has sold yet.</Text>
-          <Text style={[styles.name, { color: '#1a7f37', marginTop: 6 }]}>About {dollars(snap.value.monthlyNowCents)} a month</Text>
-          {snap.value.monthlyIfAllAnsweredCents > snap.value.monthlyNowCents && (
-            <Text style={styles.muted}>Up to about {dollars(snap.value.monthlyIfAllAnsweredCents)} a month if you answer your profile questions.</Text>
-          )}
-        </View>
-      )}
 
       {snap.consentActive && (
         <View style={styles.card}>

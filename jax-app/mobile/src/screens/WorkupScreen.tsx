@@ -6,7 +6,6 @@ import { ActivityIndicator, Text, View } from 'react-native';
 import { fetchWorkup, type Workup } from '../study';
 import { Card, Page, colors, s } from '../ui';
 
-const money = (c: number) => `$${(c / 100).toFixed(2)}`;
 
 export function WorkupScreen({ onBack }: { onBack: () => void }) {
   const [w, setW] = useState<Workup | null>(null);
@@ -33,13 +32,6 @@ export function WorkupScreen({ onBack }: { onBack: () => void }) {
 
   return (
     <Page title="Your data" onBack={onBack}>
-      <Card>
-        <Text style={[s.body, { fontWeight: '700' }]}>Your data has a price tag</Text>
-        <Text style={[s.muted, { marginTop: 4 }]}>This is what your data is worth on the market right now. Think of it like a price tag on something you own. You get paid your half when a buyer purchases it. Nothing has sold yet — the number below is the price, not a check.</Text>
-        <Text style={{ fontSize: 44, fontWeight: '800', color: '#0f172a', marginTop: 12 }}>{money(w.estimate.cents)}</Text>
-        <Text style={[s.body, { marginTop: 10, fontWeight: '700' }]}>Paid to you so far: {money(w.paidSoFarCents)}</Text>
-      </Card>
-
       <Card>
         <Text style={[s.body, { fontWeight: '700' }]}>You&rsquo;re {w.completion.percent}% set up</Text>
         <View style={{ height: 12, backgroundColor: colors.line, borderRadius: 6, overflow: 'hidden', marginVertical: 10 }}>
