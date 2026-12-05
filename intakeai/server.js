@@ -16850,6 +16850,32 @@ app.get('/policy', (_req, res) => {
 // Jax is one of Brantvale's apps, not its own company: one privacy policy for all.
 app.get('/jax/privacy', (_req, res) => res.redirect(301, '/policy'));
 
+// Jax Android install page — public link anyone can tap on their phone to install.
+app.get('/jax/install', (_req, res) => {
+  const APK_URL = 'https://github.com/shanonwilliams1-create/Shanon-Williams/releases/download/jax-app-latest/brantvale-jax.apk';
+  res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Install Brantvale Jax</title>
+<style>
+  body{font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f4f8fb;color:#1a2535;padding:24px;box-sizing:border-box}
+  h1{font-size:1.6rem;margin-bottom:8px}
+  p{color:#555;margin-bottom:32px;text-align:center;max-width:320px}
+  a.btn{background:#2563eb;color:#fff;text-decoration:none;padding:16px 36px;border-radius:12px;font-size:1.1rem;font-weight:600}
+  .note{margin-top:24px;font-size:.85rem;color:#888;text-align:center;max-width:300px}
+</style>
+</head>
+<body>
+<h1>Brantvale Jax</h1>
+<p>Tap the button below to download and install the app on your Android phone.</p>
+<a class="btn" href="${APK_URL}">Download &amp; Install</a>
+<p class="note">After downloading, open the file and tap Install. If asked about unknown sources, tap Allow.</p>
+</body>
+</html>`);
+});
+
 app.get('/terms', (_req, res) => {
   res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>Terms of Service — Brantvale</title></head><body>
 <div class="wrap">
