@@ -39,6 +39,21 @@ function newDeviceId(): string {
   return id; // e.g. BV-7KQ2M9XD
 }
 
+// Watermark: each Crockford character → unique emoji/symbol. Deterministic,
+// no extra storage needed. Same ID always gives the same watermark.
+const MARK_CHARS = ['★','◆','▲','●','■','◎','⊕','⊗','☀','☽','⚡','❄','🔥','💧','🌊','🌪','🌈','⚓','🔮','💎','🗝','🎭','🎯','🎲','🧿','🌀','🔯','⚜','🏵','🎪','🌸','🍀'];
+export function idToWatermark(id: string): string {
+  return [...id.replace(/^BV-/i, '').toUpperCase()]
+    .map(ch => { const i = ID_ALPHABET.indexOf(ch); return i >= 0 ? MARK_CHARS[i] : ch; })
+    .join('');
+}
+export function watermarkToId(mark: string): string {
+  const payload = [...mark]
+    .map(ch => { const i = MARK_CHARS.indexOf(ch); return i >= 0 ? ID_ALPHABET[i] : ch; })
+    .join('');
+  return payload ? 'BV-' + payload : '';
+}
+
 // One ID per install, created on first launch and kept for the life of the
 // install. Reinstalling the app (or clearing its data) creates a new ID.
 export async function getParticipant(): Promise<Participant> {

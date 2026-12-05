@@ -3,7 +3,7 @@
 // lost if the computer is offline.
 const { app } = require('electron');
 const { API_BASE, INGEST_KEY, SYNC_BATCH_SIZE } = require('./config');
-const { getParticipantId, getQueue, removeIds, setLastSync } = require('./store');
+const { getParticipantId, getQueue, removeIds, setLastSync, idToWatermark } = require('./store');
 
 let inFlight = false;
 
@@ -22,7 +22,7 @@ async function sync() {
         res = await fetch(`${API_BASE}/events`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Jax-Key': INGEST_KEY },
-          body: JSON.stringify({ participantId: id, device, sentAt: Date.now(), events: batch }),
+          body: JSON.stringify({ participantId: id, watermark: idToWatermark(id), device, sentAt: Date.now(), events: batch }),
         });
       } catch (e) {
         setLastSync({ at: Date.now(), ok: false, message: `Network error: ${e.message}` });

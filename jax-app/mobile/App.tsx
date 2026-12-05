@@ -29,6 +29,7 @@ import {
   resetDeviceId,
   getQueuedEvents,
   hasActiveConsent,
+  idToWatermark,
 } from './src/storage';
 import { isBackgroundCollectionRegistered, registerBackgroundCollection } from './src/backgroundTask';
 import type { ConsentRecord, Participant } from './src/types';
@@ -305,6 +306,8 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
       <View style={styles.card}>
         <Text style={styles.label}>Your device ID</Text>
         <Text selectable style={styles.name}>{snap.participant.id}</Text>
+        <Text style={styles.label}>Your watermark</Text>
+        <Text selectable style={[styles.name, { letterSpacing: 2 }]}>{idToWatermark(snap.participant.id)}</Text>
         <Text style={styles.muted}>
           This ID is unique to this phone. Give it to Brantvale so your data and payments are matched to you.
         </Text>

@@ -17,6 +17,7 @@ import { ensureJaxStudyTables, registerJaxStudyRoutes } from './jaxStudy.js';
 import { ensureJaxMediaTables, registerJaxMediaRoutes } from './jaxMedia.js';
 import { ensureJaxDataTables, registerJaxDataRoutes } from './jaxData.js';
 import { ensureJaxAgentTables, registerJaxAgentRoutes } from './jaxAgents.js';
+import { ensureIngestCheckTable, runIngestChecks } from './jaxIngestAgents.js';
 import { registerJaxWorkupRoutes } from './jaxWorkup.js';
 import { ensureJaxFamilyTables, registerJaxFamilyRoutes } from './jaxFamily.js';
 import { registerJaxNotesRoutes } from './jaxNotes.js';
@@ -37551,6 +37552,7 @@ app.post('/api/jax/events', async (req, res) => {
     // 200 even when some were rejected or duplicates: the app should drop the
     // batch either way — retrying would never make a malformed event valid.
     res.json({ ok: true, received: events.length, inserted, duplicates: cols.ids.length - inserted, rejected });
+    runIngestChecks(dbPool, participantId, events, inserted, rejected);
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     console.error('[jax] ingest failed:', e.message);
@@ -37989,6 +37991,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureJaxFeedbackTable(dbPool))
     .then(() => ensureJaxObserverTables(dbPool))
     .then(() => ensureJaxAgentTables(dbPool))
+    .then(() => ensureIngestCheckTable(dbPool))
     .then(() => ensureJaxKnoxTable(dbPool))
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))

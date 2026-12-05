@@ -38,6 +38,22 @@ function newDeviceId() {
   return id;
 }
 
+// Watermark: each Crockford character maps to a unique emoji/symbol.
+// Same ID → same watermark every time. Fully reversible.
+// Embed in outgoing data so the mark travels with the record.
+const MARK_CHARS = ['★','◆','▲','●','■','◎','⊕','⊗','☀','☽','⚡','❄','🔥','💧','🌊','🌪','🌈','⚓','🔮','💎','🗝','🎭','🎯','🎲','🧿','🌀','🔯','⚜','🏵','🎪','🌸','🍀'];
+function idToWatermark(id) {
+  return [...(id || '').replace(/^BV-/, '').toUpperCase()]
+    .map(ch => { const i = ALPHABET.indexOf(ch); return i >= 0 ? MARK_CHARS[i] : ch; })
+    .join('');
+}
+function watermarkToId(mark) {
+  const payload = [...(mark || '')]
+    .map(ch => { const i = MARK_CHARS.indexOf(ch); return i >= 0 ? ALPHABET[i] : ch; })
+    .join('');
+  return payload ? 'BV-' + payload : '';
+}
+
 function getParticipantId() {
   const p = readJson('participant.json', null);
   if (p && p.id) return p.id;
@@ -213,7 +229,7 @@ function appendPerfectRun(result) {
 const clearPerfectRunLog = () => writeJson('perfectRun.json', []);
 
 module.exports = {
-  dir, getParticipantId, newDeviceId, resetParticipant: () => {
+  dir, getParticipantId, newDeviceId, idToWatermark, watermarkToId, resetParticipant: () => {
     // New ID gets a new secret too.
     const id = newDeviceId();
     writeJson('participant.json', { id, createdAt: Date.now() });
