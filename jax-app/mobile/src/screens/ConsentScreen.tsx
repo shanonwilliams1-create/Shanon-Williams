@@ -69,8 +69,7 @@ export function ConsentScreen({ onBack, onAgree }: { onBack: () => void; onAgree
 
   const part = PARTS[i];
   const cur = log[i];
-  const wait = Math.max(0, Math.ceil(pace(part.body) - (cur.seconds + now)));
-  const canNext = cur.ticked && (wait === 0 || cur.listened);
+  const canNext = cur.ticked;
   const read = () => {
     if (speaking) {
       void Speech.stop();
@@ -102,7 +101,7 @@ export function ConsentScreen({ onBack, onAgree }: { onBack: () => void; onAgree
         <Checkbox checked={cur.ticked} label="I read or listened to this part." onPress={() => update({ ticked: !cur.ticked })} />
       </Card>
       <Button
-        label={!cur.ticked ? 'Tick the box to go on' : wait > 0 && !cur.listened ? `Next (in ${wait} s)` : 'Next'}
+        label={cur.ticked ? 'Next' : 'Tick the box to go on'}
         disabled={!canNext}
         onPress={() => {
           leave();

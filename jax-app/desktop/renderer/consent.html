@@ -83,9 +83,8 @@
       function update() {
         const n = document.getElementById('next'); if (!n || i >= parts.length) return;
         const L = log[i];
-        const wait = Math.max(0, Math.ceil(pace(parts[i].body) - (L.seconds + (Date.now() - opened) / 1000)));
-        n.disabled = !(L.ticked && (wait === 0 || L.listened));
-        n.textContent = !L.ticked ? 'Tick the box to go on' : (wait > 0 && !L.listened ? `Next (in ${wait} s)` : 'Next');
+        n.disabled = !L.ticked;
+        n.textContent = L.ticked ? 'Next' : 'Tick the box to go on';
       }
       function renderAgree() {
         const card = el('div', 'card');
