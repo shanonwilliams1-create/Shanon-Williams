@@ -38,22 +38,6 @@ function newDeviceId() {
   return id;
 }
 
-// Watermark: each Crockford character maps to a unique emoji/symbol.
-// Same ID → same watermark every time. Fully reversible.
-// Embed in outgoing data so the mark travels with the record.
-const MARK_CHARS = ['★','◆','▲','●','■','◎','⊕','⊗','☀','☽','⚡','❄','🔥','💧','🌊','🌪','🌈','⚓','🔮','💎','🗝','🎭','🎯','🎲','🧿','🌀','🔯','⚜','🏵','🎪','🌸','🍀'];
-function idToWatermark(id) {
-  return [...(id || '').replace(/^BV-/, '').toUpperCase()]
-    .map(ch => { const i = ALPHABET.indexOf(ch); return i >= 0 ? MARK_CHARS[i] : ch; })
-    .join('');
-}
-function watermarkToId(mark) {
-  const payload = [...(mark || '')]
-    .map(ch => { const i = MARK_CHARS.indexOf(ch); return i >= 0 ? ALPHABET[i] : ch; })
-    .join('');
-  return payload ? 'BV-' + payload : '';
-}
-
 function getParticipantId() {
   const p = readJson('participant.json', null);
   if (p && p.id) return p.id;
@@ -143,108 +127,13 @@ const setPendingConsentRecord = (v) => writeJson('consentRecord.json', v);
 const getLastSync = () => readJson('lastSync.json', null);
 const setLastSync = (v) => writeJson('lastSync.json', v);
 
-// 14. Topic settings — local cache of sensitive-topic on/off flags (server is source of truth).
-const TOPIC_DEFAULTS = { religion: false, politics: false, health: false, race_ethnicity: false, sexual_orientation_gender: false, sex_life: false, ethics_values: false };
-const getTopicSettings = () => ({ ...TOPIC_DEFAULTS, ...readJson('topicSettings.json', {}) });
-const setTopicSettings = (v) => writeJson('topicSettings.json', { ...getTopicSettings(), ...v, updatedAt: Date.now() });
-
-// 15. Question settings — pop-up cadence cached from /question-settings.
-const QUESTION_SETTING_DEFAULTS = { everyMinutes: 30, fromHour: 9, toHour: 21 };
-const getQuestionSettings = () => ({ ...QUESTION_SETTING_DEFAULTS, ...readJson('questionSettings.json', {}) });
-const setQuestionSettings = (v) => writeJson('questionSettings.json', { ...getQuestionSettings(), ...v, updatedAt: Date.now() });
-
-// 16. Notification log — rolling history of system notifications shown on this machine (capped at 500).
-const MAX_NOTIFICATION_LOG = 500;
-const getNotificationLog = () => readJson('notificationLog.json', []);
-function appendNotification(entry) {
-  const log = getNotificationLog();
-  log.push(entry);
-  writeJson('notificationLog.json', log.length > MAX_NOTIFICATION_LOG ? log.slice(-MAX_NOTIFICATION_LOG) : log);
-}
-function markNotificationClicked(id) {
-  const log = getNotificationLog().map((n) => n.id === id ? { ...n, clickedAt: Date.now() } : n);
-  writeJson('notificationLog.json', log);
-}
-
-// 17. App daily stats — per-day foreground-time totals by app name. Pruned after 90 days.
-const APP_STATS_MAX_DAYS = 90;
-const getAppDailyStats = () => readJson('appDailyStats.json', {});
-function recordAppTime(appName, ms) {
-  const today = new Date().toISOString().slice(0, 10);
-  const stats = getAppDailyStats();
-  if (!stats[today]) stats[today] = {};
-  stats[today][appName] = (stats[today][appName] || 0) + ms;
-  const cutoff = new Date(Date.now() - APP_STATS_MAX_DAYS * 86400000).toISOString().slice(0, 10);
-  for (const day of Object.keys(stats)) { if (day < cutoff) delete stats[day]; }
-  writeJson('appDailyStats.json', stats);
-}
-
-// 18. Screen time daily — per-day screen-on totals and session counts. Same 90-day window.
-const getScreenTimeDaily = () => readJson('screenTimeDaily.json', {});
-function recordScreenSession(onMs) {
-  const today = new Date().toISOString().slice(0, 10);
-  const stats = getScreenTimeDaily();
-  if (!stats[today]) stats[today] = { onMs: 0, sessions: 0 };
-  stats[today].onMs += onMs;
-  stats[today].sessions += 1;
-  const cutoff = new Date(Date.now() - APP_STATS_MAX_DAYS * 86400000).toISOString().slice(0, 10);
-  for (const day of Object.keys(stats)) { if (day < cutoff) delete stats[day]; }
-  writeJson('screenTimeDaily.json', stats);
-}
-
-// 19. Wellbeing log — check-in answers queued until the server confirms them (capped at 1 000).
-const MAX_WELLBEING_LOG = 1000;
-const getWellbeingLog = () => readJson('wellbeingLog.json', []);
-function appendWellbeing(entry) {
-  const log = getWellbeingLog();
-  log.push(entry);
-  writeJson('wellbeingLog.json', log.length > MAX_WELLBEING_LOG ? log.slice(-MAX_WELLBEING_LOG) : log);
-}
-function removeWellbeingIds(ids) {
-  const set = new Set(ids);
-  writeJson('wellbeingLog.json', getWellbeingLog().filter((e) => !set.has(e.id)));
-}
-
-// 20. Alert log — server-pushed admin alerts with read state.
-const getAlertLog = () => readJson('alertLog.json', []);
-function upsertAlerts(incoming) {
-  const existing = getAlertLog();
-  const map = new Map(existing.map((a) => [a.id, a]));
-  for (const a of incoming) { if (!map.has(a.id)) map.set(a.id, { ...a, readAt: null }); }
-  writeJson('alertLog.json', [...map.values()]);
-}
-function markAlertRead(id) {
-  writeJson('alertLog.json', getAlertLog().map((a) => a.id === id ? { ...a, readAt: Date.now() } : a));
-}
-const unreadAlertCount = () => getAlertLog().filter((a) => !a.readAt).length;
-
-// 21. Perfect run log — record of every system-check run; stands alone.
-const MAX_PERFECT_RUN_LOG = 100;
-const getPerfectRunLog = () => readJson('perfectRun.json', []);
-function appendPerfectRun(result) {
-  const log = getPerfectRunLog();
-  log.push(result);
-  writeJson('perfectRun.json', log.length > MAX_PERFECT_RUN_LOG ? log.slice(-MAX_PERFECT_RUN_LOG) : log);
-}
-const clearPerfectRunLog = () => writeJson('perfectRun.json', []);
-
 module.exports = {
-  dir, getParticipantId, newDeviceId, idToWatermark, watermarkToId, resetParticipant: () => {
+  dir, getParticipantId, newDeviceId, resetParticipant: () => {
     // New ID gets a new secret too.
     const id = newDeviceId();
     writeJson('participant.json', { id, createdAt: Date.now() });
     writeJson('secret.json', { secret: crypto.randomBytes(32).toString('hex') });
     return id;
   },
-  getConsent, setConsent, getHeartbeat, setHeartbeat, getPaused, setPaused, getDeviceSecret, getRecording, setRecording, mediaDir, getMediaQueue, setMediaQueue, clearMedia, enqueue, getQueue, removeIds, clearAll, getLastSync, setLastSync, getFamily, setFamily, getPauseUntil, setPauseUntil, getImportedVideos, isVideoImported, markVideoImported, getPendingConsentRecord, setPendingConsentRecord,
-  // datasets 14-20
-  getTopicSettings, setTopicSettings,
-  getQuestionSettings, setQuestionSettings,
-  getNotificationLog, appendNotification, markNotificationClicked,
-  getAppDailyStats, recordAppTime,
-  getScreenTimeDaily, recordScreenSession,
-  getWellbeingLog, appendWellbeing, removeWellbeingIds,
-  getAlertLog, upsertAlerts, markAlertRead, unreadAlertCount,
-  // dataset 21
-  getPerfectRunLog, appendPerfectRun, clearPerfectRunLog,
+  getConsent, setConsent, getHeartbeat, setHeartbeat, getPaused, setPaused, getDeviceSecret, getRecording, setRecording, mediaDir, getMediaQueue, setMediaQueue, clearMedia, enqueue, getQueue, removeIds, clearAll, getLastSync, setLastSync, getFamily, setFamily, getPauseUntil, setPauseUntil, isVideoImported, markVideoImported, getPendingConsentRecord, setPendingConsentRecord,
 };

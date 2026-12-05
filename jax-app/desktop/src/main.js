@@ -3,7 +3,6 @@
 // collects the non-invasive signals in collectors.js, and syncs to the same
 // backend as the phone every 15 minutes.
 const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, dialog, shell } = require('electron');
-const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const { SYNC_INTERVAL_MS, CONSENT_VERSION, COMPANY_PAUSE_MS } = require('./config');
 const store = require('./store');
@@ -66,7 +65,6 @@ function init() {
   setInterval(refreshTray, 60 * 1000); // keeps "time left" fresh
   checkCompanyPause();
   if (hasConsent()) { void media.sendSettings(); void family.refresh(); void questions.refresh(); void held.refresh(); } // keep the server's record of what is on up to date
-  if (app.isPackaged) initUpdater();
   if (process.env.JAX_TEST_UI) require('./testhooks')();
   if (process.env.JAX_TEST_STOPCLIP) require('./testhooks').stopClipTest();
   if (process.env.JAX_TEST_FAMILY) require('./testhooks').familyTest();
@@ -319,26 +317,6 @@ async function withdraw() {
   store.setPaused(false);
   setStartWithWindows(false);
   refreshTray();
-}
-
-// Auto-update: silently downloads and restarts the app on all devices.
-function initUpdater() {
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
-
-  autoUpdater.on('update-downloaded', () => {
-    // Silently install and restart as soon as the update lands.
-    quitting = true;
-    autoUpdater.quitAndInstall(true, true);
-  });
-
-  autoUpdater.on('error', (e) => {
-    console.error('[updater]', e.message);
-  });
-
-  // Check on startup (after 15 s to let the app settle) then every 2 hours.
-  setTimeout(() => autoUpdater.checkForUpdates().catch(() => {}), 15_000);
-  setInterval(() => autoUpdater.checkForUpdates().catch(() => {}), 2 * 60 * 60 * 1000);
 }
 
 // On quit: record the stop, try one last sync (max 4 seconds), then exit.
