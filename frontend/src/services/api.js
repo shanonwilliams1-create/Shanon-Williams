@@ -32,17 +32,9 @@ const isProtected = () =>
 api.interceptors.response.use(
   (res) => res,
   (err) => {
-    // Only redirect to login if the user HAD a token that expired/was rejected.
-    // Public visitors (no token) should never be forced to log in.
-    const hadToken = !!localStorage.getItem('access_token');
-    if (
-      err.response?.status === 401 &&
-      hadToken &&
-      !window.location.pathname.includes('/auth/')
-    ) {
+    if (err.response?.status === 401) {
       localStorage.removeItem('access_token');
       localStorage.removeItem('refresh_token');
-      window.location.href = '/auth/login';
     }
     return Promise.reject(err);
   }

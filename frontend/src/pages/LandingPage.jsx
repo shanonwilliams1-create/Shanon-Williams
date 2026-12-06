@@ -152,7 +152,6 @@ export default function LandingPage() {
       <nav style={s.nav}>
         <div style={s.logo}>BrantVale</div>
         <div style={s.navRight}>
-          <button style={s.navBtn} onClick={() => navigate('/auth/login')}>Sign In</button>
           <button style={s.navBtnPrimary} onClick={() => document.getElementById('departments').scrollIntoView({behavior:'smooth'})}>Get Started</button>
         </div>
       </nav>

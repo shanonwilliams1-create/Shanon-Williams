@@ -68,7 +68,7 @@ export default function DashboardLayout() {
   const handleLogout = () => {
     localStorage.removeItem('access_token');
     localStorage.removeItem('refresh_token');
-    navigate('/auth/login');
+    navigate('/');
   };
 
   return (
