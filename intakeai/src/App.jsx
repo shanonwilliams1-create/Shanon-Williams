@@ -2,8 +2,6 @@ import React from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import LandingPage from './pages/LandingPage.jsx';
-import SignUpPage from './pages/SignUpPage.jsx';
-import LoginPage from './pages/LoginPage.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
 import BrantValeSoftwarePage from './pages/BrantValeSoftwarePage.jsx';
 import PhoneSystemPage from './pages/PhoneSystemPage.jsx';
@@ -49,8 +47,8 @@ export default function App() {
     <ErrorBoundary>
       <BrowserRouter>
         <Routes>
-        <Route path="/auth/signup"    element={<SignUpPage />} />
-        <Route path="/auth/login"     element={<LoginPage />} />
+        <Route path="/auth/signup"    element={<LandingPage />} />
+        <Route path="/auth/login"     element={<LandingPage />} />
         <Route path="/dashboard"      element={<DashboardPage />} />
         <Route path="/dashboard/*"    element={<DashboardPage />} />
         <Route path="/max"                        element={<MaxPage />} />

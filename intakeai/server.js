@@ -37895,6 +37895,10 @@ app.post('/api/cover-order', lazyCoverOrderUpload, async (req, res) => {
   }
 });
 
+// Block sign-in and sign-up — redirect to home
+app.get('/auth/login', (_req, res) => res.redirect(301, '/'));
+app.get('/auth/signup', (_req, res) => res.redirect(301, '/'));
+
 // Main intakeai SPA
 app.use(express.static(join(__dirname, 'dist')));
 app.get('*', (_req, res) => {
