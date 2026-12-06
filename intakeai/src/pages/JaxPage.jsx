@@ -226,7 +226,7 @@ export default function JaxPage() {
           <p style={s.sub}>
             Brantvale Jax is an app for your phone, tablet or family computer. With your consent, in plain words,
             it records how you use your device and anything extra you choose to turn on. Brantvale sells sets of this
-            data to companies and researchers, and you get half of what it earns after costs. You decide what goes
+            data to companies and researchers, and you get 50% of what it earns after costs — 50/50, every time. You decide what goes
             with your data — including whether your name is on it. You can pause or stop at any time.
           </p>
           <div style={{ display: 'inline-block', background: 'rgba(99,102,241,0.1)', border: '1px solid rgba(99,102,241,0.35)', borderRadius: 12, padding: '14px 20px', margin: '20px auto 0', fontSize: 15, lineHeight: 1.65, maxWidth: 600, textAlign: 'left' }}>
@@ -275,7 +275,7 @@ export default function JaxPage() {
           </div>
           <p style={{ ...s.sub, margin: '20px 0 0', textAlign: 'left', fontSize: 15 }}>
             Before anything is collected, the app walks you through the agreement one part at a time, and you can tap
-            "Read it to me" to hear it out loud. When a set sells, the costs of running Jax are paid first, and half of
+            "Read it to me" to hear it out loud. When a set sells, the costs of running Jax are paid first, and 50% of
             what's left goes to the people in the set. Before any health, religion or politics data is sold, Jax asks you
             first, every time. Stopping in the app stops collection right away and deletes anything not yet sent.
           </p>
@@ -403,7 +403,7 @@ export default function JaxPage() {
             <div>
               <h3 style={{ margin: 0, color: c.green }}>The deal</h3>
               <ul style={s.list}>
-                <li>When a set of data that includes yours sells, you get half of what it earns after costs.</li>
+                <li>When a set of data that includes yours sells, you get 50% of what it earns after costs. 50/50, every time.</li>
                 <li>Nothing has sold yet — this is being built up. We'll be straight with you about what the costs are.</li>
               </ul>
             </div>
