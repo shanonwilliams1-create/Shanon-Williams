@@ -123,7 +123,10 @@ JAX_BASE = "https://intakeai-production.up.railway.app"
 
 @app.get("/")
 async def landing_page():
-    """Clean landing page — no sign-up wall. Download Jax app or access Knox."""
+    """Serve the React SPA landing page."""
+    file_path = os.path.join(FRONTEND_DIR, "index.html")
+    if os.path.exists(file_path):
+        return FileResponse(file_path, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
     landing_file = os.path.join(os.path.dirname(__file__), "landing.html")
     return FileResponse(landing_file, media_type="text/html", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
