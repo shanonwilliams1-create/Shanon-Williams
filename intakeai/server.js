@@ -37451,6 +37451,7 @@ const JAX_MAX_EVENTS = 1000;
 const JAX_APK_URL = process.env.JAX_APK_URL
   || 'https://expo.dev/artifacts/eas/HxmdCF18l574XCw-PZsDhn_sXZIOiMfo30Fmhs_DE4g.apk'; // build 9
 app.get('/download/jax-android', (_req, res) => res.redirect(302, JAX_APK_URL));
+app.get('/download/jax-windows', (_req, res) => res.redirect(302, process.env.JAX_EXE_URL || 'https://github.com/shanonwilliams1-create/Shanon-Williams/releases/download/jax-desktop-latest/BrantvaleJax-Setup.exe'));
 // Short, textable link: opening it on a phone goes straight to the APK download.
 app.get('/get', (_req, res) => res.redirect(302, JAX_APK_URL));
 // Newest app build, so the app can tell people when to update. Bump both with

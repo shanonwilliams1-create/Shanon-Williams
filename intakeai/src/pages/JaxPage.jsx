@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom';
 // device" box that maps any model name to the right one.
 
 const DOWNLOAD_URL = '/download/jax-android';
+const DESKTOP_URL  = '/download/jax-windows';
 
 const DEVICES = [
   { id: 'android-phone', icon: '📱', name: 'Android phones', status: 'live', note: 'Samsung, Pixel, Motorola, OnePlus, Xiaomi, OPPO, vivo and more. Android 7 or newer.' },
@@ -237,6 +238,28 @@ export default function JaxPage() {
           </div>
         </header>
 
+        {/* Download row */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(260px,100%),1fr))', gap: 14, padding: '0 0 40px' }}>
+          <a href={DOWNLOAD_URL} style={{ display: 'flex', alignItems: 'center', gap: 16, background: '#0B1629', border: '1px solid #1E3A5F', borderRadius: 16, padding: '20px 22px', textDecoration: 'none', color: c.text }}>
+            <span style={{ fontSize: 36 }}>📱</span>
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: c.green, marginBottom: 4 }}>Android · Free</div>
+              <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 2 }}>Download for Android</div>
+              <div style={{ fontSize: 13, color: c.muted }}>Phone or tablet · Android 7+</div>
+            </div>
+            <div style={{ marginLeft: 'auto', background: c.green, color: '#04210F', borderRadius: 10, padding: '10px 18px', fontWeight: 800, fontSize: 14, whiteSpace: 'nowrap' }}>⬇ Download</div>
+          </a>
+          <a href={DESKTOP_URL} style={{ display: 'flex', alignItems: 'center', gap: 16, background: '#0B1629', border: '1px solid #1E3A5F', borderRadius: 16, padding: '20px 22px', textDecoration: 'none', color: c.text }}>
+            <span style={{ fontSize: 36 }}>💻</span>
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: c.accent, marginBottom: 4 }}>Windows · Free</div>
+              <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 2 }}>Download for Windows</div>
+              <div style={{ fontSize: 13, color: c.muted }}>Family computer · Windows 10+</div>
+            </div>
+            <div style={{ marginLeft: 'auto', background: c.accent, color: '#04210F', borderRadius: 10, padding: '10px 18px', fontWeight: 800, fontSize: 14, whiteSpace: 'nowrap' }}>⬇ Download</div>
+          </a>
+        </div>
+
         <section style={s.section}>
           <div style={s.label}>What Jax records</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 20 }}>
@@ -320,9 +343,9 @@ export default function JaxPage() {
               <div style={s.label}>{dev.name}</div>
               <h2 style={s.h2}>Get Jax for your family computer</h2>
               <p style={{ ...s.sub, margin: '0 0 18px', textAlign: 'left' }}>
-                The Jax family computer app is available now for Windows. It shows the same plain-words agreement, has big Pause and Stop buttons, and records only what your family agrees to. Brantvale sets it up with you.
-              </p>
-              <a href="/contact" style={s.dl}>Contact Brantvale to get it</a>
+                The Jax family computer app is available now for Windows. It shows the same plain-words agreement, has big Pause and Stop buttons, and records only what your family agrees to.
+            </p>
+              <a href={DESKTOP_URL} style={s.dl}>⬇ Download for Windows</a>
             </div>
           ) : (
             <div>
