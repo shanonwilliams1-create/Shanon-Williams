@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { authAPI } from '../services/api';
 
 const s = {
   page: { minHeight: '100vh', background: '#050D1F', color: '#F1F5F9', fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" },
@@ -23,27 +22,6 @@ const TIERS = [
 export default function DataRevenue() {
   const navigate = useNavigate();
   const [tab, setTab] = useState('plain');
-  const [form, setForm] = useState({ full_name: '', email: '', password: '' });
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [done, setDone] = useState(false);
-
-  async function handleSignUp(e) {
-    e.preventDefault();
-    setError('');
-    setLoading(true);
-    try {
-      const res = await authAPI.signup(form);
-      localStorage.setItem('access_token', res.data.access_token);
-      if (res.data.refresh_token) localStorage.setItem('refresh_token', res.data.refresh_token);
-      setDone(true);
-      setTimeout(() => navigate('/dashboard'), 1200);
-    } catch (err) {
-      setError(err.response?.data?.detail || 'Sign up failed. Try again.');
-    } finally {
-      setLoading(false);
-    }
-  }
 
   return (
     <div style={s.page}>
@@ -181,105 +159,16 @@ export default function DataRevenue() {
         )}
       </div>
 
-      {/* Sign-up section */}
-      <div style={{ background: '#060D1E', borderTop: '1px solid #1E3A5F', padding: '56px 24px' }}>
-        <div style={{ maxWidth: 480, margin: '0 auto' }}>
-          {/* Header */}
-          <div style={{ textAlign: 'center', marginBottom: 32 }}>
-            <div style={{ display: 'inline-block', background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.3)', color: '#22C55E', borderRadius: 20, padding: '5px 16px', fontSize: 12, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 16 }}>
-              Step 1 of 1 — Create Your Account
-            </div>
-            <div style={{ fontSize: 26, fontWeight: 800, color: '#F1F5F9', marginBottom: 10 }}>Ready to get paid?</div>
-            <div style={{ fontSize: 15, color: '#64748B', lineHeight: 1.6 }}>Create a free account. Then opt in to Jax. Every quarter, your share comes back to you.</div>
-          </div>
-
-          {done ? (
-            <div style={{ background: 'rgba(34,197,94,0.1)', border: '1px solid #22C55E', borderRadius: 14, padding: '28px', textAlign: 'center' }}>
-              <div style={{ fontSize: 32, marginBottom: 12 }}>✓</div>
-              <div style={{ fontSize: 18, fontWeight: 800, color: '#22C55E', marginBottom: 8 }}>Account created!</div>
-              <div style={{ fontSize: 14, color: '#64748B' }}>Taking you to your dashboard...</div>
-            </div>
-          ) : (
-            <form onSubmit={handleSignUp} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              {/* Full name */}
-              <div>
-                <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#94A3B8', marginBottom: 6 }}>
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={form.full_name}
-                  onChange={e => setForm(f => ({ ...f, full_name: e.target.value }))}
-                  placeholder="Your full name"
-                  style={{ width: '100%', boxSizing: 'border-box', background: '#0B1629', border: '1px solid #1E3A5F', borderRadius: 10, padding: '12px 14px', fontSize: 15, color: '#F1F5F9', outline: 'none' }}
-                  onFocus={e => e.target.style.borderColor = '#00C2FF'}
-                  onBlur={e => e.target.style.borderColor = '#1E3A5F'}
-                />
-              </div>
-
-              {/* Email */}
-              <div>
-                <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#94A3B8', marginBottom: 6 }}>
-                  Email Address
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={form.email}
-                  onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
-                  placeholder="you@email.com"
-                  style={{ width: '100%', boxSizing: 'border-box', background: '#0B1629', border: '1px solid #1E3A5F', borderRadius: 10, padding: '12px 14px', fontSize: 15, color: '#F1F5F9', outline: 'none' }}
-                  onFocus={e => e.target.style.borderColor = '#00C2FF'}
-                  onBlur={e => e.target.style.borderColor = '#1E3A5F'}
-                />
-              </div>
-
-              {/* Password */}
-              <div>
-                <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#94A3B8', marginBottom: 6 }}>
-                  Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  value={form.password}
-                  onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
-                  placeholder="At least 8 characters"
-                  style={{ width: '100%', boxSizing: 'border-box', background: '#0B1629', border: '1px solid #1E3A5F', borderRadius: 10, padding: '12px 14px', fontSize: 15, color: '#F1F5F9', outline: 'none' }}
-                  onFocus={e => e.target.style.borderColor = '#00C2FF'}
-                  onBlur={e => e.target.style.borderColor = '#1E3A5F'}
-                />
-              </div>
-
-              {error && (
-                <div style={{ background: 'rgba(231,76,60,0.1)', border: '1px solid #C0392B', borderRadius: 10, padding: '12px 14px', fontSize: 14, color: '#E74C3C' }}>
-                  {error}
-                </div>
-              )}
-
-              {/* Submit */}
-              <button
-                type="submit"
-                disabled={loading}
-                style={{ background: loading ? '#475569' : '#22C55E', color: '#050D1F', border: 'none', borderRadius: 10, padding: '15px', fontWeight: 800, fontSize: 16, cursor: loading ? 'default' : 'pointer', marginTop: 4 }}
-              >
-                {loading ? 'Creating account...' : 'Create Account — Start Getting Paid'}
-              </button>
-
-              {/* Already have account */}
-              <div style={{ textAlign: 'center', fontSize: 14, color: '#475569' }}>
-                Already have an account?{' '}
-                <span
-                  style={{ color: '#00C2FF', fontWeight: 700, cursor: 'pointer' }}
-                  onClick={() => navigate('/auth/login')}
-                >
-                  Sign in here
-                </span>
-              </div>
-            </form>
-          )}
+      <div style={{ background: '#060D1E', borderTop: '1px solid #1E3A5F', padding: '48px 24px', textAlign: 'center' }}>
+        <div style={{ maxWidth: 560, margin: '0 auto' }}>
+          <div style={{ fontSize: 22, fontWeight: 800, color: '#F1F5F9', marginBottom: 12 }}>Ready to get paid for your data?</div>
+          <div style={{ fontSize: 15, color: '#64748B', marginBottom: 28 }}>Join BrantVale. Opt in. Every quarter, your share comes back to you.</div>
+          <a
+            href="mailto:hello@brantvale.com"
+            style={{ display: 'inline-block', background: '#00C2FF', color: '#050D1F', borderRadius: 10, padding: '14px 32px', fontWeight: 800, fontSize: 15, textDecoration: 'none' }}
+          >
+            Contact us — hello@brantvale.com
+          </a>
         </div>
       </div>
 

@@ -2,7 +2,7 @@ import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 
 import LandingPage from './pages/LandingPage';
 import LoginForm from './pages/auth/LoginForm';
-import SignUpForm from './pages/auth/SignUpForm';
+
 import ForgotPassword from './pages/auth/ForgotPassword';
 import ResetPassword from './pages/auth/ResetPassword';
 import DashboardLayout from './pages/dashboard/DashboardLayout';
@@ -45,7 +45,7 @@ function App() {
         <Route path="/data-revenue" element={<DataRevenue />} />
         <Route path="/consent" element={<ConsentForm />} />
         <Route path="/auth/login" element={<LoginForm />} />
-        <Route path="/auth/signup" element={<SignUpForm />} />
+
         <Route path="/auth/forgot-password" element={<ForgotPassword />} />
         <Route path="/auth/reset-password" element={<ResetPassword />} />
 
