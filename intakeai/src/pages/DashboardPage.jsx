@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
 
 const ROOMS = [
@@ -27,37 +27,17 @@ const s = {
 
 export default function DashboardPage() {
   const navigate = useNavigate();
-  const [user, setUser] = useState(null);
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem('bv_user');
-      if (!stored) { navigate('/auth/login'); return; }
-      setUser(JSON.parse(stored));
-    } catch {
-      navigate('/auth/login');
-    }
-  }, []);
-
-  function signOut() {
-    localStorage.removeItem('bv_token');
-    localStorage.removeItem('bv_user');
-    navigate('/');
-  }
-
-  if (!user) return null;
 
   return (
     <div style={s.page}>
       <nav style={s.nav}>
         <div style={s.logo}>BrantVale</div>
         <div style={s.navRight}>
-          <span style={{ color: '#94A3B8' }}>{user.name}</span>
-          <button style={s.signOut} onClick={signOut}>Sign Out</button>
+          <button style={s.signOut} onClick={() => navigate('/')}>← Home</button>
         </div>
       </nav>
       <div style={s.body}>
-        <div style={s.welcome}>Welcome, {user.name.split(' ')[0]}.</div>
+        <div style={s.welcome}>BrantVale House</div>
         <div style={s.sub}>The rooms are being built. Check back — things are moving fast.</div>
         <div style={s.grid}>
           {ROOMS.map(r => (

@@ -96,8 +96,7 @@ export default function LandingPage() {
       <nav style={s.nav}>
         <div style={s.logo}>BrantVale House <span style={{ fontStyle: 'italic', fontWeight: 600 }}>Covers &amp; More</span></div>
         <div style={s.navRight}>
-          <button style={s.navBtn} onClick={() => navigate('/auth/login')}>Sign In</button>
-          <button style={s.navBtnPrimary} onClick={() => navigate('/auth/signup')}>Get Started</button>
+          <button style={s.navBtnPrimary} onClick={() => navigate('/dashboard')}>Enter BrantVale</button>
         </div>
       </nav>
 
@@ -115,7 +114,7 @@ export default function LandingPage() {
           All under one roof — all running on their own terms.
         </p>
         <div style={s.heroBtns}>
-          <button style={s.btnPrimary} onClick={() => navigate('/auth/signup')}>Enter BrantVale</button>
+          <button style={s.btnPrimary} onClick={() => navigate('/dashboard')}>Enter BrantVale</button>
           <button style={s.btnOutline} onClick={() => document.getElementById('departments')?.scrollIntoView({ behavior: 'smooth' })}>See All Departments</button>
         </div>
       </div>
@@ -168,7 +167,7 @@ export default function LandingPage() {
               <div style={{ fontSize: 'clamp(22px,3vw,32px)', fontWeight: 800, color: '#F1F5F9', letterSpacing: '-0.5px' }}>World News</div>
             </div>
             <button
-              onClick={() => navigate('/auth/signup')}
+              onClick={() => navigate('/world-news')}
               style={{ background: 'transparent', border: '1px solid #1E3A5F', color: '#94A3B8', borderRadius: 8, padding: '8px 18px', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
             >
               All Stories →
@@ -180,7 +179,7 @@ export default function LandingPage() {
               return (
                 <div
                   key={a.id}
-                  onClick={() => navigate('/auth/signup')}
+                  onClick={() => navigate('/world-news')}
                   style={{ background: '#0B1629', border: '1px solid #1E3A5F', borderRadius: 14, padding: '20px', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 10, transition: 'border-color 0.15s, transform 0.15s' }}
                   onMouseEnter={e => { e.currentTarget.style.borderColor = '#00C2FF'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
                   onMouseLeave={e => { e.currentTarget.style.borderColor = '#1E3A5F'; e.currentTarget.style.transform = 'translateY(0)'; }}
