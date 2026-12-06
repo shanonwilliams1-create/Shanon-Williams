@@ -2,7 +2,8 @@
 // First launch shows a consent window. With consent, it runs in the tray,
 // collects the non-invasive signals in collectors.js, and syncs to the same
 // backend as the phone every 15 minutes.
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, dialog, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, dialog, shell, Notification } = require('electron');
+const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const { SYNC_INTERVAL_MS, CONSENT_VERSION, COMPANY_PAUSE_MS } = require('./config');
 const store = require('./store');
@@ -23,9 +24,11 @@ const topics = require('./topics');
 let tray = null;
 let consentWin = null;
 let sessionWin = null;
+let dataVolWin = null;
 let syncTimer = null;
 let quitting = false;
 let cachedDone = {};
+let updateReady = false; // an update has downloaded and is waiting for restart
 
 app.setAppUserModelId('com.brantvale.jax.desktop');
 // Local testing only: keep test data out of the real data folder.
@@ -87,6 +90,23 @@ function init() {
     showConsent();
   }
   refreshTray();
+  setupUpdater();
+}
+
+function setupUpdater() {
+  if (!app.isPackaged) return; // skip in dev
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('update-downloaded', () => {
+    updateReady = true;
+    refreshTray();
+    if (Notification.isSupported()) {
+      new Notification({ title: 'Brantvale Jax — update ready', body: 'A new version downloaded. Click "Restart to update" in the tray icon to apply it.' }).show();
+    }
+  });
+  autoUpdater.checkForUpdates().catch(() => {});
+  // Re-check every 4 hours.
+  setInterval(() => autoUpdater.checkForUpdates().catch(() => {}), 4 * 60 * 60 * 1000);
 }
 
 // Keep running in the tray when windows close.
@@ -122,6 +142,70 @@ function showConsent() {
 }
 
 ipcMain.handle('get-info', () => ({ id: store.getParticipantId(), consented: hasConsent(), text: require('./consent-text.json') }));
+
+function showDataVolume() {
+  if (dataVolWin) return dataVolWin.focus();
+  dataVolWin = new BrowserWindow({
+    width: 580, height: 640, resizable: true, title: 'Brantvale Jax — Data Volume',
+    icon: path.join(__dirname, '..', 'assets', 'tray.png'),
+    webPreferences: { preload: path.join(__dirname, '..', 'renderer', 'preload-data-volume.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  dataVolWin.setMenuBarVisibility(false);
+  dataVolWin.loadFile(path.join(__dirname, '..', 'renderer', 'data-volume.html'));
+  dataVolWin.on('closed', () => { dataVolWin = null; });
+}
+
+ipcMain.handle('data-volume-get', () => {
+  const fs = require('fs');
+  const dataDir = store.dir();
+
+  function sizeOf(p) {
+    try {
+      const st = fs.statSync(p);
+      if (st.isDirectory()) {
+        let total = 0;
+        for (const f of fs.readdirSync(p)) {
+          try { total += sizeOf(path.join(p, f)); } catch {}
+        }
+        return total;
+      }
+      return st.size;
+    } catch { return 0; }
+  }
+
+  function fileSize(name) {
+    return sizeOf(path.join(dataDir, name));
+  }
+
+  const queue  = fileSize('queue.json');
+  const media  = fileSize('media.json') + sizeOf(path.join(dataDir, 'media'));
+  const health = fileSize('health.json') + fileSize('healthQueue.json');
+  const family = fileSize('family.json');
+  const config = fileSize('consent.json') + fileSize('participant.json') + fileSize('secret.json') +
+                 fileSize('paused.json') + fileSize('pauseUntil.json') + fileSize('recording.json') +
+                 fileSize('heartbeat.json') + fileSize('lastSync.json');
+
+  // All files in the directory to get total and "other"
+  let allFiles = 0;
+  const known = new Set(['queue.json', 'media.json', 'media', 'health.json', 'healthQueue.json',
+    'family.json', 'consent.json', 'participant.json', 'secret.json', 'paused.json',
+    'pauseUntil.json', 'recording.json', 'heartbeat.json', 'lastSync.json']);
+  try {
+    for (const f of fs.readdirSync(dataDir)) {
+      const s = sizeOf(path.join(dataDir, f));
+      allFiles += s;
+    }
+  } catch {}
+  const accounted = queue + media + health + family + config;
+  const other = Math.max(0, allFiles - accounted);
+
+  return {
+    total: allFiles || (queue + media + health + family + config + other),
+    queue, media, health, family, config, other,
+    path: dataDir,
+    lastSync: store.getLastSync(),
+  };
+});
 ipcMain.on('consent-close', () => { if (consentWin) consentWin.close(); });
 
 // Send the read-through record (proof each part was read or listened to) to the
@@ -225,6 +309,7 @@ function refreshTray() {
   tray.setToolTip(rec ? 'Brantvale Jax — RECORDING' : `Brantvale Jax — ${status}`);
   const until = store.getPauseUntil();
   tray.setContextMenu(Menu.buildFromTemplate([
+    ...(updateReady ? [{ label: '🔄 Restart to update Brantvale Jax', click: () => autoUpdater.quitAndInstall() }, { type: 'separator' }] : []),
     ...(recording.clipRunning() ? [{ label: '● Recording a background clip — Stop this clip', click: () => recording.stopClip() }, { type: 'separator' }] : []),
     // Pause and Stop always come first.
     ...(consented && paused ? [
@@ -271,6 +356,7 @@ function refreshTray() {
     { label: 'Ideas & problems (tell Shanon)…', enabled: consented, click: () => feedback.open() },
     { label: 'What this collects…', click: showConsent },
     { label: 'Open data folder', click: () => shell.openPath(store.dir()) },
+    { label: 'Data volume (how much is stored)…', click: showDataVolume },
     { type: 'separator' },
     { label: 'Withdraw consent…', enabled: consented, click: withdraw },
     { label: 'Quit', click: () => app.quit() },

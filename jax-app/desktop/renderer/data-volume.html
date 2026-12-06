@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>Brantvale Jax — Data Volume</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Segoe UI', system-ui, sans-serif; background: #050D1F; color: #F1F5F9; min-height: 100vh; }
+    .nav { background: rgba(5,13,31,0.98); border-bottom: 1px solid #1E3A5F; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; }
+    .logo { font-size: 15px; font-weight: 800; color: #00C2FF; }
+    .wrap { max-width: 540px; margin: 0 auto; padding: 28px 20px 48px; }
+    h1 { font-size: 22px; font-weight: 800; margin: 0 0 4px; }
+    .sub { font-size: 13px; color: #64748B; margin: 0 0 28px; }
+    .total { background: linear-gradient(135deg, #0B1E3F, #0B1629); border: 1px solid #2D4A7A; border-radius: 16px; padding: 24px 22px; margin-bottom: 20px; display: flex; align-items: center; gap: 20px; }
+    .total-num { font-size: 42px; font-weight: 900; color: #00C2FF; line-height: 1; }
+    .total-label { font-size: 13px; color: #64748B; margin-top: 4px; }
+    .rows { display: flex; flex-direction: column; gap: 10px; }
+    .row { background: #0B1629; border: 1px solid #1E3A5F; border-radius: 12px; padding: 14px 18px; display: flex; align-items: center; gap: 14px; }
+    .row-icon { font-size: 22px; flex-shrink: 0; }
+    .row-name { font-size: 14px; font-weight: 700; flex: 1; }
+    .row-desc { font-size: 12px; color: #64748B; margin-top: 2px; }
+    .row-size { font-size: 15px; font-weight: 800; color: #F1F5F9; text-align: right; min-width: 70px; }
+    .row-size.small { color: #64748B; }
+    .bar-wrap { height: 4px; background: #1E3A5F; border-radius: 4px; margin-top: 8px; }
+    .bar { height: 4px; border-radius: 4px; transition: width 0.4s; }
+    .path-row { background: #0B1629; border: 1px solid #1E3A5F; border-radius: 12px; padding: 12px 16px; margin-top: 20px; font-size: 12px; color: #64748B; word-break: break-all; line-height: 1.6; }
+    .path-row strong { color: #94A3B8; display: block; margin-bottom: 4px; }
+    .btn { background: #1E3A5F; border: none; color: #F1F5F9; border-radius: 10px; padding: 10px 20px; font-size: 14px; font-weight: 700; cursor: pointer; margin-top: 20px; }
+    .btn:hover { background: #2D4A7A; }
+    .sync-row { font-size: 12px; color: #64748B; margin-top: 14px; }
+    .loading { color: #64748B; font-size: 14px; padding: 40px 0; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="nav">
+    <div class="logo">Brantvale Jax</div>
+    <div id="updated" style="font-size:12px;color:#64748B"></div>
+  </div>
+  <div class="wrap">
+    <h1>Data on this computer</h1>
+    <p class="sub">Everything Jax has stored locally — waiting to sync or already sent.</p>
+    <div id="content"><div class="loading">Loading…</div></div>
+    <button class="btn" onclick="load()">↻ Refresh</button>
+  </div>
+  <script>
+    const fmt = (bytes) => {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+    };
+
+    const ROWS = [
+      { key: 'queue',  icon: '📋', name: 'Event queue',       desc: 'App events collected and waiting to sync to Brantvale', color: '#6366F1' },
+      { key: 'media',  icon: '🎥', name: 'Media files',       desc: 'Sound and video clips waiting to upload',              color: '#EC4899' },
+      { key: 'health', icon: '❤️', name: 'Health data',       desc: 'Doctor visits and health records waiting to sync',     color: '#EF4444' },
+      { key: 'family', icon: '👨‍👩‍👧', name: 'Family data',      desc: 'Family member records stored locally',                color: '#F59E0B' },
+      { key: 'config', icon: '⚙️', name: 'App settings',      desc: 'Consent, participant ID, sync state, and preferences', color: '#10B981' },
+      { key: 'other',  icon: '📁', name: 'Other',             desc: 'Remaining files in the data folder',                  color: '#64748B' },
+    ];
+
+    async function load() {
+      document.getElementById('updated').textContent = 'Loading…';
+      const data = await window.dataVol.getVolume();
+      const total = data.total;
+      document.getElementById('updated').textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+      const html = `
+        <div class="total">
+          <div>
+            <div class="total-num">${(total / (1024 * 1024)).toFixed(2)}</div>
+            <div class="total-label">MB total on this computer</div>
+          </div>
+          <div style="flex:1;text-align:right">
+            <div style="font-size:13px;color:#94A3B8">${fmt(total)}</div>
+            <div style="font-size:12px;color:#64748B;margin-top:4px">${data.path}</div>
+          </div>
+        </div>
+        <div class="rows">
+          ${ROWS.map(r => {
+            const bytes = data[r.key] || 0;
+            const pct = total > 0 ? Math.round((bytes / total) * 100) : 0;
+            return `
+              <div class="row">
+                <div class="row-icon">${r.icon}</div>
+                <div style="flex:1">
+                  <div class="row-name">${r.name}</div>
+                  <div class="row-desc">${r.desc}</div>
+                  ${total > 0 && bytes > 0 ? `<div class="bar-wrap"><div class="bar" style="width:${pct}%;background:${r.color}"></div></div>` : ''}
+                </div>
+                <div class="row-size ${bytes < 1024 ? 'small' : ''}">${fmt(bytes)}</div>
+              </div>`;
+          }).join('')}
+        </div>
+        <div class="path-row">
+          <strong>Data folder location</strong>
+          ${data.path}
+        </div>
+        ${data.lastSync ? `<div class="sync-row">Last sync: ${new Date(data.lastSync.at).toLocaleString()} — ${data.lastSync.ok ? '✓ OK' : '✗ ' + data.lastSync.message}</div>` : ''}
+      `;
+      document.getElementById('content').innerHTML = html;
+    }
+
+    load();
+  </script>
+</body>
+</html>
