@@ -42,6 +42,8 @@ import JaxVerifyPage from './pages/JaxVerifyPage.jsx';
 import JaxOwnerPage from './pages/JaxOwnerPage.jsx';
 import JaxWhyHealthPage from './pages/JaxWhyHealthPage.jsx';
 import MusicRoomPage from './pages/MusicRoomPage.jsx';
+import TutoringPage from './pages/TutoringPage.jsx';
+import BookTrailersPage from './pages/BookTrailersPage.jsx';
 
 export default function App() {
   return (
@@ -67,6 +69,8 @@ export default function App() {
         <Route path="/membership"      element={<MembershipPage />} />
         <Route path="/world-news"      element={<WorldNewsPage />} />
         <Route path="/music-room"      element={<MusicRoomPage />} />
+        <Route path="/tutoring"        element={<TutoringPage />} />
+        <Route path="/book-trailers"   element={<BookTrailersPage />} />
         <Route path="/jax"            element={<JaxPage />} />
         <Route path="/jax/family"     element={<JaxFamilyPage />} />
         <Route path="/jax/admin/verify" element={<JaxVerifyPage />} />
