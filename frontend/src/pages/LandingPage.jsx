@@ -204,6 +204,17 @@ export default function LandingPage() {
                     </div>
                     <div style={s.cardName}>{dept.name}</div>
                     <div style={s.cardDesc}>{dept.desc}</div>
+                    {dept.status === 'live' && (
+                      <div style={{ marginTop: 'auto', paddingTop: 12, display: 'flex', alignItems: 'center', gap: 6, color: '#22C55E', fontWeight: 700, fontSize: 14 }}>
+                        <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#22C55E', display: 'inline-block' }} />
+                        Click here to open →
+                      </div>
+                    )}
+                    {dept.status === 'coming' && (
+                      <div style={{ marginTop: 'auto', paddingTop: 12, fontSize: 13, color: '#475569' }}>
+                        Not open yet
+                      </div>
+                    )}
                   </>
                 );
                 return dept.status === 'live' && dept.path.startsWith('http') ? (
