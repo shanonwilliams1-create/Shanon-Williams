@@ -7,7 +7,7 @@ const TUTOR_TYPES = [
     icon: '📖',
     title: 'Reading & Literacy',
     grade: 'K–5th grade',
-    description: 'The core of what BrantVale is built on. Tutors work one-on-one with struggling readers — phonics, fluency, comprehension. This is the room that connects to the Dairy Queen reading program and the group milestone rewards.',
+    description: 'The core of what BrantVale is built on. Tutors work one-on-one with struggling readers — phonics, fluency, comprehension. This is the room that connects to the Reading Rewards program and the group milestone rewards.',
     tags: ['1-on-1', 'phonics', 'fluency', 'comprehension'],
     color: '#6366F1',
   },

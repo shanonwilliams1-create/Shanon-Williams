@@ -19,7 +19,7 @@ const VAULT = [
       {
         title: 'Year 1 — Build the Community',
         status: 'active',
-        body: 'Get the reading community running. 10+ school partnerships signed. Groups live and active. World News publishing weekly. Reading Rewards pilot with Dairy Queen. Book Trailers service launched. First 500 platform members.',
+        body: 'Get the reading community running. 10+ school partnerships signed. Groups live and active. World News publishing weekly. Reading Rewards pilot launched. Book Trailers service launched. First 500 platform members.',
       },
       {
         title: 'Year 2 — Expand the Rooms',
@@ -50,7 +50,7 @@ const VAULT = [
       {
         title: 'BrantVale Travel — Trip Financing',
         status: 'idea',
-        body: 'Help families who cannot afford travel see the country. Partner with hotel chains and airlines for group rates. Members in good standing can apply for a travel grant — structured as a micro-loan with community backing, not charity. The goal: get families to places they have only ever seen in books. The Dairy Queen program builds the pipeline. The families who complete it are the first cohort.',
+        body: 'Help families who cannot afford travel see the country. Partner with hotel chains and airlines for group rates. Members in good standing can apply for a travel grant — structured as a micro-loan with community backing, not charity. The goal: get families to places they have only ever seen in books. The Reading Rewards program builds the pipeline. The families who complete it are the first cohort.',
       },
       {
         title: 'Senior Care Initiative',

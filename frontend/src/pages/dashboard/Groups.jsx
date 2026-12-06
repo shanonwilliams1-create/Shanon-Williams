@@ -287,9 +287,9 @@ function HowItWorks() {
                 body: 'Start or join a group of five or more. Any interest works — books, music, cooking, science. BrantVale gives it a home and a reason to show up. The incentive kicks in when the group is real.',
               },
               {
-                icon: '🍦',
-                title: 'Read 5 Books, Earn a Blizzard',
-                body: 'BrantVale and Dairy Queen: read five books and earn a free Blizzard. That\'s the deal. No tricks. Kids read, they prove it, they eat ice cream. The school pitch is the easiest sell there is.',
+                icon: '🏆',
+                title: 'Read 5 Books, Earn a Reward',
+                body: 'BrantVale Reading Rewards: read five books and earn a reward. No tricks. Kids read, they prove it, they get recognized. The school pitch is the easiest sell there is.',
               },
               {
                 icon: '🏆',

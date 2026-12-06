@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 const STATIC_ARTICLES = [
-  { id: 'art-007', slug: 'brantvale-dairy-queen-reading-rewards', title: 'BrantVale and Dairy Queen: Read 5 Books, Earn a Blizzard', summary: 'Every 8-year-old in America. Five books. One quiz. One Blizzard from Dairy Queen. Nobody gets left out.', category: 'announcement', published_at: '2026-05-10' },
+
   { id: 'art-001', slug: 'brantvale-launches-young-readers-initiative', title: 'BrantVale Launches Young Readers Initiative Targeting Third Grade Classrooms Nationwide', summary: 'BrantVale is kicking off Year 1 of its national Young Readers Initiative, bringing the BrantVale Series directly into third-grade classrooms.', category: 'announcement', published_at: '2026-01-15' },
   { id: 'art-008', slug: 'economic-case-for-reading-third-grade', title: 'The Economic Case for Reading: What Happens to a Child Who Can\'t', summary: 'Third grade is the pivot. Children who can\'t read by the end of third grade are four times more likely to drop out of high school.', category: 'reading', published_at: '2026-06-01' },
   { id: 'art-009', slug: 'how-brantvale-groups-work-draw-nomination', title: 'How BrantVale Groups Work: The Draw, the Nomination, and Why Both Matter', summary: 'BrantVale fills its reading groups through two pools: the Draw and the Nomination. Here\'s how they work.', category: 'news', published_at: '2026-07-14' },
@@ -16,7 +16,7 @@ const DEPARTMENTS = [
       { icon: '🎟️', name: 'Membership', desc: '$25 a year to join the House. Access to the groups, the rooms, and the community. Spend $100 in the store and you\'re in automatically.', path: '/membership', status: 'live' },
       { icon: '📰', name: 'BrantVale World News', desc: 'A newsroom built for the community — stories, announcements, author features, and what\'s happening in the House.', path: '/dashboard/world-news', status: 'live' },
       { icon: '🎬', name: 'Book Trailers', desc: 'Video trailers for every book in the BrantVale series. Kids see the story before they open the page.', path: '/dashboard/video-trailers', status: 'live' },
-      { icon: '🏆', name: 'Reading Rewards', desc: 'Read 5 books, pass the quiz, earn a Blizzard from Dairy Queen. Every 8-year-old in America. Nobody left out.', path: '/dashboard/reading-rewards', status: 'coming' },
+      { icon: '🏆', name: 'Reading Rewards', desc: 'Read 5 books, pass the quiz, earn a reward. Every 8-year-old in America. Nobody left out.', path: '/dashboard/reading-rewards', status: 'coming' },
       { icon: '📖', name: 'Books & Store', desc: '19 books on Amazon KDP and growing. Stories built for young readers who have never been spoken to honestly.', path: '/dashboard/books', status: 'coming' },
     ],
   },
