@@ -221,7 +221,7 @@ export default function JaxPage() {
 
       <div style={s.wrap}>
         <header style={s.hero}>
-          <div style={s.badge}>📊 Brantvale Jax · Adults 18+ only</div>
+          <div style={s.badge}>📊 Brantvale Jax · Birth to 18 · Parent or Legal Guardian required</div>
           <h1 style={s.h1}>Get paid for your data</h1>
           <p style={s.sub}>
             Brantvale Jax is an app for your phone, tablet or family computer. With your consent, in plain words,
@@ -229,6 +229,12 @@ export default function JaxPage() {
             data to companies and researchers, and you get half of what it earns after costs. You decide what goes
             with your data — including whether your name is on it. You can pause or stop at any time.
           </p>
+          <div style={{ display: 'inline-block', background: 'rgba(99,102,241,0.1)', border: '1px solid rgba(99,102,241,0.35)', borderRadius: 12, padding: '14px 20px', margin: '20px auto 0', fontSize: 15, lineHeight: 1.65, maxWidth: 600, textAlign: 'left' }}>
+            <strong style={{ color: '#A5B4FC' }}>For children (birth to 18 years):</strong>
+            {' '}A parent or legal guardian must sign up and give consent on the child's behalf.
+            The parent or legal guardian is the account holder. The child is added to their account.
+            Either a parent or a legal guardian qualifies — both are accepted.
+          </div>
         </header>
 
         <section style={s.section}>
@@ -261,7 +267,7 @@ export default function JaxPage() {
                 <li>Your photo gallery or files, unless you pick a photo to share</li>
                 <li>Passwords, typing, or what's on your screen</li>
                 <li>Anything inside other apps</li>
-                <li>Children, unless a parent signs them up and Brantvale checks they're the parent. No questions for children under 8; from 8, only with the parent's yes</li>
+                <li>Children, unless a parent or legal guardian signs them up and Brantvale verifies it. Children from birth to 18 are accepted. No questions for children under 8; from 8, only with the parent or legal guardian's yes</li>
                 <li>Your name, phone, email or address in anything sold</li>
                 <li>Location sold on its own</li>
               </ul>
