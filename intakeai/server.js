@@ -31,6 +31,7 @@ import { registerJaxGuards } from './jaxGuard.js';
 import { ensureJaxContactTable, registerJaxContactRoutes } from './jaxContact.js';
 import { ensureJaxFeedbackTable, registerJaxFeedbackRoutes } from './jaxFeedback.js';
 import { ensureJaxKnoxTable, registerJaxKnoxRoutes } from './jaxKnox.js';
+import { JAX_AGENT_DASHBOARD_HTML } from './jaxAgentDashboard.js';
 const require = createRequire(import.meta.url);
 const nodemailer = require('nodemailer');
 const { Pool } = pg;
@@ -37585,6 +37586,9 @@ startJaxObserver(() => dbPool);
 startJaxManager(() => dbPool, { notify: (subject, body) => { try { if (emailConfigured() && NOTIFY_EMAIL) sendNotification(NOTIFY_EMAIL, subject, body).catch(() => {}); } catch {} } });
 registerJaxAgentRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
 registerJaxKnoxRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
+
+// ── Jax Agent Dashboard ───────────────────────────────────────────────────────
+app.get('/jax-agents', (_req, res) => res.send(JAX_AGENT_DASHBOARD_HTML));
 
 // ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
