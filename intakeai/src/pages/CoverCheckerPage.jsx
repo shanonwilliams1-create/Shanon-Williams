@@ -1074,6 +1074,146 @@ function MarriageService() {
   );
 }
 
+// ─── Knox Numbers (ISBN) ──────────────────────────────────────────────────────
+function KnoxChecker() {
+  const [isbn, setIsbn] = useState('');
+
+  const digits = isbn.replace(/[^\d]/g, '');
+  const isValid13 = digits.length === 13 && (digits.startsWith('978') || digits.startsWith('979')) && (() => {
+    const sum = digits.slice(0, 12).split('').reduce((acc, d, i) => acc + parseInt(d) * (i % 2 === 0 ? 1 : 3), 0);
+    return (10 - (sum % 10)) % 10 === parseInt(digits[12]);
+  })();
+  const isWrongLength = digits.length > 0 && digits.length !== 13;
+  const isBadPrefix = digits.length === 13 && !digits.startsWith('978') && !digits.startsWith('979');
+  const isBadCheck = digits.length === 13 && !isBadPrefix && !isValid13;
+
+  return (
+    <div className="max-w-3xl mx-auto px-4 py-6 space-y-5">
+
+      {/* Hero */}
+      <div className="bg-gradient-to-br from-violet-900/40 to-indigo-900/20 border border-violet-700/40 rounded-xl p-6">
+        <div className="flex items-start gap-4">
+          <div className="w-12 h-12 rounded-xl bg-violet-600/30 border border-violet-500/30 flex items-center justify-center flex-shrink-0 text-2xl">
+            🔢
+          </div>
+          <div>
+            <h2 className="text-lg font-bold text-white mb-1">Knox Numbers</h2>
+            <p className="text-sm text-gray-300 leading-relaxed">
+              A Knox number is the barcode on the back of every book — what the rest of the world calls an ISBN. It's how stores, libraries, and distributors find your book. Every print book that sells needs one. BrantVale sells them so you don't have to go anywhere else.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Why you need one */}
+      <div className="bg-gray-900 rounded-xl border border-gray-800 p-5 space-y-3">
+        <h3 className="text-xs font-bold text-white uppercase tracking-wider">Why Every Book Needs a Knox Number</h3>
+        <div className="space-y-2">
+          {[
+            { icon: '📚', text: 'Without one, stores and libraries cannot list or carry your book.' },
+            { icon: '🔍', text: 'It is how Amazon, Barnes & Noble, and IngramSpark find and track your title.' },
+            { icon: '🏷️', text: 'Each format gets its own — paperback, hardcover, and ebook each need a separate Knox number.' },
+            { icon: '✅', text: 'Your Knox number is yours forever. It never expires and cannot be taken back.' },
+          ].map((item, i) => (
+            <div key={i} className="flex items-start gap-3 p-3 rounded-lg bg-gray-800/50">
+              <span className="text-lg flex-shrink-0">{item.icon}</span>
+              <p className="text-sm text-gray-300">{item.text}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Order */}
+      <div className="border-2 border-violet-500/40 rounded-xl overflow-hidden">
+        <div className="bg-violet-900/30 px-6 py-5 text-center">
+          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-600/20 border border-violet-500/30 text-violet-300 text-xs font-bold uppercase tracking-wider">
+            BrantVale Knox Numbers
+          </span>
+          <h3 className="text-2xl font-black text-white mt-3">Get Your Knox Number</h3>
+          <p className="text-sm text-violet-200 mt-1">Registered, yours to keep, works on every platform</p>
+        </div>
+        <div className="bg-gray-900/80 px-6 py-5 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {[
+              { qty: '1 Knox Number', price: '$15', note: 'One book, one format' },
+              { qty: '10 Knox Numbers', price: '$69', note: 'Best value — your whole catalog' },
+            ].map(opt => (
+              <div key={opt.qty} className="bg-gray-800/60 rounded-xl p-4 text-center border border-gray-700">
+                <p className="text-xs text-gray-400 mb-1">{opt.qty}</p>
+                <p className="text-3xl font-black text-white">{opt.price}</p>
+                <p className="text-xs text-gray-400 mt-1">{opt.note}</p>
+              </div>
+            ))}
+          </div>
+          <a
+            href="/cover-order"
+            className="flex items-center justify-center gap-2 w-full py-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-base transition-colors"
+          >
+            <ShoppingBag size={18} />
+            Order Knox Numbers
+          </a>
+          <ul className="space-y-1.5 text-sm text-gray-300">
+            <li className="flex items-start gap-2"><span className="text-violet-400 mt-0.5 flex-shrink-0">→</span> Registered in your name or your publisher name — you choose</li>
+            <li className="flex items-start gap-2"><span className="text-violet-400 mt-0.5 flex-shrink-0">→</span> Works on KDP, IngramSpark, Lulu, B&N Press, and everywhere else</li>
+            <li className="flex items-start gap-2"><span className="text-violet-400 mt-0.5 flex-shrink-0">→</span> Delivered by email, usually same day</li>
+            <li className="flex items-start gap-2"><span className="text-violet-400 mt-0.5 flex-shrink-0">→</span> BrantVale handles the registration — nothing for you to set up</li>
+          </ul>
+        </div>
+      </div>
+
+      {/* Barcode placement */}
+      <div className="bg-gray-900 rounded-xl border border-gray-800 p-5 space-y-3">
+        <h3 className="text-xs font-bold text-white uppercase tracking-wider">Where the Barcode Goes on Your Cover</h3>
+        <p className="text-sm text-gray-300">For print books, the barcode goes on the <strong className="text-white">back cover, bottom-right corner</strong>, inside the safety zone. KDP places it for you automatically.</p>
+        <div className="grid grid-cols-2 gap-3">
+          {[
+            { label: 'Position', val: 'Bottom-right, back cover' },
+            { label: 'Min size', val: '2" wide × 1.2" tall' },
+            { label: 'At 300 DPI', val: '600 × 360 px' },
+            { label: 'Must stay inside', val: '0.25" safety margin' },
+          ].map(r => (
+            <div key={r.label} className="bg-gray-800/60 rounded-lg p-3">
+              <p className="text-xs text-gray-400 mb-0.5">{r.label}</p>
+              <p className="text-sm font-semibold text-white">{r.val}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Validator */}
+      <div className="bg-gray-900 rounded-xl border border-gray-800 p-5 space-y-3">
+        <h3 className="text-xs font-bold text-white uppercase tracking-wider">Already Have One? Check It Here</h3>
+        <p className="text-xs text-gray-400">Enter the 13-digit number (starts with 978 or 979) to make sure it's valid before you submit to a platform.</p>
+        <input
+          type="text"
+          value={isbn}
+          onChange={e => setIsbn(e.target.value)}
+          placeholder="978-0-000-00000-0"
+          className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-violet-500"
+        />
+        {digits.length > 0 && (
+          <div className={`flex items-start gap-3 p-3 rounded-lg ${isValid13 ? 'bg-emerald-950/40 border border-emerald-700/50' : 'bg-red-950/40 border border-red-700/50'}`}>
+            <div className="mt-0.5 flex-shrink-0">
+              {isValid13 ? <CheckCircle size={16} className="text-emerald-400" /> : <XCircle size={16} className="text-red-400" />}
+            </div>
+            <div>
+              <p className={`text-sm font-semibold ${isValid13 ? 'text-emerald-300' : 'text-red-300'}`}>
+                {isValid13 ? 'Valid Knox Number' : 'Not a valid Knox Number'}
+              </p>
+              <p className="text-xs text-gray-300 mt-0.5">
+                {isWrongLength && `Needs 13 digits — you have ${digits.length}.`}
+                {isBadPrefix && 'Must start with 978 or 979.'}
+                {isBadCheck && 'The check digit is wrong. Double-check the number.'}
+                {isValid13 && `13 digits · starts with ${digits.slice(0,3)} · check digit ✓ · good to use`}
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ─── Component ────────────────────────────────────────────────────────────────
 export default function CoverCheckerPage() {
   const navigate = useNavigate();
@@ -1398,7 +1538,7 @@ export default function CoverCheckerPage() {
           <div className="h-5 w-px bg-violet-800/60" />
           <div>
             <h1 className="text-lg font-bold text-white leading-tight">Cover &amp; Book Checker</h1>
-            <p className="text-xs text-violet-300">Book covers · Interior files · Coloring pages · Text + art marriage</p>
+            <p className="text-xs text-violet-300">Book covers · Interior files · Coloring pages · Text + art marriage · Knox Numbers</p>
           </div>
         </div>
       </header>
@@ -1411,6 +1551,7 @@ export default function CoverCheckerPage() {
             { id: 'interior', label: 'Book Interior', Icon: FileText },
             { id: 'coloring', label: 'Coloring Pages', Icon: BookOpen },
             { id: 'marriage', label: 'Text + Art Marriage', Icon: Layers },
+            { id: 'knox', label: 'Knox Numbers', Icon: Tag },
           ].map(({ id, label, Icon }) => (
             <button
               key={id}
@@ -1431,6 +1572,7 @@ export default function CoverCheckerPage() {
       {mode === 'interior' && <BookInteriorChecker />}
       {mode === 'coloring' && <ColoringChecker />}
       {mode === 'marriage' && <MarriageService />}
+      {mode === 'knox' && <KnoxChecker />}
       {mode === 'cover' && <div className="max-w-7xl mx-auto px-4 py-6 flex gap-6 flex-col lg:flex-row">
         {/* ── Left Panel ──────────────────────────────────────────────────── */}
         <div className="w-full lg:w-80 xl:w-96 flex-shrink-0 space-y-5">
