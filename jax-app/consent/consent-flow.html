@@ -1,0 +1,198 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Brantvale Jax Agreement</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,sans-serif;font-size:16px;line-height:1.6;color:#0f172a;background:#f6f7f9;margin:0;padding:16px 0 40px}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px}
+.top{font-size:13px;color:#64748b;margin:0 0 10px}
+.card{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:18px 20px;margin-bottom:14px}
+h2{font-size:22px;margin:0 0 6px}
+.italic{font-style:italic;color:#64748b;margin:0 0 10px;font-size:15px}
+p{margin:0 0 10px;font-size:17px}
+.tick-row{display:flex;align-items:flex-start;gap:12px;margin-top:14px;cursor:pointer}
+.tick-row input{width:24px;height:24px;flex-shrink:0;margin-top:2px;cursor:pointer;accent-color:#1d4ed8}
+.tick-row span{font-size:17px;line-height:1.5}
+.row{display:flex;gap:12px;margin-top:4px}
+button{flex:1;padding:14px;border-radius:12px;font-size:17px;font-weight:700;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#0f172a}
+button:disabled{background:#e2e8f0;color:#94a3b8;border-color:#e2e8f0;cursor:default}
+.go{background:#1d4ed8;color:#fff;border:none}
+.back-link{margin-top:14px;display:block;text-align:center;color:#64748b;font-size:14px;text-decoration:none}
+.done{background:#166534;color:#fff;border:none}
+.final-box{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:14px;padding:20px;margin-bottom:14px;text-align:center}
+.final-box h2{color:#166534}
+.final-box p{color:#15803d;font-size:15px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="view"></div>
+</div>
+
+<script>
+var PARTS = [
+  {
+    id: 'what',
+    title: 'What does Jax record?',
+    body: [
+      'Always, once you say yes: when your screen turns on and off, when your phone locks and unlocks, and which apps you open and for how long. Only the app\'s name — never what you type or what\'s on the screen.',
+      'Only if you turn them on, one at a time: your location and steps, sound or video recordings you start yourself, sleep sounds at night, your watch\'s heart rate and sleep, your drives, and photos or videos you choose to share.',
+      'Short questions now and then. You can always skip.'
+    ]
+  },
+  {
+    id: 'who',
+    title: 'Who sees my recordings?',
+    body: [
+      'An AI checks every recording first. It deletes anything with nudity or personal papers like IDs or bank cards, and it holds anything with someone who hasn\'t signed up.',
+      'No one at Brantvale watches or listens to your recordings, with one exception: if our safety system flags a clip that may show someone, especially a child, being seriously hurt, one person at Brantvale reviews that clip to decide if it must be reported as the law requires.',
+      'Everything is stored locked (encrypted). Buyers know you by a code, not your name, unless you choose to put your name on your data. We never sell location data alone.',
+      'We ask for your name, phone, email, mailing address, birth date and how you want to be paid (like Venmo or PayPal) so we can reach you and pay you. These are kept locked and are never sold.'
+    ]
+  },
+  {
+    id: 'money',
+    title: 'Is my data sold, and do I get paid?',
+    body: [
+      'Yes. Brantvale sells sets of this data to companies and researchers — for example to train AI or for health research. Buyers don\'t get your name unless you choose to put it on your data.',
+      'When a set sells, the costs of running Jax are paid first. Half of what is left goes to the people in the set, split by how much of the set is theirs.',
+      'For sensitive things, like your health, religion or politics, Jax asks you first, every time, before that data can be sold. You can say no.'
+    ]
+  },
+  {
+    id: 'kids',
+    title: 'What about children?',
+    body: [
+      'Children are never kept in recordings unless a parent signs them up and Brantvale checks that the parent is really the parent.',
+      'Until then, any clip with a child is held and then blacked out or deleted. Jax never asks children under 8 any questions. From age 8, only if their parent says yes, Jax may ask short, kid-friendly questions — never about health, religion, politics or money — and they can always skip.',
+      'A clip of a child being hurt is never sold.'
+    ]
+  },
+  {
+    id: 'visitors',
+    title: 'What about visitors?',
+    body: [
+      'If someone who hasn\'t signed up is in a clip, the clip is held for 7 days. Nobody uses it.',
+      'You can send them your family\'s invite link. If they join, the clip is kept. If not, they are blacked out and the sound is removed.',
+      'When you have company, you can pause Jax for a few hours with one button.'
+    ]
+  },
+  {
+    id: 'quit',
+    title: 'Can I stop or quit?',
+    body: [
+      'Yes, any time. Pause and Stop are the first buttons you see when you open Jax.',
+      'Withdrawing stops everything on this device and deletes anything not yet sent.',
+      'Data that was already sold stays with that buyer under their contract, and you still get your share of that sale.'
+    ]
+  }
+];
+
+var AGREE_TEXT = 'I am 18 or older. I read every part, and I understand what Jax collects and how it is used.';
+var ticked = PARTS.map(function(){ return false; });
+var i = 0;
+var view = document.getElementById('view');
+
+function el(tag, cls) {
+  var e = document.createElement(tag);
+  if (cls) e.className = cls;
+  return e;
+}
+
+function render() {
+  view.innerHTML = '';
+  if (i >= PARTS.length) return renderFinal();
+  var p = PARTS[i];
+  var top = el('p','top');
+  top.textContent = 'Part ' + (i+1) + ' of ' + PARTS.length;
+  view.appendChild(top);
+
+  var card = el('div','card');
+  var h = el('h2'); h.textContent = p.title; card.appendChild(h);
+  p.body.forEach(function(t){ var pg = el('p'); pg.textContent = t; card.appendChild(pg); });
+
+  var label = el('label','tick-row');
+  label.htmlFor = 'tick';
+  var box = document.createElement('input');
+  box.type = 'checkbox'; box.id = 'tick'; box.checked = ticked[i];
+  box.onchange = function(){ ticked[i] = box.checked; updateBtn(); };
+  var span = el('span'); span.textContent = 'I read this part.';
+  label.appendChild(box); label.appendChild(span);
+  card.appendChild(label);
+  view.appendChild(card);
+
+  var row = el('div','row');
+  var back = el('button');
+  back.textContent = 'Back';
+  back.disabled = i === 0;
+  back.onclick = function(){ i--; render(); };
+
+  var next = document.createElement('button');
+  next.id = 'nxt'; next.className = 'go';
+  next.textContent = ticked[i] ? 'Next' : 'Tick the box to go on';
+  next.disabled = !ticked[i];
+  next.onclick = function(){ i++; render(); };
+
+  row.appendChild(back); row.appendChild(next);
+  view.appendChild(row);
+
+  if (i === 0) {
+    var back2 = el('a','back-link');
+    back2.href = 'note-from-shanon.html';
+    back2.textContent = '← Back to Shanon\'s note';
+    view.appendChild(back2);
+  }
+}
+
+function updateBtn() {
+  var n = document.getElementById('nxt');
+  if (!n) return;
+  n.disabled = !ticked[i];
+  n.textContent = ticked[i] ? 'Next' : 'Tick the box to go on';
+}
+
+function renderFinal() {
+  var top = el('p','top'); top.textContent = 'Last step'; view.appendChild(top);
+  var card = el('div','card');
+  var h = el('h2'); h.textContent = 'Last step'; card.appendChild(h);
+
+  var label = el('label','tick-row');
+  label.htmlFor = 'agree';
+  var box = document.createElement('input');
+  box.type = 'checkbox'; box.id = 'agree';
+  box.onchange = function(){ agreeBtn.disabled = !box.checked; };
+  var span = el('span'); span.textContent = AGREE_TEXT;
+  label.appendChild(box); label.appendChild(span);
+  card.appendChild(label);
+  view.appendChild(card);
+
+  var row = el('div','row');
+  var back = el('button');
+  back.textContent = 'Back';
+  back.onclick = function(){ i--; render(); };
+
+  var agreeBtn = document.createElement('button');
+  agreeBtn.className = 'go'; agreeBtn.textContent = 'I agree'; agreeBtn.disabled = true;
+  agreeBtn.onclick = function(){ renderDone(); };
+
+  row.appendChild(back); row.appendChild(agreeBtn);
+  view.appendChild(row);
+}
+
+function renderDone() {
+  view.innerHTML = '';
+  var box = el('div','final-box');
+  var h = el('h2'); h.textContent = 'You\'re all set'; box.appendChild(h);
+  var p1 = el('p'); p1.textContent = 'You read and agreed to the Brantvale Jax agreement.'; box.appendChild(p1);
+  var p2 = el('p'); p2.textContent = 'Download the app to start. Everything in the app will match what you just read.'; box.appendChild(p2);
+  view.appendChild(box);
+
+  var dl = document.createElement('a');
+  dl.href = '/download/jax-android';
+  dl.style.cssText = 'display:block;background:#22c55e;color:#04210f;text-align:center;padding:16px;border-radius:12px;font-size:18px;font-weight:700;text-decoration:none;margin-bottom:12px';
+  dl.textContent = '⬇ Download Brantvale Jax for Android';
+  view.appendChild(dl);
+}
+
+render();
+</script>
+</body></html>
