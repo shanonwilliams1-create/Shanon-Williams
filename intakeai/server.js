@@ -4,7 +4,7 @@ process.on('uncaughtException', err => console.error('[crash] uncaughtException:
 process.on('unhandledRejection', (reason) => console.error('[crash] unhandledRejection:', reason));
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { scrypt, randomBytes, timingSafeEqual, createHmac, createCipheriv, createDecipheriv } from 'crypto';
+import { scrypt, randomBytes, timingSafeEqual, createHmac, createCipheriv, createDecipheriv, createHash } from 'crypto';
 import https from 'https';
 import http from 'http';
 import { WebSocket as WsClient, WebSocketServer } from 'ws';
@@ -37607,6 +37607,48 @@ app.get('/.well-known/apple-developer-merchantid-domain-association', (_req, res
   res.type('text/plain').sendFile(join(__dirname, 'public', 'well-known', 'apple-developer-merchantid-domain-association'));
 });
 
+// ── Upload dedup: skip files that have already been uploaded by the same email ─
+async function ensureUploadDedupTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS bv_upload_dedup (
+      id         BIGSERIAL PRIMARY KEY,
+      hash       TEXT NOT NULL,
+      email      TEXT NOT NULL DEFAULT '',
+      filename   TEXT,
+      context    TEXT,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE (hash, email)
+    )
+  `);
+}
+
+function fileHash(buffer) {
+  return createHash('sha256').update(buffer).digest('hex');
+}
+
+async function isDuplicateUpload(hash, email) {
+  if (!dbPool) return false;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT 1 FROM bv_upload_dedup WHERE hash=$1 AND email=$2 LIMIT 1`,
+      [hash, (email || '').toLowerCase().trim()]
+    );
+    return rows.length > 0;
+  } catch { return false; }
+}
+
+async function recordUpload(hash, email, filename, context) {
+  if (!dbPool) return;
+  try {
+    await dbPool.query(
+      `INSERT INTO bv_upload_dedup (hash, email, filename, context)
+       VALUES ($1, $2, $3, $4) ON CONFLICT (hash, email) DO NOTHING`,
+      [hash, (email || '').toLowerCase().trim(), filename || '', context || '']
+    );
+  } catch (e) { console.error('[upload-dedup] record error:', e.message); }
+}
+
 // ── Cover Order Form ──────────────────────────────────────────────────────────
 let _coverOrderMiddleware = null;
 async function lazyCoverOrderUpload(req, res, next) {
@@ -37794,6 +37836,20 @@ app.post('/api/cover-order', lazyCoverOrderUpload, async (req, res) => {
     const interiorFiles  = req.files?.interiorFile  || [];
     const referenceFiles = req.files?.referenceFile || [];
 
+    // Deduplicate uploaded files — skip any file this email has sent before
+    const email = (f.email || '').toLowerCase().trim();
+    const dedupFile = async (file, ctx) => {
+      const h = fileHash(file.buffer);
+      if (await isDuplicateUpload(h, email)) return null; // already seen
+      await recordUpload(h, email, file.originalname, ctx);
+      return file;
+    };
+    const [interiorFiltered, referenceFiltered] = await Promise.all([
+      Promise.all(interiorFiles.map(x => dedupFile(x, 'cover-interior'))).then(r => r.filter(Boolean)),
+      Promise.all(referenceFiles.map(x => dedupFile(x, 'cover-reference'))).then(r => r.filter(Boolean)),
+    ]);
+    const skippedCount = (interiorFiles.length - interiorFiltered.length) + (referenceFiles.length - referenceFiltered.length);
+
     const rows = [
       ['Rush',               f.rush === 'Yes' ? '🚨 YES — RUSH' : 'No'],
       ['Name',               f.name         || '—'],
@@ -37814,8 +37870,9 @@ app.post('/api/cover-order', lazyCoverOrderUpload, async (req, res) => {
       ['Referred By (name)', f.referredBy   || '—'],
       ['Discount Applied',   f.discountPercent ? `${f.discountPercent} off (${f.discountAmount ? '$'+f.discountAmount+' off' : ''})` : '—'],
       ['Order Total',        f.orderTotal ? '$'+f.orderTotal : '—'],
-      ['Interior File(s)',   interiorFiles.map(x => `${x.originalname} (${(x.size/1024/1024).toFixed(1)} MB)`).join(', ') || 'None'],
-      ['Reference File(s)',  referenceFiles.map(x => `${x.originalname} (${(x.size/1024/1024).toFixed(1)} MB)`).join(', ') || 'None'],
+      ['Interior File(s)',   interiorFiltered.map(x => `${x.originalname} (${(x.size/1024/1024).toFixed(1)} MB)`).join(', ') || 'None'],
+      ['Reference File(s)',  referenceFiltered.map(x => `${x.originalname} (${(x.size/1024/1024).toFixed(1)} MB)`).join(', ') || 'None'],
+      ...(skippedCount > 0 ? [['Skipped (duplicates)', `${skippedCount} file(s) already received from this email`]] : []),
     ];
 
     const tableRows = rows.map(([k, v]) =>
@@ -37832,16 +37889,17 @@ app.post('/api/cover-order', lazyCoverOrderUpload, async (req, res) => {
         <table style="width:100%;border-collapse:collapse;background:#1f2937;border-radius:8px;overflow:hidden">
           ${tableRows}
         </table>
-        ${interiorFiles.length > 0 ? `<p style="color:#fbbf24;font-size:13px;margin-top:16px">⚠️ Interior file(s) are attached to this email.</p>` : ''}
-        ${referenceFiles.length > 0 ? `<p style="color:#a78bfa;font-size:13px;margin-top:8px">🖼️ Reference image(s) are attached to this email.</p>` : ''}
+        ${interiorFiltered.length > 0 ? `<p style="color:#fbbf24;font-size:13px;margin-top:16px">⚠️ Interior file(s) are attached to this email.</p>` : ''}
+        ${referenceFiltered.length > 0 ? `<p style="color:#a78bfa;font-size:13px;margin-top:8px">🖼️ Reference image(s) are attached to this email.</p>` : ''}
+        ${skippedCount > 0 ? `<p style="color:#6b7280;font-size:12px;margin-top:8px">ℹ️ ${skippedCount} duplicate file(s) were skipped — already received from this email address.</p>` : ''}
         <p style="color:#6b7280;font-size:12px;margin-top:24px">Submitted ${new Date().toLocaleString('en-US', { timeZone: 'America/Chicago' })} CT</p>
       </div>`;
 
     const text = rows.map(([k, v]) => `${k}: ${v}`).join('\n');
 
     const attachments = [
-      ...interiorFiles.map(x => ({ filename: x.originalname, content: x.buffer })),
-      ...referenceFiles.map(x => ({ filename: x.originalname, content: x.buffer })),
+      ...interiorFiltered.map(x => ({ filename: x.originalname, content: x.buffer })),
+      ...referenceFiltered.map(x => ({ filename: x.originalname, content: x.buffer })),
     ];
 
     const notifyTo = process.env.COVERS_EMAIL || NOTIFY_EMAIL;
@@ -37998,6 +38056,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureJaxAgentTables(dbPool))
     .then(() => ensureIngestCheckTable(dbPool))
     .then(() => ensureJaxKnoxTable(dbPool))
+    .then(() => ensureUploadDedupTable())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))
