@@ -33,6 +33,7 @@ var PARTS = [
   {
     id: 'what',
     title: 'What does Jax record?',
+    tick: 'I read what Jax records on my phone or computer.',
     body: [
       'Always, once you say yes: when your screen turns on and off, when your phone locks and unlocks, and which apps you open and for how long. Only the app\'s name — never what you type or what\'s on the screen.',
       'Only if you turn them on, one at a time: your location and steps, sound or video recordings you start yourself, sleep sounds at night, your watch\'s heart rate and sleep, your drives, and photos or videos you choose to share.',
@@ -42,6 +43,7 @@ var PARTS = [
   {
     id: 'who',
     title: 'Who sees my recordings?',
+    tick: 'I read who can see my recordings and what happens with my personal info (name, phone, email, address).',
     body: [
       'An AI checks every recording first. It deletes anything with nudity or personal papers like IDs or bank cards, and it holds anything with someone who hasn\'t signed up.',
       'No one at Brantvale watches or listens to your recordings, with one exception: if our safety system flags a clip that may show someone, especially a child, being seriously hurt, one person at Brantvale reviews that clip to decide if it must be reported as the law requires.',
@@ -52,6 +54,7 @@ var PARTS = [
   {
     id: 'money',
     title: 'Is my data sold, and do I get paid?',
+    tick: 'I read that my data is sold and that I get half of what it earns after costs.',
     body: [
       'Yes. Brantvale sells sets of this data to companies and researchers — for example to train AI or for health research. Buyers don\'t get your name unless you choose to put it on your data.',
       'When a set sells, the costs of running Jax are paid first. Half of what is left goes to the people in the set, split by how much of the set is theirs.',
@@ -61,6 +64,7 @@ var PARTS = [
   {
     id: 'kids',
     title: 'What about children?',
+    tick: 'I read the rules about children — they are never recorded unless a parent signs them up.',
     body: [
       'Children are never kept in recordings unless a parent signs them up and Brantvale checks that the parent is really the parent.',
       'Until then, any clip with a child is held and then blacked out or deleted. Jax never asks children under 8 any questions. From age 8, only if their parent says yes, Jax may ask short, kid-friendly questions — never about health, religion, politics or money — and they can always skip.',
@@ -70,6 +74,7 @@ var PARTS = [
   {
     id: 'visitors',
     title: 'What about visitors?',
+    tick: 'I read what happens if someone who hasn\'t signed up is in a recording.',
     body: [
       'If someone who hasn\'t signed up is in a clip, the clip is held for 7 days. Nobody uses it.',
       'You can send them your family\'s invite link. If they join, the clip is kept. If not, they are blacked out and the sound is removed.',
@@ -79,6 +84,7 @@ var PARTS = [
   {
     id: 'quit',
     title: 'Can I stop or quit?',
+    tick: 'I read that I can stop or quit any time, with one button.',
     body: [
       'Yes, any time. Pause and Stop are the first buttons you see when you open Jax.',
       'Withdrawing stops everything on this device and deletes anything not yet sent.',
@@ -115,7 +121,7 @@ function render() {
   var box = document.createElement('input');
   box.type = 'checkbox'; box.id = 'tick'; box.checked = ticked[i];
   box.onchange = function(){ ticked[i] = box.checked; updateBtn(); };
-  var span = el('span'); span.textContent = 'I read this part.';
+  var span = el('span'); span.textContent = p.tick;
   label.appendChild(box); label.appendChild(span);
   card.appendChild(label);
   view.appendChild(card);

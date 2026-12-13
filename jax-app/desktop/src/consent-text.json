@@ -4,6 +4,7 @@
   "maxWaitSeconds": 10,
   "note": {
     "id": "note",
+    "tick": "I read Shanon's note about how data collection works and why she built Jax.",
     "title": "A note from Shanon",
     "label": "This is me talking. It's my opinion only, and it's not part of the agreement.",
     "body": [
@@ -26,6 +27,7 @@
   "sections": [
     {
       "id": "what",
+      "tick": "I read what Jax records on my phone or computer.",
       "title": "What does Jax record?",
       "body": {
         "phone": [
@@ -46,6 +48,7 @@
     },
     {
       "id": "who",
+      "tick": "I read who can see my recordings and what happens with my personal info (name, phone, email, address).",
       "title": "Who sees my recordings?",
       "body": [
         "An AI checks every recording first. It deletes anything with nudity or personal papers like IDs or bank cards, and it holds anything with someone who hasn't signed up.",
@@ -56,6 +59,7 @@
     },
     {
       "id": "money",
+      "tick": "I read that my data is sold and that I get half of what it earns after costs.",
       "title": "Is my data sold, and do I get paid?",
       "body": [
         "Yes. Brantvale sells sets of this data to companies and researchers, for example to train AI or for health research. Buyers don't get your name unless you choose to put it on your data.",
@@ -65,6 +69,7 @@
     },
     {
       "id": "kids",
+      "tick": "I read the rules about children — they are never recorded unless a parent signs them up.",
       "title": "What about children?",
       "body": [
         "Children are never kept in recordings unless a parent signs them up and Brantvale checks that the parent is really the parent.",
@@ -74,6 +79,7 @@
     },
     {
       "id": "visitors",
+      "tick": "I read what happens if someone who hasn't signed up is in a recording.",
       "title": "What about visitors?",
       "body": [
         "If someone who hasn't signed up is in a clip, the clip is held for 7 days. Nobody uses it.",
@@ -83,6 +89,7 @@
     },
     {
       "id": "quit",
+      "tick": "I read that I can stop or quit any time, with one button.",
       "title": "Can I stop or quit?",
       "body": [
         "Yes, any time. Pause and Stop are the first buttons you see when you open Jax.",

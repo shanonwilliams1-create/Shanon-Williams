@@ -69,7 +69,7 @@
         }
         const lab = el('label', 'tick'); const box = el('input'); box.type = 'checkbox'; box.checked = L.ticked;
         box.onchange = () => { L.ticked = box.checked; update(); };
-        lab.appendChild(box); lab.appendChild(document.createTextNode(' I read or listened to this part.'));
+        lab.appendChild(box); lab.appendChild(document.createTextNode(' ' + (p.tick || 'I read or listened to this part.')));
         card.appendChild(lab);
         view.appendChild(card);
         const row = el('div', 'row');
@@ -114,8 +114,8 @@
       window.jax.getInfo().then(({ id, consented, text }) => {
         document.getElementById('deviceId').textContent = id;
         T = text;
-        parts = [{ id: T.note.id, title: T.note.title, label: T.note.label, body: T.note.body },
-          ...T.sections.map((s) => ({ id: s.id, title: s.title, body: Array.isArray(s.body) ? s.body : s.body.computer }))];
+        parts = [{ id: T.note.id, title: T.note.title, label: T.note.label, tick: T.note.tick, body: T.note.body },
+          ...T.sections.map((s) => ({ id: s.id, title: s.title, tick: s.tick, body: Array.isArray(s.body) ? s.body : s.body.computer }))];
         log = parts.map((p) => ({ id: p.id, seconds: 0, listened: false, ticked: false }));
         if (consented) renderAll(); else render();
       });

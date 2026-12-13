@@ -11,10 +11,10 @@ import { Button, Card, Checkbox, Page, colors, s } from '../ui';
 export type PartLog = { id: string; seconds: number; listened: boolean; ticked: boolean };
 export type ConsentReadRecord = { version: string; agreed: true; agreedAt: number; sections: PartLog[] };
 
-type Part = { id: string; title: string; label?: string; body: readonly string[] };
+type Part = { id: string; title: string; label?: string; tick: string; body: readonly string[] };
 const PARTS: Part[] = [
-  { id: CONSENT_TEXT.note.id, title: CONSENT_TEXT.note.title, label: CONSENT_TEXT.note.label, body: CONSENT_TEXT.note.body },
-  ...CONSENT_TEXT.sections.map((sec) => ({ id: sec.id, title: sec.title, body: Array.isArray(sec.body) ? (sec.body as readonly string[]) : (sec.body as { phone: readonly string[] }).phone })),
+  { id: CONSENT_TEXT.note.id, title: CONSENT_TEXT.note.title, label: CONSENT_TEXT.note.label, tick: CONSENT_TEXT.note.tick, body: CONSENT_TEXT.note.body },
+  ...CONSENT_TEXT.sections.map((sec) => ({ id: sec.id, title: sec.title, tick: sec.tick, body: Array.isArray(sec.body) ? (sec.body as readonly string[]) : (sec.body as { phone: readonly string[] }).phone })),
 ];
 const pace = (body: readonly string[]) =>
   Math.min(CONSENT_TEXT.maxWaitSeconds, Math.max(4, Math.round((body.join(' ').split(/\s+/).filter(Boolean).length / CONSENT_TEXT.readingWordsPerMinute) * 60)));
@@ -98,7 +98,7 @@ export function ConsentScreen({ onBack, onAgree }: { onBack: () => void; onAgree
         ))}
         <Button label={speaking ? '■ Stop reading' : '🔊 Read it to me'} onPress={read} />
         <View style={{ height: 6 }} />
-        <Checkbox checked={cur.ticked} label="I read or listened to this part." onPress={() => update({ ticked: !cur.ticked })} />
+        <Checkbox checked={cur.ticked} label={part.tick} onPress={() => update({ ticked: !cur.ticked })} />
       </Card>
       <Button
         label={cur.ticked ? 'Next' : 'Tick the box to go on'}
