@@ -1,6 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Upload, CheckCircle, XCircle, AlertCircle, Info, RefreshCw, FileText, Tag, ShoppingBag, BookOpen, Layers } from 'lucide-react';
+import { ArrowLeft, Upload, CheckCircle, XCircle, AlertCircle, Info, RefreshCw, FileText, Tag, ShoppingBag, BookOpen, Layers, MessageCircle, X, Send } from 'lucide-react';
 
 // ─── Platform specs ────────────────────────────────────────────────────────────
 const PLATFORMS = [
@@ -1214,6 +1214,107 @@ function KnoxChecker() {
   );
 }
 
+// ─── Store Chat Widget ─────────────────────────────────────────────────────────
+function StoreChatWidget() {
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState([
+    { role: 'assistant', content: "Hi! I'm here to help you figure out what you need for your book. Ask me anything — cover specs, Knox Numbers, pricing, how to order." }
+  ]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const bottomRef = useRef(null);
+
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, open]);
+
+  const send = async () => {
+    const text = input.trim();
+    if (!text || loading) return;
+    const next = [...messages, { role: 'user', content: text }];
+    setMessages(next);
+    setInput('');
+    setLoading(true);
+    try {
+      const r = await fetch('/api/store/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: next }),
+      });
+      const j = await r.json();
+      setMessages(m => [...m, { role: 'assistant', content: j.reply || j.error || 'Sorry, something went wrong.' }]);
+    } catch {
+      setMessages(m => [...m, { role: 'assistant', content: 'Could not connect right now. Try again in a moment.' }]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <>
+      {/* Floating button */}
+      <button
+        onClick={() => setOpen(o => !o)}
+        className="fixed bottom-6 right-6 z-50 w-14 h-14 rounded-full bg-violet-600 hover:bg-violet-500 shadow-lg flex items-center justify-center transition-colors"
+        aria-label="Chat with store assistant"
+      >
+        {open ? <X size={22} className="text-white" /> : <MessageCircle size={22} className="text-white" />}
+      </button>
+
+      {/* Chat panel */}
+      {open && (
+        <div className="fixed bottom-24 right-6 z-50 w-80 sm:w-96 bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden" style={{ maxHeight: '70vh' }}>
+          <div className="bg-violet-900/40 border-b border-gray-700 px-4 py-3 flex items-center gap-2">
+            <MessageCircle size={16} className="text-violet-400" />
+            <span className="text-sm font-bold text-white">BrantVale Store Assistant</span>
+          </div>
+
+          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3" style={{ minHeight: 0 }}>
+            {messages.map((m, k) => (
+              <div key={k} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+                  m.role === 'user'
+                    ? 'bg-violet-600 text-white rounded-br-sm'
+                    : 'bg-gray-800 text-gray-200 rounded-bl-sm'
+                }`}>
+                  {m.content}
+                </div>
+              </div>
+            ))}
+            {loading && (
+              <div className="flex justify-start">
+                <div className="bg-gray-800 rounded-2xl rounded-bl-sm px-4 py-2.5">
+                  <span className="flex gap-1 items-center">
+                    <span className="w-1.5 h-1.5 bg-gray-500 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
+                    <span className="w-1.5 h-1.5 bg-gray-500 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
+                    <span className="w-1.5 h-1.5 bg-gray-500 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+                  </span>
+                </div>
+              </div>
+            )}
+            <div ref={bottomRef} />
+          </div>
+
+          <div className="border-t border-gray-700 px-3 py-3 flex gap-2">
+            <input
+              className="flex-1 bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-violet-500"
+              placeholder="Ask anything about your book…"
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+            />
+            <button
+              onClick={send}
+              disabled={!input.trim() || loading}
+              className="w-9 h-9 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:bg-gray-700 flex items-center justify-center transition-colors flex-shrink-0"
+            >
+              <Send size={15} className="text-white" />
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 // ─── Component ────────────────────────────────────────────────────────────────
 export default function CoverCheckerPage() {
   const navigate = useNavigate();
@@ -2000,5 +2101,7 @@ export default function CoverCheckerPage() {
         </div>
       </div>}
     </div>
+
+    <StoreChatWidget />
   );
 }

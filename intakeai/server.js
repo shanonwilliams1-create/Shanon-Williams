@@ -37590,6 +37590,50 @@ registerJaxKnoxRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.
 // ── Jax Agent Dashboard ───────────────────────────────────────────────────────
 app.get('/jax-agents', (_req, res) => res.send(JAX_AGENT_DASHBOARD_HTML));
 
+// ── Book Store Chat ───────────────────────────────────────────────────────────
+const STORE_SYSTEM = `You are the BrantVale book store assistant. You help authors order what they need for their book. Keep answers short, plain, and friendly — no big words.
+
+Services BrantVale offers:
+- Cover Specs checker (free) — check your cover file meets KDP, IngramSpark, Lulu and B&N requirements
+- Book Interior checker (free) — trim size, margins, bleed, font rules
+- Coloring Pages checker (free) — line art, resolution, safe zones
+- Text + Art Marriage ($price shown on site) — lay out text over images for children's books or read-alongs
+- Knox Numbers (ISBNs) — $15 for 1, $69 for 10. Registered in the author's name, delivered by email same day
+- Custom Cover Design — full cover design service, priced per order
+
+To place a cover design order or buy Knox Numbers, the customer goes to /cover-order on the site.
+
+Rules:
+- Never make up prices for things not listed above
+- If someone asks something you don't know, say "I'll have Shanon follow up with you" and ask for their email
+- Never promise delivery dates except Knox Numbers (same day by email)
+- Keep every reply under 4 sentences unless the person needs a step-by-step list`;
+
+app.post('/api/store/chat', express.json({ limit: '20kb' }), async (req, res) => {
+  if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+  const messages = (req.body?.messages || []).slice(-12).map(m => ({
+    role: m.role === 'assistant' ? 'assistant' : 'user',
+    content: String(m.content || '').slice(0, 1000),
+  }));
+  if (!messages.length || messages[messages.length - 1].role !== 'user') {
+    return res.status(400).json({ error: 'Last message must be from user' });
+  }
+  try {
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: ANTHROPIC_KEY });
+    const msg = await client.messages.create({
+      model: CLAUDE_MODEL,
+      max_tokens: 400,
+      system: STORE_SYSTEM,
+      messages,
+    });
+    res.json({ reply: msg.content[0]?.text || '' });
+  } catch (e) {
+    console.error('[store-chat]', e.message);
+    res.status(500).json({ error: 'Could not get a reply right now' });
+  }
+});
+
 // ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
 // Try brantvale/max/dist (Railway deployment) then ../max/dist (local dev)
