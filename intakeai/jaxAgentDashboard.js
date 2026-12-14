@@ -62,6 +62,13 @@ export const JAX_AGENT_DASHBOARD_HTML = `<!DOCTYPE html>
   .flags-table td{padding:9px 14px;font-size:12px;border-top:1px solid #1f2937;color:#d1d5db;vertical-align:top}
   .flags-table td:first-child{color:#a78bfa;font-weight:700;white-space:nowrap}
   .empty{color:#4b5563;font-size:13px;padding:20px 14px}
+  .device-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin-bottom:28px}
+  .device-card{background:#111827;border:1px solid #1f2937;border-radius:12px;padding:16px}
+  .device-id{font-size:12px;font-family:monospace;color:#a78bfa;font-weight:700;margin-bottom:4px;word-break:break-all}
+  .device-platform{font-size:11px;color:#6b7280;margin-bottom:10px}
+  .device-active{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;padding:2px 8px;border-radius:20px;margin-bottom:10px}
+  .device-active.fresh{background:#064e3b;color:#34d399}
+  .device-active.old{background:#1f2937;color:#6b7280}
   .error-banner{background:#450a0a;border:1px solid #991b1b;border-radius:8px;padding:12px 16px;color:#fca5a5;font-size:13px;margin-bottom:20px;display:none}
   .refresh-info{font-size:11px;color:#4b5563;margin-top:-8px;margin-bottom:20px}
   .time{font-variant-numeric:tabular-nums}
@@ -86,11 +93,15 @@ export const JAX_AGENT_DASHBOARD_HTML = `<!DOCTYPE html>
   <div class="error-banner" id="errBanner"></div>
   <p class="refresh-info" id="refreshInfo"></p>
 
-  <p class="section-title">Analysis Agents</p>
-  <div class="grid5" id="agentGrid"><div style="color:#4b5563;font-size:13px">Enter your admin key above to connect.</div></div>
+  <p class="section-title">Signed-Up Devices</p>
+  <div class="device-grid" id="deviceGrid"><div style="color:#4b5563;font-size:13px">Enter your admin key above to connect.</div></div>
 
   <hr class="divider">
-  <p class="section-title">Data Collection</p>
+  <p class="section-title">Analysis Agents</p>
+  <div class="grid5" id="agentGrid"></div>
+
+  <hr class="divider">
+  <p class="section-title">Data Collection Totals</p>
   <div class="stats-grid" id="statsGrid"></div>
 
   <p class="section-title" style="margin-top:4px">Open Flags (unanswered questions)</p>
@@ -170,6 +181,7 @@ async function load() {
       api('/api/jax/admin/agents/flags'),
     ]);
 
+    renderDevices(coll.phones || []);
     renderAgents(agents.agents);
     renderCollection(coll);
     renderFlags(flags.flags);
@@ -188,6 +200,28 @@ async function load() {
     b.style.display = 'block';
     b.textContent = e.message.includes('401') ? 'Wrong admin key.' : ('Error: ' + e.message);
   }
+}
+
+function renderDevices(phones) {
+  if (!phones || !phones.length) {
+    document.getElementById('deviceGrid').innerHTML = '<div style="color:#4b5563;font-size:13px">No devices signed up yet.</div>';
+    return;
+  }
+  const now = Date.now();
+  document.getElementById('deviceGrid').innerHTML = phones.map(p => {
+    const lastMs = p.last_sync_at ? new Date(p.last_sync_at).getTime() : 0;
+    const fresh = lastMs > now - 24 * 3600 * 1000;
+    const platform = p.platform === '?' ? 'Unknown platform' : p.platform;
+    const build = p.app_build && p.app_build !== '1 or older' ? 'Build ' + p.app_build : 'Older build';
+    return \`
+    <div class="device-card">
+      <div class="device-id">\${p.device_id}</div>
+      <div class="device-platform">\${platform} · \${build} · \${p.uses_newer_features ? 'New features ✓' : 'Basic'}</div>
+      <span class="device-active \${fresh ? 'fresh' : 'old'}">\${fresh ? '● Active' : '○ Quiet'}</span>
+      <div class="stat-row"><span class="stat-label">Last check-in</span><span class="stat-val time">\${p.last_sync_at ? ago(p.last_sync_at) : '—'}</span></div>
+      <div class="stat-row"><span class="stat-label">Events sent</span><span class="stat-val purple">\${(p.events||0).toLocaleString()}</span></div>
+    </div>\`;
+  }).join('');
 }
 
 function renderAgents(agents) {
