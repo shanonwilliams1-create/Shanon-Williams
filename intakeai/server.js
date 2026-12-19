@@ -511,6 +511,12 @@ registerJaxGuards(app);
 // about 5.5 MB once sent as text; give those routes room.
 app.use('/api/jax/health', express.json({ limit: '6mb' }));
 app.use('/api/jax', express.json({ limit: '2mb' }));
+// Capture raw body for Square webhook signature verification before json() consumes the stream
+app.use('/api/square/webhook', (req, _res, next) => {
+  const chunks = [];
+  req.on('data', c => chunks.push(c));
+  req.on('end', () => { req.rawBody = Buffer.concat(chunks); next(); });
+});
 app.use(express.json());
 app.use(express.urlencoded({ extended: false })); // Twilio webhooks send form-encoded POST
 
@@ -13255,7 +13261,6 @@ app.delete('/api/attorney/vip-contacts/:index', requireAttorneyAuth, requirePlan
 
 // ── Payment Provider: Square (primary) + Stripe (legacy fallback) ────────────
 // Set SQUARE_ACCESS_TOKEN in Railway to activate Square billing.
-// If only STRIPE_SECRET_KEY is set, Stripe is used as fallback.
 
 // Square credentials (from Square Developer Dashboard)
 const SQUARE_TOKEN   = process.env.SQUARE_ACCESS_TOKEN    || '';
@@ -13265,11 +13270,6 @@ const SQUARE_BASE    = (process.env.SQUARE_ENVIRONMENT || 'production') === 'san
   ? 'https://connect.squareupsandbox.com/v2'
   : 'https://connect.squareup.com/v2';
 
-// Stripe credentials (legacy — leave blank if using Square)
-const STRIPE_SECRET         = process.env.STRIPE_SECRET_KEY     || '';
-const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || '';
-
-// Active payment provider — Square wins when token is set
 const USE_SQUARE = !!SQUARE_TOKEN;
 
 // ── Central plan config — add / edit tiers here only ─────────────────────────
@@ -13295,7 +13295,6 @@ const PLANS = {
     trial_days:    0,
     square_plan_id: process.env.SQUARE_PLAN_PRO || '',
     square_retainer_id: process.env.SQUARE_RETAINER_PRO || '',
-    stripe_price:  process.env.STRIPE_PRICE_PRO || process.env.STRIPE_PRICE_MANAGED || '',
     badge:         'Phone',
     badge_style:   'yellow',
     highlight:     true,
@@ -13341,7 +13340,6 @@ const PLANS = {
     trial_days:    0,
     square_plan_id: process.env.SQUARE_PLAN_ALEX || '',
     square_retainer_id: '',
-    stripe_price:  process.env.STRIPE_PRICE_ALEX || '',
     badge:         'Website Chat',
     badge_style:   'indigo',
     highlight:     false,
@@ -13390,7 +13388,6 @@ const PLANS = {
     trial_days:    0,
     square_plan_id:     process.env.SQUARE_PLAN_ENTERPRISE || '',
     square_retainer_id: process.env.SQUARE_RETAINER_ENTERPRISE || '',
-    stripe_price:       process.env.STRIPE_PRICE_ENTERPRISE || '',
     badge:              'Large Firms',
     badge_style:        'dark',
     highlight:          false,
@@ -13448,7 +13445,6 @@ const PLANS = {
     trial_days:    0,
     square_plan_id:     '',
     square_retainer_id: '',
-    stripe_price:       '',
     badge:         'Receptionist',
     badge_style:   'purple',
     highlight:     false,
@@ -13545,14 +13541,12 @@ app.get('/api/plans', (_req, res) => {
     retainer:           p.key === 'enterprise' ? null : p.retainer,
     square_plan_id:     undefined,
     square_retainer_id: undefined,
-    stripe_price:       undefined,
   }));
   res.json(safe);
 });
 
 // Plan ID lookups (used by checkout and upgrade routes)
 const PLAN_SQUARE_IDS = Object.fromEntries(Object.values(PLANS).map(p => [p.key, p.square_plan_id]));
-const PLAN_PRICES     = Object.fromEntries(Object.values(PLANS).map(p => [p.key, p.stripe_price]));
 
 // ── Square API helpers ────────────────────────────────────────────────────────
 async function squarePost(path, body) {
@@ -13582,27 +13576,68 @@ async function squareGet(path) {
   return data;
 }
 
-async function stripePost(path, params) {
-  const r = await fetch(`https://api.stripe.com/v1${path}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${STRIPE_SECRET}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(params).toString(),
-  });
-  const data = await r.json();
-  if (!r.ok) throw new Error(data.error?.message || `Stripe ${r.status}`);
-  return data;
-}
-
-async function stripeGet(path) {
-  const r = await fetch(`https://api.stripe.com/v1${path}`, {
-    headers: { Authorization: `Bearer ${STRIPE_SECRET}` },
-  });
-  const data = await r.json();
-  if (!r.ok) throw new Error(data.error?.message || `Stripe ${r.status}`);
-  return data;
-}
 
 // ── One-time Square subscription plan setup ───────────────────────────────────
+// GET /api/admin/db-stats?key=ADMIN_KEY
+app.get('/api/admin/db-stats', async (req, res) => {
+  const adminKey = process.env.ADMIN_KEY || `setup-${(SQUARE_APP_ID || 'sq').slice(-8)}`;
+  if (!req.query.key || req.query.key !== adminKey) {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+  if (!dbPool) return res.status(503).json({ error: 'No DB pool' });
+  const [tables, dbSize] = await Promise.all([
+    dbPool.query(`SELECT relname AS table_name, n_live_tup AS rows, pg_size_pretty(pg_total_relation_size(quote_ident(relname))) AS size FROM pg_stat_user_tables ORDER BY n_live_tup DESC`),
+    dbPool.query(`SELECT pg_size_pretty(pg_database_size(current_database())) AS db_size, pg_database_size(current_database()) AS bytes`),
+  ]);
+  res.json({ db_size: dbSize.rows[0].db_size, bytes: Number(dbSize.rows[0].bytes), tables: tables.rows });
+});
+
+// POST /api/knox/checkout  — create a Square payment link for Knox registration
+// Body: { qty: 1 | 10, title, author, email }
+app.post('/api/knox/checkout', async (req, res) => {
+  if (!SQUARE_TOKEN) return res.status(503).json({ error: 'Payments not configured' });
+  const { qty = 1, title = '', author = '', email } = req.body || {};
+  const KNOX_PRICES = { 1: 1500, 10: 6900 }; // cents
+  const qtyNum = Number(qty);
+  const amount = KNOX_PRICES[qtyNum];
+  if (!amount) return res.status(400).json({ error: 'qty must be 1 or 10' });
+  const label = qtyNum === 10
+    ? 'Knox Registry — 10 Numbers ($69)'
+    : 'Knox Registry — 1 Number ($15)';
+  try {
+    const body = {
+      idempotency_key: uid(),
+      checkout_options: {
+        redirect_url: `${APP_URL}/knox/success`,
+        ask_for_shipping_address: false,
+      },
+      order: {
+        location_id: SQUARE_LOC_ID,
+        line_items: [{
+          quantity: '1',
+          name: label,
+          note: "Brantvale Knox Registry — your book's official ID",
+          base_price_money: { amount, currency: 'USD' },
+        }],
+        metadata: {
+          type:   'knox',
+          qty:    String(qtyNum),
+          title:  String(title).trim().slice(0, 190),
+          author: String(author).trim().slice(0, 190),
+          email:  String(email || '').trim().slice(0, 190),
+        },
+      },
+    };
+    if (email) body.pre_populated_data = { buyer_email: email };
+    const result = await squarePost('/online-checkout/payment-links', body);
+    console.log(`[knox] Square checkout: ${result.payment_link?.url}`);
+    return res.json({ url: result.payment_link?.url });
+  } catch (e) {
+    console.error('[knox/checkout]', e.message);
+    return res.status(500).json({ error: e.message });
+  }
+});
+
 // GET /api/admin/square-plans?key=ADMIN_KEY
 // Creates the Phone Lead Capture and Alex Chat Bot subscription plans in Square
 // Catalog. Call once after setting up Square credentials; paste the returned
@@ -13960,165 +13995,28 @@ app.post('/api/checkout', async (req, res) => {
     }
   }
 
-  // Stripe fallback
-  if (!STRIPE_SECRET) return res.status(503).json({ error: 'Payment not configured. Set SQUARE_ACCESS_TOKEN or STRIPE_SECRET_KEY in Railway.' });
-  const price = PLAN_PRICES[plan];
-  if (!price) return res.status(503).json({ error: `Stripe price ID not configured for: ${plan}` });
-  try {
-    const params = {
-      mode: 'subscription',
-      success_url: `${APP_URL}/attorney/dashboard?billing=success&plan=${plan}`,
-      cancel_url:  `${APP_URL}/#pricing`,
-      allow_promotion_codes: 'true',
-      'billing_address_collection': 'required',
-      'subscription_data[trial_period_days]': planCfg.trial_days > 0 ? String(planCfg.trial_days) : '0',
-      'line_items[0][price]':    price,
-      'line_items[0][quantity]': '1',
-      'automatic_tax[enabled]': 'true',
-    };
-    if (client_token) params['client_reference_id'] = client_token;
-    const session = await stripePost('/checkout/sessions', params);
-    console.log(`Stripe checkout (fallback): ${plan} → ${session.url}`);
-    return res.json({ url: session.url });
-  } catch (e) {
-    console.error('Stripe checkout error:', e.message);
-    return res.status(500).json({ error: e.message });
-  }
+  return res.status(503).json({ error: 'Payment not configured. Set SQUARE_ACCESS_TOKEN in Railway.' });
 });
 
-// Legacy Stripe checkout route (keep for backward compat during migration)
-app.post('/api/stripe/checkout', async (req, res) => {
-  const { plan, client_token } = req.body || {};
-  if (!STRIPE_SECRET) return res.status(503).json({ error: 'not_configured' });
-  const price = PLAN_PRICES[plan];
-  if (!price) return res.status(400).json({ error: `Unknown plan: ${plan}` });
-  try {
-    const params = {
-      mode: 'subscription',
-      success_url: `${APP_URL}/onboarding?plan=${plan}&checkout=success`,
-      cancel_url:  `${APP_URL}/#pricing`,
-      allow_promotion_codes: 'true',
-      'billing_address_collection': 'required',
-      'subscription_data[trial_period_days]': '30',
-      'line_items[0][price]':    price,
-      'line_items[0][quantity]': '1',
-      // Automatic tax collection (needs tax rates configured in Stripe dashboard)
-      'automatic_tax[enabled]': 'true',
-    };
-    if (client_token) params['client_reference_id'] = client_token;
-    const session = await stripePost('/checkout/sessions', params);
-    console.log(`Stripe checkout: ${plan} → ${session.url}`);
-    res.json({ url: session.url });
-  } catch (e) {
-    console.error('Stripe checkout error:', e.message);
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// Billing portal — lets firms upgrade, downgrade, or cancel
-app.post('/api/stripe/portal', requireAttorneyAuth, async (req, res) => {
-  if (!STRIPE_SECRET) return res.status(503).json({ error: 'not_configured' });
-  try {
-    const { rows } = await dbPool.query(`SELECT stripe_customer_id FROM intakeai_clients WHERE client_token=$1`, [req.attorney.client_token]);
-    const customerId = rows[0]?.stripe_customer_id;
-    if (!customerId) return res.status(400).json({ error: 'No billing account found. Complete checkout first.' });
-    const portal = await stripePost('/billing_portal/sessions', {
-      customer:   customerId,
-      return_url: `${APP_URL}/attorney/dashboard`,
-    });
-    res.json({ url: portal.url });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// Stripe webhook — activates account on payment, deactivates on cancellation
-app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
-  res.sendStatus(200); // always 200 first so Stripe doesn't retry
-
-  let event;
-  if (STRIPE_WEBHOOK_SECRET) {
-    const sig = req.headers['stripe-signature'];
-    try {
-      // Manual HMAC verification (no stripe-node SDK needed)
-      const payload   = req.body.toString('utf8');
-      const parts     = sig.split(',').reduce((a, p) => { const [k,v] = p.split('='); a[k]=v; return a; }, {});
-      const ts        = parts.t;
-      const expected  = createHmac('sha256', STRIPE_WEBHOOK_SECRET).update(`${ts}.${payload}`).digest('hex');
-      if (expected !== parts.v1) { console.warn('Stripe webhook: bad signature'); return; }
-      event = JSON.parse(payload);
-    } catch (e) { console.warn('Stripe webhook parse error:', e.message); return; }
-  } else {
-    try { event = JSON.parse(req.body); } catch { return; }
-  }
-
-  const obj = event.data?.object;
-  console.log(`Stripe webhook: ${event.type}`);
-
-  if (event.type === 'checkout.session.completed') {
-    const clientToken  = obj.client_reference_id;
-    const customerId   = obj.customer;
-    const subId        = obj.subscription;
-    const planKey      = obj.metadata?.plan || 'starter';
-    if (clientToken && dbPool) {
-      await dbPool.query(
-        `UPDATE intakeai_clients SET stripe_customer_id=$1, stripe_subscription_id=$2,
-         subscription_status='active', plan=$3, plan_activated_at=NOW(),
-         trial_ends_at=NOW() + INTERVAL '30 days' WHERE client_token=$4`,
-        [customerId, subId, planKey, clientToken]
-      ).catch(e => console.error('Stripe webhook DB error:', e.message));
-      console.log(`Stripe: activated ${clientToken} → ${planKey}`);
-    }
-  }
-
-  if (event.type === 'customer.subscription.deleted') {
-    const customerId = obj.customer;
-    if (customerId && dbPool) {
-      await dbPool.query(
-        `UPDATE intakeai_clients SET subscription_status='cancelled' WHERE stripe_customer_id=$1`,
-        [customerId]
-      ).catch(() => {});
-      console.log(`Stripe: cancelled subscription for customer ${customerId}`);
-    }
-  }
-
-  if (event.type === 'invoice.payment_failed') {
-    const customerId = obj.customer;
-    if (customerId && dbPool) {
-      await dbPool.query(
-        `UPDATE intakeai_clients SET subscription_status='past_due' WHERE stripe_customer_id=$1`,
-        [customerId]
-      ).catch(() => {});
-    }
-  }
-
-  if (event.type === 'invoice.paid') {
-    const customerId = obj.customer;
-    if (customerId && dbPool) {
-      await dbPool.query(
-        `UPDATE intakeai_clients SET subscription_status='active' WHERE stripe_customer_id=$1`,
-        [customerId]
-      ).catch(() => {});
-    }
-  }
-});
 
 // ── Square Webhook ────────────────────────────────────────────────────────────
 // Receives subscription lifecycle events from Square
-app.post('/api/square/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+app.post('/api/square/webhook', async (req, res) => {
   res.sendStatus(200); // always ack first
+
+  // req.rawBody captured by the middleware registered before express.json()
+  const rawPayload = req.rawBody?.toString('utf8') || '';
 
   // Verify signature: HMAC-SHA256(key=SIG_KEY, msg=notificationUrl+body) → Base64
   if (SQUARE_SIG_KEY) {
     const notificationUrl = `${APP_URL}/api/square/webhook`;
     const sig = req.headers['x-square-hmacsha256-signature'];
-    const payload = req.body.toString('utf8');
-    const expected = createHmac('sha256', SQUARE_SIG_KEY).update(notificationUrl + payload).digest('base64');
+    const expected = createHmac('sha256', SQUARE_SIG_KEY).update(notificationUrl + rawPayload).digest('base64');
     if (expected !== sig) { console.warn('Square webhook: bad signature'); return; }
   }
 
   let event;
-  try { event = JSON.parse(req.body); } catch { return; }
+  try { event = JSON.parse(rawPayload); } catch { return; }
   const type = event.type || '';
   console.log(`Square webhook: ${type}`);
 
@@ -14142,10 +14040,66 @@ app.post('/api/square/webhook', express.raw({ type: 'application/json' }), async
     }
   }
 
-  // payment.completed — payment succeeded, ensure active
-  if (type === 'payment.completed') {
-    const payment  = event.data?.object?.payment;
+  // payment.updated — Knox one-time purchase (Square fires this when status → COMPLETED)
+  if (type === 'payment.updated') {
+    const payment    = event.data?.object?.payment;
+    if (payment?.status !== 'COMPLETED') return;
     const customerId = payment?.customer_id;
+    const orderId    = payment?.order_id;
+
+    // Knox one-time purchase: fetch the order to read metadata
+    if (orderId && dbPool) {
+      try {
+        const orderData = await squareGet('/orders/' + orderId);
+        const meta = orderData?.order?.metadata || {};
+        if (meta.type === 'knox') {
+          const qtyNum = Math.min(parseInt(meta.qty) || 1, 10);
+          const title  = meta.title  || 'Untitled';
+          const author = meta.author || null;
+          const email  = meta.email  || payment?.buyer_email_address || '';
+          const codes  = [];
+          for (let i = 0; i < qtyNum; i++) {
+            let minted = false;
+            for (let attempt = 0; attempt < 5 && !minted; attempt++) {
+              try {
+                const { rows } = await dbPool.query(`SELECT COALESCE(MAX(seq),0)+1 AS next FROM knox_registry`);
+                const seq  = rows[0].next;
+                const code = 'KNOX-' + String(seq).padStart(4, '0');
+                await dbPool.query(
+                  `INSERT INTO knox_registry (code, seq, title, author, is_public) VALUES ($1,$2,$3,$4,TRUE)`,
+                  [code, seq, title, author]
+                );
+                codes.push(code);
+                minted = true;
+              } catch { /* unique collision — retry */ }
+            }
+          }
+          await dbPool.query(
+            `INSERT INTO knox_sales (stripe_session_id, qty, title, author, email, knox_codes, status)
+             VALUES ($1,$2,$3,$4,$5,$6,'completed') ON CONFLICT (stripe_session_id) DO NOTHING`,
+            [payment.id, qtyNum, title, author, email, JSON.stringify(codes)]
+          ).catch(() => {});
+          console.log(`Knox (Square): minted ${codes.join(', ')} for ${email || 'unknown'}`);
+          if (email && emailConfigured()) {
+            const codeList  = codes.length ? codes.join(', ') : '(check Knox registry)';
+            const lookupUrl = codes.length ? `${APP_URL}/k/${encodeURIComponent(codes[0])}` : APP_URL;
+            sendNotification(email,
+              'Your Knox Registry Number' + (codes.length !== 1 ? 's' : ''),
+              `Hi${author ? ' ' + author : ''},\n\nYour Knox registration is confirmed.\n\nBook: ${title}\nKnox number${codes.length !== 1 ? 's' : ''}: ${codeList}\n\nView your barcode at: ${lookupUrl}\n\nThanks for registering with Brantvale!\n\n— Brantvale`
+            ).catch(() => {});
+          }
+          sendNotification(NOTIFY_EMAIL,
+            `Knox sale: ${qtyNum} number${qtyNum !== 1 ? 's' : ''} — "${title}"`,
+            `Customer: ${email || 'unknown'}\nBook: ${title}\nAuthor: ${author || 'n/a'}\nQty: ${qtyNum}\nCodes: ${codes.join(', ') || 'none minted'}`
+          ).catch(() => {});
+          return;
+        }
+      } catch (e) {
+        console.error('[square/webhook] Knox lookup error:', e.message);
+      }
+    }
+
+    // Subscription payment — mark client active
     if (customerId) {
       await dbPool.query(
         `UPDATE intakeai_clients SET subscription_status='active' WHERE square_customer_id=$1`,
@@ -37634,6 +37588,37 @@ app.post('/api/store/chat', express.json({ limit: '20kb' }), async (req, res) =>
   }
 });
 
+// ── Reading groups sign-up ────────────────────────────────────────────────────
+app.post('/api/reading-group/join', express.json({ limit: '10kb' }), async (req, res) => {
+  const { name, email, child_name, child_age, how } = req.body || {};
+  if (!name || !email) return res.status(400).json({ error: 'Name and email required' });
+  try {
+    await dbPool.query(
+      `INSERT INTO reading_group_signups (name, email, child_name, child_age, how, created_at)
+       VALUES ($1,$2,$3,$4,$5,NOW())`,
+      [name, email, child_name || null, child_age || null, how || null]
+    );
+  } catch (e) {
+    console.error('[reading-group/join]', e.message);
+  }
+  res.json({ ok: true });
+});
+
+app.post('/api/reading-group/author', express.json({ limit: '10kb' }), async (req, res) => {
+  const { name, email, book_title, book_link, note } = req.body || {};
+  if (!name || !email || !book_title) return res.status(400).json({ error: 'Name, email, and book title required' });
+  try {
+    await dbPool.query(
+      `INSERT INTO reading_group_authors (name, email, book_title, book_link, note, created_at)
+       VALUES ($1,$2,$3,$4,$5,NOW())`,
+      [name, email, book_title, book_link || null, note || null]
+    );
+  } catch (e) {
+    console.error('[reading-group/author]', e.message);
+  }
+  res.json({ ok: true });
+});
+
 // ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
 // Try brantvale/max/dist (Railway deployment) then ../max/dist (local dev)
@@ -37650,9 +37635,592 @@ app.get('/m/*', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
 // Max-built business websites
 app.use('/biz', express.static(join(__dirname, 'public', 'biz')));
 
+// Book cover images
+app.use('/covers', express.static(join(__dirname, 'public', 'covers')));
+
 // Square domain verification (Apple Pay via Square) — must be reachable at this exact path
 app.get('/.well-known/apple-developer-merchantid-domain-association', (_req, res) => {
   res.type('text/plain').sendFile(join(__dirname, 'public', 'well-known', 'apple-developer-merchantid-domain-association'));
+});
+
+// ── Reading groups DB tables ───────────────────────────────────────────────────
+async function ensureReadingGroupTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS reading_group_signups (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      child_name TEXT,
+      child_age TEXT,
+      how TEXT,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS reading_group_authors (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      book_title TEXT NOT NULL,
+      book_link TEXT,
+      note TEXT,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
+}
+
+// ── Stripe ────────────────────────────────────────────────────────────────────
+let stripe = null;
+try {
+  if (process.env.STRIPE_SECRET_KEY) {
+    const { default: Stripe } = await import('stripe');
+    stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+    console.log('[stripe] loaded OK');
+  } else {
+    console.warn('[stripe] STRIPE_SECRET_KEY not set — payments disabled');
+  }
+} catch (e) {
+  console.warn('[stripe] failed to load:', e.message);
+}
+
+const STRIPE_PUBLISHABLE_KEY = process.env.STRIPE_PUBLISHABLE_KEY || '';
+const SITE_URL = process.env.SITE_URL || 'https://intakeai-production.up.railway.app';
+
+async function ensureCarePackageTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS bv_care_packages (
+      id BIGSERIAL PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      recipient_name TEXT NOT NULL,
+      recipient_company TEXT NOT NULL,
+      country TEXT,
+      reason TEXT,
+      items JSONB NOT NULL DEFAULT '[]',
+      active BOOLEAN DEFAULT true,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
+}
+
+async function ensureCouponTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS bv_featured_coupons (
+      id BIGSERIAL PRIMARY KEY,
+      brand_name TEXT NOT NULL,
+      description TEXT,
+      coupon_code TEXT NOT NULL,
+      discount_pct INTEGER NOT NULL,
+      min_purchase INTEGER NOT NULL DEFAULT 0,
+      expires_at DATE,
+      active BOOLEAN DEFAULT true,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
+  // Add new columns to existing tables
+  await dbPool.query(`ALTER TABLE bv_featured_coupons ADD COLUMN IF NOT EXISTS click_url TEXT`);
+  await dbPool.query(`ALTER TABLE bv_featured_coupons ADD COLUMN IF NOT EXISTS channel TEXT DEFAULT 'both'`);
+  await dbPool.query(`ALTER TABLE bv_featured_coupons ADD COLUMN IF NOT EXISTS flash_discount_pct INTEGER`);
+  await dbPool.query(`ALTER TABLE bv_featured_coupons ADD COLUMN IF NOT EXISTS flash_expires_at TIMESTAMPTZ`);
+}
+
+async function ensureStripeTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS bv_subscribers (
+      id BIGSERIAL PRIMARY KEY,
+      email TEXT NOT NULL,
+      stripe_customer_id TEXT,
+      stripe_subscription_id TEXT,
+      plan TEXT NOT NULL DEFAULT 'annual',
+      status TEXT NOT NULL DEFAULT 'active',
+      free_year BOOLEAN DEFAULT false,
+      note TEXT,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      expires_at TIMESTAMPTZ
+    );
+  `);
+}
+
+// Stripe checkout — $45/year annual or $15.63/quarter
+app.post('/api/stripe/subscribe', express.json(), async (req, res) => {
+  if (!stripe) return res.status(503).json({ error: 'Payments not configured' });
+  const { email, plan } = req.body || {};
+  if (!email?.trim()) return res.status(400).json({ error: 'email required' });
+  const isQuarterly = plan === 'quarterly';
+  try {
+    const session = await stripe.checkout.sessions.create({
+      mode: 'subscription',
+      customer_email: email.trim(),
+      line_items: [{
+        price_data: {
+          currency: 'usd',
+          product_data: {
+            name: 'Brantvale World News',
+            description: isQuarterly
+              ? 'Quarterly subscription — member deals for each 3-month window. Cancel any time.'
+              : 'Annual subscription — all deals, all year. Best value.',
+          },
+          unit_amount: isQuarterly ? 1563 : 4500,
+          recurring: isQuarterly
+            ? { interval: 'month', interval_count: 3 }
+            : { interval: 'year' },
+        },
+        quantity: 1,
+      }],
+      allow_promotion_codes: true,
+      success_url: `${SITE_URL}/world-news?subscribed=1`,
+      cancel_url: `${SITE_URL}/world-news`,
+      metadata: { source: 'world-news', plan: isQuarterly ? 'quarterly' : 'annual' },
+    });
+    res.json({ url: session.url });
+  } catch (e) {
+    console.error('[stripe/subscribe]', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Stripe portal — let subscriber manage their billing
+app.post('/api/stripe/portal', express.json(), async (req, res) => {
+  if (!stripe) return res.status(503).json({ error: 'Payments not configured' });
+  const { customerId } = req.body || {};
+  if (!customerId) return res.status(400).json({ error: 'customerId required' });
+  try {
+    const session = await stripe.billingPortal.sessions.create({
+      customer: customerId,
+      return_url: `${SITE_URL}/world-news`,
+    });
+    res.json({ url: session.url });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Stripe webhook — handle payment events
+app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  if (!stripe) return res.sendStatus(503);
+  let event;
+  try {
+    event = STRIPE_WEBHOOK_SECRET
+      ? stripe.webhooks.constructEvent(req.body, req.headers['stripe-signature'], STRIPE_WEBHOOK_SECRET)
+      : JSON.parse(req.body);
+  } catch (e) {
+    return res.status(400).send('Webhook signature failed');
+  }
+
+  if (event.type === 'checkout.session.completed') {
+    const s = event.data.object;
+    if (s.mode === 'subscription' && s.customer_email && dbPool) {
+      await dbPool.query(
+        `INSERT INTO bv_subscribers (email, stripe_customer_id, stripe_subscription_id, status)
+         VALUES ($1,$2,$3,'active')
+         ON CONFLICT DO NOTHING`,
+        [s.customer_email, s.customer, s.subscription]
+      );
+    }
+  } else if (event.type === 'customer.subscription.deleted') {
+    const sub = event.data.object;
+    if (dbPool) {
+      await dbPool.query(
+        `UPDATE bv_subscribers SET status='cancelled' WHERE stripe_subscription_id=$1`,
+        [sub.id]
+      );
+    }
+  }
+  res.sendStatus(200);
+});
+
+// Admin: list subscribers
+app.get('/api/stripe/subscribers', async (req, res) => {
+  if (req.query.admin !== (process.env.WORLD_NEWS_ADMIN_KEY || 'brantvale-news-2026')) return res.status(403).json({ error: 'Forbidden' });
+  if (!dbPool) return res.json([]);
+  try {
+    const r = await dbPool.query('SELECT * FROM bv_subscribers ORDER BY created_at DESC');
+    res.json(r.rows);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Admin: add a free-year subscriber manually
+app.post('/api/stripe/subscribers/free', express.json(), async (req, res) => {
+  const { adminKey, email, note } = req.body || {};
+  if (adminKey !== (process.env.WORLD_NEWS_ADMIN_KEY || 'brantvale-news-2026')) return res.status(403).json({ error: 'Forbidden' });
+  if (!email?.trim()) return res.status(400).json({ error: 'email required' });
+  if (!dbPool) return res.json({ ok: true });
+  try {
+    await dbPool.query(
+      `INSERT INTO bv_subscribers (email, plan, status, free_year, note, expires_at)
+       VALUES ($1,'annual','active',true,$2, NOW() + INTERVAL '1 year')`,
+      [email.trim(), note?.trim() || null]
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Public: get publishable key (safe to expose)
+app.get('/api/stripe/config', (_req, res) => {
+  res.json({ publishableKey: STRIPE_PUBLISHABLE_KEY });
+});
+
+// ── World News ────────────────────────────────────────────────────────────────
+const WORLD_NEWS_ADMIN_KEY = process.env.WORLD_NEWS_ADMIN_KEY || 'brantvale-news-2026';
+
+async function ensureWorldNewsTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS world_news_issues (
+      id SERIAL PRIMARY KEY,
+      number INTEGER UNIQUE NOT NULL,
+      date_label TEXT NOT NULL,
+      tagline TEXT NOT NULL DEFAULT 'The paper that runs the other way.',
+      front_page JSONB,
+      spotlight JSONB DEFAULT '[]',
+      student_voices JSONB DEFAULT '[]',
+      community JSONB DEFAULT '[]',
+      inside JSONB DEFAULT '[]',
+      tech JSONB DEFAULT '[]',
+      coupons JSONB DEFAULT '[]',
+      published BOOLEAN DEFAULT false,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      published_at TIMESTAMPTZ
+    );
+  `);
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS world_news_nominations (
+      id BIGSERIAL PRIMARY KEY,
+      nominee_name TEXT NOT NULL,
+      nominee_location TEXT NOT NULL,
+      what_they_did TEXT NOT NULL,
+      nominator_email TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
+  // Seed issue #1 if not already there
+  const existing = await dbPool.query('SELECT id FROM world_news_issues WHERE number = 1');
+  if (existing.rowCount === 0) {
+    await dbPool.query(`
+      INSERT INTO world_news_issues
+        (number, date_label, tagline, front_page, spotlight, student_voices, community, inside, tech, coupons, published, published_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+    `, [
+      1,
+      'November 2026',
+      'The paper that runs the other way.',
+      JSON.stringify({
+        headline: 'Three Communities Turned Empty Lots Into Libraries — And Nobody Paid Attention',
+        deck: 'While every headline chased the noise, residents in Detroit, Memphis, and Fresno quietly converted abandoned land into free reading spaces.',
+        author: 'Brantvale World News',
+        readTime: '4 min read',
+        context: 'This paper exists because the response to hard things — the people who build something anyway — is the story nobody is running.',
+      }),
+      JSON.stringify([
+        { name: 'Marcus Webb', location: 'Birmingham, AL', headline: 'He Rebuilt the Scoreboard at His Old High School. It Took Him Three Years.', desc: "Nobody asked him to. He just remembered what it felt like to look up at a broken thing every game." },
+        { name: 'Dr. Priya Nair', location: 'Houston, TX', headline: 'She Teaches 11th Grade Chemistry and Runs a Free Saturday Tutoring Program', desc: "Fourteen years. Never charged a dollar." },
+      ]),
+      JSON.stringify([
+        { author: 'Jordan M., Age 9 — 3rd Grade, Austin TX', headline: 'My Grandma Makes The Best Food And Here Is Why', preview: 'Every Sunday she makes something different. Last week it was something she called sofrito rice and I ate three plates of it...' },
+        { author: 'Aaliyah T., Age 10 — 4th Grade, Memphis TN', headline: 'What The Library Means To Me', preview: "Some people think libraries are quiet and boring. Those people have never been to my library on a Saturday morning..." },
+      ]),
+      JSON.stringify([
+        { city: 'Chicago, IL', headline: 'Corner Store Owner Has Kept Prices Frozen For Three Years So His Block Can Eat', tag: 'Local Hero' },
+        { city: 'Atlanta, GA', headline: 'The Barbershop That Doubles as a Financial Literacy Classroom Every Tuesday', tag: 'Community' },
+      ]),
+      JSON.stringify([]),
+      JSON.stringify([
+        { headline: 'The Small Lab That Figured Out How to Desalinate Water With Almost No Energy', desc: 'Not a product. Not for sale yet. A result. And it matters.', tag: 'Science' },
+        { headline: 'Teachers Are Using AI to Write IEPs in 20 Minutes Instead of 3 Hours', desc: "The hours they're getting back are going back to students.", tag: 'Education Tech' },
+      ]),
+      JSON.stringify([
+        { id: 1, brand: 'Tide', offer: '$1.50 off any Tide product', mechanic: 'scratch', code: 'BVCACHE-TIDE-01', rarity: 'common', color: '#3b82f6' },
+        { id: 2, brand: "Domino's", offer: 'Free medium pizza', mechanic: 'puzzle', code: 'BVCACHE-DOM-FREE', rarity: 'jackpot', color: '#ef4444', remaining: 50 },
+      ]),
+      true,
+      new Date(),
+    ]);
+  }
+  // Seed issue #2 (blank) if not there
+  const existing2 = await dbPool.query('SELECT id FROM world_news_issues WHERE number = 2');
+  if (existing2.rowCount === 0) {
+    await dbPool.query(`
+      INSERT INTO world_news_issues (number, date_label, tagline, published)
+      VALUES (2, 'December 2026', 'The paper that runs the other way.', false)
+    `);
+  }
+}
+
+// GET all issues (published only for public, all for admin)
+app.get('/api/world-news/issues', async (req, res) => {
+  if (!dbPool) return res.json([]);
+  try {
+    const admin = req.query.admin === WORLD_NEWS_ADMIN_KEY;
+    const q = admin
+      ? 'SELECT * FROM world_news_issues ORDER BY number ASC'
+      : 'SELECT * FROM world_news_issues WHERE published = true ORDER BY number ASC';
+    const { rows } = await dbPool.query(q);
+    res.json(rows.map(r => ({
+      number: r.number,
+      date: r.date_label,
+      tagline: r.tagline,
+      published: r.published,
+      frontPage: r.front_page,
+      spotlight: r.spotlight || [],
+      studentVoices: r.student_voices || [],
+      community: r.community || [],
+      inside: r.inside || [],
+      tech: r.tech || [],
+      coupons: r.coupons || [],
+    })));
+  } catch (e) {
+    console.error('[world-news/issues]', e.message);
+    res.status(500).json({ error: 'DB error' });
+  }
+});
+
+// POST create a new issue (admin only)
+app.post('/api/world-news/issues', express.json({ limit: '500kb' }), async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No DB' });
+  if (req.body.adminKey !== WORLD_NEWS_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
+  const { number, date, tagline, frontPage, spotlight, studentVoices, community, inside, tech, coupons, published } = req.body;
+  if (!number || !date) return res.status(400).json({ error: 'number and date required' });
+  try {
+    await dbPool.query(`
+      INSERT INTO world_news_issues
+        (number, date_label, tagline, front_page, spotlight, student_voices, community, inside, tech, coupons, published, published_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+      ON CONFLICT (number) DO UPDATE SET
+        date_label=$2, tagline=$3, front_page=$4, spotlight=$5, student_voices=$6,
+        community=$7, inside=$8, tech=$9, coupons=$10, published=$11, published_at=$12
+    `, [
+      number, date, tagline || 'The paper that runs the other way.',
+      frontPage ? JSON.stringify(frontPage) : null,
+      JSON.stringify(spotlight || []),
+      JSON.stringify(studentVoices || []),
+      JSON.stringify(community || []),
+      JSON.stringify(inside || []),
+      JSON.stringify(tech || []),
+      JSON.stringify(coupons || []),
+      !!published,
+      published ? new Date() : null,
+    ]);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[world-news/create]', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// PATCH update an issue (admin only)
+app.patch('/api/world-news/issues/:number', express.json({ limit: '500kb' }), async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No DB' });
+  if (req.body.adminKey !== WORLD_NEWS_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
+  const num = parseInt(req.params.number);
+  const { date, tagline, frontPage, spotlight, studentVoices, community, inside, tech, coupons, published } = req.body;
+  try {
+    await dbPool.query(`
+      UPDATE world_news_issues SET
+        date_label = COALESCE($2, date_label),
+        tagline = COALESCE($3, tagline),
+        front_page = COALESCE($4, front_page),
+        spotlight = COALESCE($5, spotlight),
+        student_voices = COALESCE($6, student_voices),
+        community = COALESCE($7, community),
+        inside = COALESCE($8, inside),
+        tech = COALESCE($9, tech),
+        coupons = COALESCE($10, coupons),
+        published = COALESCE($11, published),
+        published_at = CASE WHEN $11 = true AND published = false THEN NOW() ELSE published_at END
+      WHERE number = $1
+    `, [
+      num,
+      date || null, tagline || null,
+      frontPage ? JSON.stringify(frontPage) : null,
+      spotlight ? JSON.stringify(spotlight) : null,
+      studentVoices ? JSON.stringify(studentVoices) : null,
+      community ? JSON.stringify(community) : null,
+      inside ? JSON.stringify(inside) : null,
+      tech ? JSON.stringify(tech) : null,
+      coupons ? JSON.stringify(coupons) : null,
+      published !== undefined ? published : null,
+    ]);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[world-news/update]', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/world-news/nominations', express.json({ limit: '20kb' }), async (req, res) => {
+  const { nomineeName, nomineeLocation, whatTheyDid, nominatorEmail } = req.body || {};
+  if (!nomineeName?.trim() || !nomineeLocation?.trim() || !whatTheyDid?.trim()) {
+    return res.status(400).json({ error: 'nomineeName, nomineeLocation, and whatTheyDid are required' });
+  }
+  if (!dbPool) return res.json({ ok: true, id: null });
+  try {
+    const r = await dbPool.query(
+      `INSERT INTO world_news_nominations (nominee_name, nominee_location, what_they_did, nominator_email)
+       VALUES ($1,$2,$3,$4) RETURNING id`,
+      [nomineeName.trim(), nomineeLocation.trim(), whatTheyDid.trim(), nominatorEmail?.trim() || null]
+    );
+    res.json({ ok: true, id: r.rows[0].id });
+  } catch (e) {
+    console.error('[world-news/nominations]', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get('/api/world-news/nominations', async (req, res) => {
+  if (req.query.admin !== WORLD_NEWS_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
+  if (!dbPool) return res.json([]);
+  try {
+    const r = await dbPool.query('SELECT * FROM world_news_nominations ORDER BY created_at DESC');
+    res.json(r.rows);
+  } catch (e) {
+    console.error('[world-news/nominations/list]', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Advertiser Coupon Deals ───────────────────────────────────────────────────
+
+// Public: get all active featured coupons
+app.get('/api/world-news/coupons', async (_req, res) => {
+  if (!dbPool) return res.json([]);
+  try {
+    const r = await dbPool.query(
+      `SELECT id, brand_name, description, coupon_code, discount_pct, min_purchase, expires_at,
+              click_url, channel, flash_discount_pct, flash_expires_at
+       FROM bv_featured_coupons
+       WHERE active = true AND (expires_at IS NULL OR expires_at >= CURRENT_DATE)
+       ORDER BY flash_expires_at DESC NULLS LAST, discount_pct DESC`
+    );
+    res.json(r.rows);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Admin: add a new featured coupon deal
+app.post('/api/world-news/coupons', express.json(), async (req, res) => {
+  if (req.query.admin !== WORLD_NEWS_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
+  const { brandName, description, couponCode, discountPct, minPurchase, expiresAt } = req.body || {};
+  if (!brandName?.trim() || !couponCode?.trim() || !discountPct) {
+    return res.status(400).json({ error: 'brandName, couponCode, discountPct required' });
+  }
+  if (!dbPool) return res.json({ ok: true });
+  try {
+    const r = await dbPool.query(
+      `INSERT INTO bv_featured_coupons (brand_name, description, coupon_code, discount_pct, min_purchase, expires_at, click_url, channel, flash_discount_pct, flash_expires_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [brandName.trim(), description?.trim() || null, couponCode.trim(), parseInt(discountPct), parseInt(minPurchase) || 0, expiresAt || null,
+       req.body.clickUrl?.trim() || null, req.body.channel || 'both',
+       req.body.flashDiscountPct ? parseInt(req.body.flashDiscountPct) : null,
+       req.body.flashExpiresAt || null]
+    );
+    res.json({ ok: true, id: r.rows[0].id });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Admin: toggle active / deactivate a deal
+app.patch('/api/world-news/coupons/:id', express.json(), async (req, res) => {
+  if (req.query.admin !== WORLD_NEWS_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
+  if (!dbPool) return res.json({ ok: true });
+  try {
+    await dbPool.query(`UPDATE bv_featured_coupons SET active = NOT active WHERE id=$1`, [req.params.id]);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Admin: delete a deal
+app.delete('/api/world-news/coupons/:id', async (req, res) => {
+  if (req.query.admin !== WORLD_NEWS_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
+  if (!dbPool) return res.json({ ok: true });
+  try {
+    await dbPool.query(`DELETE FROM bv_featured_coupons WHERE id=$1`, [req.params.id]);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Care Packages ─────────────────────────────────────────────────────────────
+
+// Public: view a care package by slug
+app.get('/api/care-package/:slug', async (req, res) => {
+  if (!dbPool) return res.status(404).json({ error: 'Not found' });
+  try {
+    const r = await dbPool.query(
+      `SELECT id, slug, recipient_name, recipient_company, country, reason, items, created_at
+       FROM bv_care_packages WHERE slug=$1 AND active=true`,
+      [req.params.slug]
+    );
+    if (!r.rows[0]) return res.status(404).json({ error: 'Not found' });
+    res.json(r.rows[0]);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Admin: list all care packages
+app.get('/api/care-packages', async (req, res) => {
+  if (req.query.admin !== WORLD_NEWS_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
+  if (!dbPool) return res.json([]);
+  try {
+    const r = await dbPool.query('SELECT * FROM bv_care_packages ORDER BY created_at DESC');
+    res.json(r.rows);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Admin: create a care package
+app.post('/api/care-packages', express.json(), async (req, res) => {
+  if (req.query.admin !== WORLD_NEWS_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
+  const { recipientName, recipientCompany, country, reason, items } = req.body || {};
+  if (!recipientName?.trim() || !recipientCompany?.trim()) {
+    return res.status(400).json({ error: 'recipientName and recipientCompany required' });
+  }
+  const slug = recipientCompany.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+    + '-' + Date.now().toString(36);
+  if (!dbPool) return res.json({ ok: true, slug });
+  try {
+    await dbPool.query(
+      `INSERT INTO bv_care_packages (slug, recipient_name, recipient_company, country, reason, items)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [slug, recipientName.trim(), recipientCompany.trim(), country?.trim() || null, reason?.trim() || null, JSON.stringify(items || [])]
+    );
+    res.json({ ok: true, slug });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Admin: update items on a care package
+app.patch('/api/care-packages/:slug', express.json(), async (req, res) => {
+  if (req.query.admin !== WORLD_NEWS_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
+  if (!dbPool) return res.json({ ok: true });
+  const { items, reason, active } = req.body || {};
+  try {
+    const sets = [];
+    const vals = [];
+    if (items !== undefined) { sets.push(`items=$${vals.length+1}`); vals.push(JSON.stringify(items)); }
+    if (reason !== undefined) { sets.push(`reason=$${vals.length+1}`); vals.push(reason); }
+    if (active !== undefined) { sets.push(`active=$${vals.length+1}`); vals.push(active); }
+    if (sets.length) {
+      vals.push(req.params.slug);
+      await dbPool.query(`UPDATE bv_care_packages SET ${sets.join(',')} WHERE slug=$${vals.length}`, vals);
+    }
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 // ── Upload dedup: skip files that have already been uploaded by the same email ─
@@ -38105,6 +38673,11 @@ httpServer.listen(PORT, () => {
     .then(() => ensureIngestCheckTable(dbPool))
     .then(() => ensureJaxKnoxTable(dbPool))
     .then(() => ensureUploadDedupTable())
+    .then(() => ensureReadingGroupTables())
+    .then(() => ensureWorldNewsTables())
+    .then(() => ensureStripeTable())
+    .then(() => ensureCouponTable())
+    .then(() => ensureCarePackageTable())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))

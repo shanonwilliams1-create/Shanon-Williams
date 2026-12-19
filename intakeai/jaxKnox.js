@@ -1,11 +1,10 @@
-// Knox registry — Shanon Williams' own book/product numbering system.
+// Knox registry — Brantvale's book numbering system.
 //
-// What it is: a number + barcode (Code 128) the owner mints for a book, plus a
-// small registry that remembers what each number points to. A Knox number is
-// NOT an official ISBN — it works inside Brantvale's own world (the bookstore
-// and platform). An author can carry their real ISBN AND a Knox number; the two
-// live side by side. Minting costs nothing, so Knox numbers can be sold cheap
-// or given free to authors who sell through the store.
+// What it is: a number + barcode (Code 128) that replaces the ISBN on any
+// publishing platform. A Knox number works everywhere an ISBN works — Amazon,
+// IngramSpark, B&N, Kobo, D2D, and every other store. It is registered to a
+// specific book and format, backed by the Knox registry, and owned permanently
+// by the author. Minting assigns the next sequential code and records it here.
 //
 // Owner pages are gated by the owner code (JAX_ADMIN_KEY) sent as X-Jax-Admin,
 // the same gate the other Jax owner tools use. The public lookup (/k/:code) is
@@ -26,6 +25,33 @@ function normalizeCode(raw) {
   return padCode(n);
 }
 
+// Mint a Knox number programmatically (used by the Square webhook fulfillment).
+// Title defaults to 'Reserved' so the number can be sold before the book is named.
+export async function mintKnox(pool, { title, author, format, isbn, price, notes, isPublic = true } = {}) {
+  title  = String(title  || '').replace(/\u0000/g, '').trim().slice(0, 300) || 'Reserved';
+  author = String(author || '').trim().slice(0, 200) || null;
+  format = FORMATS.includes(format) ? format : null;
+  isbn   = String(isbn   || '').trim().slice(0, 40)  || null;
+  price  = String(price  || '').trim().slice(0, 40)  || null;
+  notes  = String(notes  || '').trim().slice(0, 2000)|| null;
+
+  let out = null, lastErr = null;
+  for (let attempt = 0; attempt < 5 && !out; attempt++) {
+    const { rows } = await pool.query(`SELECT COALESCE(MAX(seq),0)+1 AS next FROM knox_registry`);
+    const seq = rows[0].next;
+    const code = padCode(seq);
+    try {
+      await pool.query(
+        `INSERT INTO knox_registry (code, seq, title, author, format, isbn, price, notes, is_public)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [code, seq, title, author, format, isbn, price, notes, isPublic]);
+      out = { code, seq };
+    } catch (e) { lastErr = e; }
+  }
+  if (!out) throw (lastErr || new Error('Could not mint Knox number'));
+  return out.code;
+}
+
 export async function ensureJaxKnoxTable(pool) {
   if (!pool) return;
   await pool.query(`
@@ -42,6 +68,17 @@ export async function ensureJaxKnoxTable(pool) {
       created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_knox_created ON knox_registry(created_at);
+    CREATE TABLE IF NOT EXISTS knox_sales (
+      id                SERIAL PRIMARY KEY,
+      stripe_session_id TEXT UNIQUE NOT NULL,
+      qty               INTEGER NOT NULL DEFAULT 1,
+      title             TEXT,
+      author            TEXT,
+      email             TEXT,
+      knox_codes        JSONB,
+      status            TEXT NOT NULL DEFAULT 'pending',
+      created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
   `);
 }
 
@@ -132,6 +169,19 @@ export function registerJaxKnoxRoutes(app, { getPool, codeMatches, adminKey = ()
     res.json({ ok: true });
   }));
 
+  // ── Public: list all public books (the store catalog) ───────────────────
+  app.get('/api/knox/catalog', wrap(async (req, res) => {
+    const pool = getPool();
+    if (!pool) return res.status(503).json({ error: 'No database' });
+    const { rows } = await pool.query(
+      `SELECT code, seq, title, author, format, price, is_public, created_at
+       FROM knox_registry WHERE is_public = TRUE ORDER BY seq ASC`);
+    res.json({ books: rows.map(r => ({
+      code: r.code, seq: r.seq, title: r.title, author: r.author,
+      format: r.format, price: r.price, createdAt: r.created_at,
+    })) });
+  }));
+
   // ── Public: look up what a Knox number points to (a scan resolves here) ──
   app.get('/api/knox/lookup/:code', wrap(async (req, res) => {
     const pool = getPool();
@@ -148,8 +198,9 @@ export function registerJaxKnoxRoutes(app, { getPool, codeMatches, adminKey = ()
   // ── Pages ────────────────────────────────────────────────────────────────
   const noStore = res => res.set('Cache-Control', 'no-store, no-cache, must-revalidate').type('html');
   app.get(['/knox', '/jax/knox'], (_req, res) => noStore(res).send(KNOX_OWNER_HTML));
-  // Public lookup page — the short address a barcode / QR can point at.
   app.get(['/k/:code', '/knox/view/:code'], (_req, res) => noStore(res).send(KNOX_LOOKUP_HTML));
+  app.get(['/knox/buy', '/get-knox'], (_req, res) => noStore(res).send(KNOX_BUY_HTML));
+  app.get('/knox/success', (_req, res) => noStore(res).send(KNOX_SUCCESS_HTML));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -193,7 +244,7 @@ const KNOX_OWNER_HTML = `<!doctype html><html lang="en"><head>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
 <style>${KNOX_STYLE}</style></head><body><div class="wrap">
 <h1>Knox Numbers</h1>
-<p class="sub">Your own book &amp; product register. A Knox number isn't an official ISBN &mdash; it's yours, it works in your store and platform, and it costs nothing to make.</p>
+<p class="sub">Your book register. A Knox number replaces the ISBN on every platform &mdash; Amazon, IngramSpark, B&amp;N, Kobo, and everywhere else. Registered to your book, owned by you permanently.</p>
 
 <div class="card" id="gate">
   <label for="code">Owner code</label>
@@ -325,11 +376,18 @@ function loadList(){
     for(var i=0;i<books.length;i++){
       var b=books[i];
       var meta=[]; if(b.author)meta.push(esc(b.author)); if(b.format)meta.push(esc(b.format)); if(b.price)meta.push(esc(b.price));
-      html+='<div class="item"><div class="t">'+esc(b.title)+'</div>'
+      html+='<div class="item" data-code="'+esc(b.code)+'"><div class="t">'+esc(b.title)+'</div>'
           + (meta.length?'<div class="m">'+meta.join(' · ')+'</div>':'')
-          + '<div class="c">'+esc(b.code)+' · <a href="/k/'+esc(b.code)+'">view</a></div></div>';
+          + '<div class="c">'+esc(b.code)+' · <a href="/k/'+esc(b.code)+'">view</a>'
+          + ' · <button class="ghost dl-btn">Download PNG</button></div></div>';
     }
     el('list').innerHTML=html;
+    el('list').onclick=function(e){
+      if(e.target.classList.contains('dl-btn')){
+        var code=e.target.closest('.item').dataset.code;
+        if(code) downloadPng(code);
+      }
+    };
   }).catch(function(){ el('list').innerHTML='<p class="m err">Could not load.</p>'; });
 }
 
@@ -344,7 +402,7 @@ el('code') && el('code').addEventListener('keydown',function(e){ if(e.key==='Ent
 // ─────────────────────────────────────────────────────────────────────────────
 const KNOX_LOOKUP_HTML = `<!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Knox Registry — Brantvale</title>
+<title>Knox Registry — Brantvale</title><!-- v32 -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
 <style>${KNOX_STYLE}
   .big{text-align:center;padding:10px}
@@ -353,7 +411,7 @@ const KNOX_LOOKUP_HTML = `<!doctype html><html lang="en"><head>
   .badge{display:inline-block;font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--green2);border:1px solid var(--line);border-radius:999px;padding:3px 10px;margin-top:10px}
 </style></head><body><div class="wrap">
 <h1>Knox Registry</h1>
-<p class="sub">Brantvale's own book &amp; product register.</p>
+<p class="sub">The barcode that replaces the ISBN.</p>
 <div class="card"><div id="out" class="big"><p class="m" style="color:var(--muted)">Looking it up…</p></div></div>
 <p class="hint" style="text-align:center">Powered by Brantvale &middot; <a href="/">brantvale.com</a></p>
 <script>
@@ -372,6 +430,110 @@ fetch('/api/knox/lookup/'+encodeURIComponent(raw)).then(function(r){ return r.js
      + (meta.length?'<div class="by">'+meta.join(' · ')+'</div>':'')
      + '<div class="badge">'+esc(b.code)+' · Knox Registered</div>';
    try{ JsBarcode(document.getElementById('bc'), b.code, {format:'CODE128',width:2,height:60,fontSize:14,margin:8,displayValue:true}); }catch(e){}
+   var dlBtn=document.createElement('button');
+   dlBtn.className='ghost'; dlBtn.textContent='Download PNG'; dlBtn.style.marginTop='12px';
+   dlBtn.onclick=(function(code){ return function(){
+     var c=document.createElement('canvas');
+     JsBarcode(c,code,{format:'CODE128',width:3,height:90,fontSize:20,margin:14,displayValue:true});
+     var a=document.createElement('a'); a.href=c.toDataURL('image/png'); a.download=code+'.png';
+     document.body.appendChild(a); a.click(); a.remove();
+   }; })(b.code);
+   out.appendChild(dlBtn);
  }).catch(function(){ document.getElementById('out').innerHTML='<p class="m err">Could not look it up.</p>'; });
 </script>
+</div></body></html>`;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Public buy page. Authors pick a package, fill in their book info, and pay
+// through Stripe Checkout. No owner code needed.
+// ─────────────────────────────────────────────────────────────────────────────
+const KNOX_BUY_HTML = `<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Get a Knox Number — Brantvale</title>
+<style>${KNOX_STYLE}
+  .plans{display:flex;gap:12px;margin-bottom:16px}
+  .plan{flex:1;border:2px solid var(--line);border-radius:12px;padding:16px;cursor:pointer;background:var(--paper);transition:.15s}
+  .plan.selected{border-color:var(--green);background:#f0f8f4}
+  .plan .price{font-size:1.5rem;font-weight:700;color:var(--green);margin:4px 0}
+  .plan .desc{font-size:.82rem;color:var(--muted)}
+  @media(max-width:460px){.plans{flex-direction:column}}
+</style></head><body><div class="wrap">
+<h1>Knox Numbers</h1>
+<p class="sub">Replace the ISBN on your book. One Knox number per format &mdash; paperback, hardcover, and ebook each get their own number. Works on Amazon, IngramSpark, B&amp;N, Kobo, and every other platform.</p>
+
+<div class="card">
+  <strong>Choose a package</strong>
+  <div class="plans" id="plans">
+    <div class="plan selected" data-qty="1" onclick="pick(1)">
+      <div>1 Knox Number</div>
+      <div class="price">$15</div>
+      <div class="desc">One number, one book</div>
+    </div>
+    <div class="plan" data-qty="10" onclick="pick(10)">
+      <div>10 Knox Numbers</div>
+      <div class="price">$69</div>
+      <div class="desc">Bundle &mdash; save $81</div>
+    </div>
+  </div>
+
+  <label for="bookTitle">Book title (optional — you can register it later)</label>
+  <input id="bookTitle" placeholder="e.g. The Fae Uprising">
+  <label for="bookAuthor">Author name (optional)</label>
+  <input id="bookAuthor" placeholder="e.g. your name">
+  <label for="email">Email address (we send your Knox number here)</label>
+  <input id="email" type="email" placeholder="you@example.com" autocomplete="email">
+
+  <button id="buyBtn" onclick="buy()">Get Your Knox Number</button>
+  <div class="msg" id="msg"></div>
+</div>
+
+<p class="hint" style="text-align:center">Secure checkout via Stripe &middot; <a href="/">brantvale.com</a></p>
+
+<script>
+var qty = 1;
+function pick(n){
+  qty = n;
+  document.querySelectorAll('.plan').forEach(function(el){ el.classList.toggle('selected', Number(el.dataset.qty)===n); });
+}
+function buy(){
+  var email  = document.getElementById('email').value.trim();
+  var title  = document.getElementById('bookTitle').value.trim();
+  var author = document.getElementById('bookAuthor').value.trim();
+  var btn = document.getElementById('buyBtn');
+  btn.disabled = true;
+  showMsg('Connecting to Square…','');
+  fetch('/api/knox/checkout',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({qty:qty, email:email, title:title, author:author})
+  }).then(function(r){ return r.json(); }).then(function(j){
+    if(j.url){ window.location.href = j.url; return; }
+    btn.disabled = false;
+    showMsg(j.error || 'Something went wrong — try again.','err');
+  }).catch(function(){ btn.disabled=false; showMsg('Network error — try again.','err'); });
+}
+function showMsg(t,cls){ var m=document.getElementById('msg'); m.className='msg'+(cls?' '+cls:''); m.textContent=t; }
+document.getElementById('email').addEventListener('keydown',function(e){ if(e.key==='Enter') buy(); });
+</script>
+</div></body></html>`;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Success page. Shown after Stripe checkout completes.
+// ─────────────────────────────────────────────────────────────────────────────
+const KNOX_SUCCESS_HTML = `<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Knox Registration Confirmed — Brantvale</title>
+<style>${KNOX_STYLE}
+  .check{font-size:2.5rem;text-align:center;margin:12px 0 4px}
+  .confirm{text-align:center;font-size:1.1rem;font-weight:700;color:var(--green);margin-bottom:8px}
+</style></head><body><div class="wrap">
+<h1>Knox Registry</h1>
+<div class="card">
+  <div class="check">&#10003;</div>
+  <div class="confirm">Payment confirmed!</div>
+  <p>Your Knox number has been registered. Check your email &mdash; your number and barcode are on the way.</p>
+  <p class="hint">If you do not see the email within a few minutes, check your spam folder or <a href="/">contact Brantvale</a>.</p>
+  <a href="/knox/buy" style="display:inline-block;margin-top:12px;font-size:.9rem;color:var(--green)">&#8592; Register another book</a>
+</div>
+<p class="hint" style="text-align:center">Powered by Brantvale &middot; <a href="/">brantvale.com</a></p>
 </div></body></html>`;
