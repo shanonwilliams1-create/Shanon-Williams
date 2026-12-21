@@ -8,6 +8,10 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://www.brantvale.com/api/jax",
+        "EXPO_PUBLIC_JAX_KEY": "bvjax-2026-ingest"
       }
     },
     "preview": {
@@ -17,8 +21,17 @@
         "buildType": "apk"
       },
       "autoIncrement": true,
-      "channel": "preview"
+      "channel": "preview",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://www.brantvale.com/api/jax",
+        "EXPO_PUBLIC_JAX_KEY": "bvjax-2026-ingest"
+      }
     },
-    "production": {}
+    "production": {
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://www.brantvale.com/api/jax",
+        "EXPO_PUBLIC_JAX_KEY": "bvjax-2026-ingest"
+      }
+    }
   }
 }
