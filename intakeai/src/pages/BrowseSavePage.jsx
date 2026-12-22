@@ -150,7 +150,7 @@ export default function BrowseSavePage() {
 
       {/* Hero */}
       <section className="px-5 pt-14 pb-10 text-center max-w-2xl mx-auto">
-        <p className="text-xs font-bold tracking-widest text-violet-300 uppercase mb-3">Brantvale House Covers & More</p>
+        <p className="text-xs font-bold tracking-widest text-violet-300 uppercase mb-3">Brantvale · House Covers & More</p>
         <h1 className="text-4xl sm:text-5xl font-black text-white leading-tight mb-4">
           Browse & Save
         </h1>
@@ -229,7 +229,7 @@ export default function BrowseSavePage() {
       {/* Footer */}
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <span className="font-bold text-white text-sm">Brantvale House Covers & More</span>
+          <span className="font-bold text-white text-sm">Brantvale</span>
           <p className="text-xs text-gray-300">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-300">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>

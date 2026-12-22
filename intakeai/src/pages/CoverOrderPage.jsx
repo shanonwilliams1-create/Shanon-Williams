@@ -230,7 +230,7 @@ function RushPanel({ rush, setRush, form }) {
       <div className="grid grid-cols-3 gap-2">
         <a href={`tel:${RUSH_PHONE}`} className="flex flex-col items-center justify-center py-3 rounded-xl bg-white text-red-700 font-black text-sm">📞 Call</a>
         <a href={`sms:${RUSH_PHONE}?&body=${smsBody}`} className="flex flex-col items-center justify-center py-3 rounded-xl bg-white text-red-700 font-black text-sm">💬 Text</a>
-        <a href={`mailto:${RUSH_EMAIL}?subject=${mailSubject}`} className="flex flex-col items-center justify-center py-3 rounded-xl bg-white text-red-700 font-black text-sm">✉️ Email</a>
+        <button onClick={() => { navigator.clipboard.writeText(RUSH_EMAIL); }} className="flex flex-col items-center justify-center py-3 rounded-xl bg-white text-red-700 font-black text-sm w-full">✉️ Copy Email</button>
       </div>
       <p className="text-xs text-red-300 text-center">{RUSH_PHONE_DISPLAY} · {RUSH_EMAIL} · Your order below will be marked RUSH.</p>
     </div>
@@ -274,6 +274,8 @@ export default function CoverOrderPage() {
   const [rush, setRush] = useState(false);
   const [sectionNotes, setSectionNotes] = useState({});
   function updateNote(key, val) { setSectionNotes(prev => ({ ...prev, [key]: val })); }
+  const [addKnox, setAddKnox] = useState(0); // 0 = none, 1 = $15, 10 = $69
+  const [knoxRedirecting, setKnoxRedirecting] = useState(false);
 
   // Check for checker reward and game reward saved in localStorage
   useEffect(() => {
@@ -382,6 +384,7 @@ export default function CoverOrderPage() {
       data.append('discountPercent', (discountRate * 100).toFixed(0) + '%');
       data.append('discountAmount', discountAmount.toFixed(2));
       data.append('orderTotal', orderTotal.toFixed(2));
+      if (addKnox > 0) data.append('knoxAddon', addKnox === 10 ? '10 Knox numbers ($69 — paid via Square)' : '1 Knox number ($15 — paid via Square)');
       if (orderType === 'premade') {
         const selectedAddons = PREMADE_ADDONS.filter(a => addons[a.id]).map(a => a.label);
         data.append('addons', selectedAddons.join(', '));
@@ -425,6 +428,36 @@ export default function CoverOrderPage() {
             If you have questions in the meantime, email us at{' '}
             <a href="mailto:hello@brantvale.com" className="text-violet-300 hover:underline">hello@brantvale.com</a>.
           </p>
+          {addKnox > 0 && (
+            <div className="mb-6 p-5 rounded-2xl text-left" style={{ background: '#0f2a28', border: '1px solid #2F6158' }}>
+              <p className="text-sm font-bold mb-1" style={{ color: '#9BC4BE' }}>One more step — Knox registration</p>
+              <p className="text-xs mb-4" style={{ color: '#6C756F' }}>
+                You added {addKnox === 10 ? '10 Knox numbers ($69)' : '1 Knox number ($15)'} to your order.
+                Complete the payment through Stripe to lock in your number.
+              </p>
+              <button
+                type="button"
+                disabled={knoxRedirecting}
+                onClick={async () => {
+                  setKnoxRedirecting(true);
+                  try {
+                    const r = await fetch('/api/knox/checkout', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ qty: addKnox, email: form.email }),
+                    });
+                    const j = await r.json();
+                    if (j.url) { window.location.href = j.url; return; }
+                  } catch {}
+                  setKnoxRedirecting(false);
+                }}
+                className="w-full py-3 rounded-xl font-black text-sm transition-opacity"
+                style={{ background: '#103D3A', color: '#EDE6D7', opacity: knoxRedirecting ? 0.6 : 1 }}
+              >
+                {knoxRedirecting ? 'Redirecting…' : `Pay for Knox Number${addKnox === 10 ? 's' : ''} →`}
+              </button>
+            </div>
+          )}
           <a href="/house-covers"
              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm text-gray-950 mb-5"
              style={{ background: VIOLET }}>
@@ -467,7 +500,7 @@ export default function CoverOrderPage() {
              style={{ background: 'radial-gradient(ellipse at center top, rgba(139,92,246,0.08) 0%, transparent 60%)' }} />
         <div className="relative max-w-2xl mx-auto">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-violet-950/80 border border-violet-800/50 text-violet-300 text-xs font-semibold tracking-wide mb-6">
-            📚 BrantVale HOUSE COVERS & MORE
+            📚 Brantvale · House Covers & More
           </div>
           <h1 className="text-4xl sm:text-5xl font-black leading-tight mb-4">
             Start Your <span style={{ color: VIOLET }}>Cover Order</span>
@@ -590,6 +623,33 @@ export default function CoverOrderPage() {
           </FormSection>
         )}
 
+        {/* Knox Number Add-On */}
+        {orderType && orderType !== 'handpainted' && (
+          <FormSection title="Knox Number — Optional">
+            <p className="text-sm text-gray-300 -mt-3">Give your book its own permanent barcode ID on the Brantvale platform — no ISBN needed. Just pick a package and pay via Stripe after you submit.</p>
+            <div className="grid sm:grid-cols-3 gap-3">
+              {[
+                { qty: 0,  label: 'No Knox', price: null,  desc: 'Skip for now' },
+                { qty: 1,  label: '1 Number', price: 15,   desc: 'One book, one ID' },
+                { qty: 10, label: '10 Numbers', price: 69, desc: 'Bundle — save $81' },
+              ].map(opt => (
+                <button key={opt.qty} type="button" onClick={() => setAddKnox(opt.qty)}
+                  className={`text-left p-3 rounded-xl border-2 transition-colors ${
+                    addKnox === opt.qty
+                      ? 'border-violet-500 bg-violet-950/40'
+                      : 'border-white/10 bg-gray-800/50 hover:border-white/20'
+                  }`}>
+                  <p className="font-bold text-white text-sm">{opt.label}</p>
+                  {opt.price != null
+                    ? <p className="font-black text-violet-300 text-sm mt-0.5">${opt.price}</p>
+                    : <p className="text-gray-400 text-xs mt-0.5">Free</p>}
+                  <p className="text-xs text-gray-300 mt-0.5 leading-snug">{opt.desc}</p>
+                </button>
+              ))}
+            </div>
+          </FormSection>
+        )}
+
         {/* Hand-painted quote panel */}
         {orderType === 'handpainted' && (
           <div className="bg-gray-900 border border-amber-800/40 rounded-2xl p-6">
@@ -637,6 +697,12 @@ export default function CoverOrderPage() {
                   <span className="text-white font-semibold">+${f.price.toFixed(2)}</span>
                 </div>
               ))}
+              {addKnox > 0 && (
+                <div className="flex justify-between text-sm pt-1">
+                  <span className="text-gray-200">Knox Number{addKnox === 10 ? 's (×10)' : ''} <span className="text-xs text-gray-400">via Square</span></span>
+                  <span className="text-white font-semibold">${addKnox === 10 ? '69.00' : '15.00'}</span>
+                </div>
+              )}
             </div>
             {/* Checker reward badge */}
             {checkerDiscount && (
@@ -1066,10 +1132,12 @@ export default function CoverOrderPage() {
                  className="flex-1 text-center py-2.5 rounded-lg bg-violet-900/50 border border-violet-700/40 text-violet-200 text-xs font-bold hover:bg-violet-900/70 transition-colors">
                 📞 Call or Text — (512) 676-8893
               </a>
-              <a href="mailto:hello@brantvale.com"
-                 className="flex-1 text-center py-2.5 rounded-lg bg-gray-800 border border-white/10 text-gray-200 text-xs font-bold hover:bg-gray-700 transition-colors">
+              <button
+                 onClick={() => { navigator.clipboard.writeText('hello@brantvale.com'); const b = document.getElementById('copy-email-btn'); if(b){ b.textContent='✅ Copied!'; setTimeout(()=>{ b.textContent='✉️ hello@brantvale.com'; },2000); } }}
+                 id="copy-email-btn"
+                 className="flex-1 text-center py-2.5 rounded-lg bg-gray-800 border border-white/10 text-gray-200 text-xs font-bold hover:bg-gray-700 transition-colors cursor-pointer">
                 ✉️ hello@brantvale.com
-              </a>
+              </button>
             </div>
           </div>
         </div>
@@ -1078,7 +1146,7 @@ export default function CoverOrderPage() {
       {/* Footer */}
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-4xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <span className="font-bold text-white text-sm">BrantVale House Covers & More</span>
+          <span className="font-bold text-white text-sm">Brantvale</span>
           <p className="text-xs text-gray-300">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-300">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>

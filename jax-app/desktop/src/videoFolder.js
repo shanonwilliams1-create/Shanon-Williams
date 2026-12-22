@@ -27,6 +27,7 @@ let busy = false;
 let timer = null;
 const lastSize = new Map(); // name -> size seen on the previous scan
 let lastResult = null; // { at, sent, failed }
+const manualFiles = new Set(); // basenames of files the user explicitly picked (not library)
 
 // iCloud for Windows puts iCloud Drive at %USERPROFILE%\iCloudDrive.
 function defaultDir() {
@@ -161,6 +162,7 @@ async function scan() {
   if (busy || !active()) return;
   busy = true;
   let sent = 0, failed = 0;
+  let manualSent = 0, manualFailed = 0;
   try {
     const dir = folder();
     const now = Date.now();
@@ -176,13 +178,16 @@ async function scan() {
       const prev = lastSize.get(name);
       lastSize.set(name, st.size);
       if (!st.size || prev !== st.size || now - st.mtimeMs < SETTLE_MS) continue;
+      const isManual = manualFiles.has(name);
       try {
         if (IMAGE_EXT.has(ext)) await takeInImage(file); else await takeIn(file);
         sent++;
+        if (isManual) { manualSent++; manualFiles.delete(name); }
         if (!moveTo(file, 'Sent')) store.markVideoImported(`${name}|${st.size}`);
       } catch (e) {
         console.error('[jax] video import failed', name, e.message);
         failed++;
+        if (isManual) { manualFailed++; manualFiles.delete(name); }
         moveTo(file, 'Not sent');
       }
       lastSize.delete(name);
@@ -198,7 +203,12 @@ async function scan() {
 
   if (sent || failed) {
     lastResult = { at: Date.now(), sent, failed, libRemaining: lib.remaining };
-    tell(sent, failed, lib.remaining);
+    // Show a specific result for files the user explicitly picked.
+    if (manualSent || manualFailed) tellManual(manualSent, manualFailed);
+    // Show background/library result separately (excludes the user's own files).
+    const bgSent = sent - manualSent;
+    const bgFailed = failed - manualFailed;
+    if (bgSent || bgFailed || lib.remaining) tell(bgSent, bgFailed, lib.remaining);
     void media.uploadMedia().catch(() => {});
     opts.onChange();
   } else if (lib.remaining) {
@@ -277,12 +287,27 @@ function tell(sent, failed, libRemaining = 0) {
   if (parts.length) new Notification({ title: 'Brantvale Jax', body: parts.join(' ') }).show();
 }
 
+function tellManual(sent, failed) {
+  if (!Notification.isSupported()) return;
+  let body;
+  const total = sent + failed;
+  if (sent && failed) body = `${sent} of your ${total} file${total === 1 ? '' : 's'} sent — ${failed} couldn't be read (moved to "Not sent").`;
+  else if (sent) body = `Your ${sent} file${sent === 1 ? '' : 's'}: all sent ✓ — the AI will check ${sent === 1 ? 'it' : 'them'} next.`;
+  else body = `Your ${failed} file${failed === 1 ? '' : 's'} couldn't be read — moved to "Not sent".`;
+  new Notification({ title: 'Brantvale Jax', body }).show();
+}
+
 // Tray: pick videos from anywhere; they are copied into the folder and sent.
 async function addVideos() {
   const { canceled, filePaths } = await dialog.showOpenDialog({
     title: 'Add photos or videos to Jax',
     properties: ['openFile', 'multiSelections'],
-    filters: [{ name: 'Photos & videos', extensions: ['jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'mp4', 'mov', 'm4v'] }],
+    filters: [
+      { name: 'All photos & videos', extensions: ['jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'mp4', 'mov', 'm4v'] },
+      { name: 'Phone photos (iPhone / HEIC)', extensions: ['heic', 'heif'] },
+      { name: 'Computer photos (JPG, PNG)', extensions: ['jpg', 'jpeg', 'png', 'webp'] },
+      { name: 'Videos (MP4, MOV)', extensions: ['mp4', 'mov', 'm4v'] },
+    ],
   });
   if (canceled || !filePaths.length) return;
   const dir = folder();
@@ -291,8 +316,17 @@ async function addVideos() {
     if (fs.existsSync(target)) { const { name, ext } = path.parse(f); target = path.join(dir, `${name} (${Date.now()})${ext}`); }
     fs.copyFileSync(f, target);
     // Copied by us, so it is complete: mark its size as already seen.
-    lastSize.set(path.basename(target), fs.statSync(target).size);
+    const base = path.basename(target);
+    lastSize.set(base, fs.statSync(target).size);
     fs.utimesSync(target, new Date(), new Date(Date.now() - SETTLE_MS - 1000));
+    manualFiles.add(base);
+  }
+  // Immediate confirmation so you don't have to wonder if anything happened.
+  if (Notification.isSupported()) {
+    const photos = filePaths.filter((f) => IMAGE_EXT.has(path.extname(f).toLowerCase())).length;
+    const videos = filePaths.length - photos;
+    const what = [photos && `${photos} photo${photos > 1 ? 's' : ''}`, videos && `${videos} video${videos > 1 ? 's' : ''}`].filter(Boolean).join(' and ');
+    new Notification({ title: 'Brantvale Jax', body: `${what} added — checking now…` }).show();
   }
   void scan();
 }

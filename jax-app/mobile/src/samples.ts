@@ -51,6 +51,8 @@ export const queueMedia = (item: MediaItem) =>
     await AsyncStorage.setItem(KEYS.media, JSON.stringify(all));
   });
 
+export const getQueuedSamples = async (): Promise<Sample[]> => read<Sample>(KEYS.samples);
+
 export const pendingCounts = async () => ({
   samples: (await read<Sample>(KEYS.samples)).length,
   media: (await read<MediaItem>(KEYS.media)).length,
@@ -159,6 +161,25 @@ export async function uploadTrips(): Promise<number> {
   if (!res.ok) throw new Error('Trip upload failed: ' + res.status);
   for (const t of trips) deleteTrip(t.id);
   return trips.length;
+}
+
+export async function syncObservations(): Promise<number> {
+  if (!API_BASE) return 0;
+  const { getQueuedObservations, removeObservations } = await import('./agents');
+  let sent = 0;
+  while (true) {
+    const batch = (await getQueuedObservations()).slice(0, 200);
+    if (!batch.length) break;
+    const res = await fetch(`${API_BASE}/observations`, {
+      method: 'POST',
+      headers: await headers({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ observations: batch }),
+    });
+    if (!res.ok) throw new Error(`Observations sync failed: ${res.status}`);
+    await removeObservations(new Set(batch.map(o => o.id)));
+    sent += batch.length;
+  }
+  return sent;
 }
 
 export async function clearSamplesAndMedia(): Promise<void> {

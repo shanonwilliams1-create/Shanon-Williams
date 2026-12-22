@@ -2,7 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 
 const ROOMS = [
-  { icon: '🏠', name: 'The BrantVale House', desc: 'Reading rooms. Five books. One group. Weekly sessions.', status: 'coming' },
+  { icon: '🏠', name: 'The BrantVale House', desc: 'Reading rooms. Five books. One group. Weekly sessions.', status: 'live', path: '/reading-groups' },
   { icon: '📰', name: 'World News', desc: 'Stories, announcements, and what\'s happening in the House.', status: 'coming' },
   { icon: '🎵', name: 'Music Room', desc: 'Weekly group sessions, real instruments, real instruction.', status: 'live', path: '/music-room' },
   { icon: '📚', name: 'Tutoring', desc: 'One-on-one academic support. Paid service. Professional tutors.', status: 'live', path: '/tutoring' },

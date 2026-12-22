@@ -1,0 +1,20 @@
+# Exclude everything except the intakeai service
+.github/
+analytics/
+backend/
+frontend/
+jax-app/
+max/
+max-extractor/
+notes/
+scraping/
+stepguide/
+sticker-drop/
+intakeai/node_modules/
+intakeai/dist/
+intakeai/covers/
+intakeai/public/covers/
+intakeai/redteam/
+*.pdf
+*.log
+fix_indent.py

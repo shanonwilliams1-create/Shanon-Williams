@@ -88,7 +88,7 @@ export const s = StyleSheet.create({
   buttonTextSecondary: { color: colors.text },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
   box: { width: 26, height: 26, borderRadius: 6, borderWidth: 2, borderColor: '#94a3b8', alignItems: 'center', justifyContent: 'center' },
-  boxOn: { backgroundColor: colors.blue, borderColor: colors.blue },
+  boxOn: { backgroundColor: colors.green, borderColor: colors.green },
   tick: { color: '#fff', fontWeight: '800', fontSize: 16 },
   checkLabel: { flex: 1, fontSize: 15, color: colors.text },
   notice: { backgroundColor: colors.warnBg, borderRadius: 10, padding: 12, color: colors.warnText, fontWeight: '700', fontSize: 15 },

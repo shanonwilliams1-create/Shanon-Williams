@@ -12,10 +12,10 @@ const DEPARTMENTS = [
   {
     group: 'Community',
     items: [
-      { icon: '🏠', name: 'The BrantVale House', desc: 'Reading rooms where kids gather, name their group, and belong to something real. Five books. One group. Weekly sessions.', path: '/dashboard/groups', status: 'live' },
+      { icon: '🏠', name: 'The BrantVale House', desc: 'Reading rooms where kids gather, name their group, and belong to something real. Five books. One group. Weekly sessions.', path: '/reading-groups', status: 'live' },
       { icon: '🎟️', name: 'Membership', desc: '$25 a year to join the House. Access to the groups, the rooms, and the community. Spend $100 in the store and you\'re in automatically.', path: '/membership', status: 'live' },
-      { icon: '📰', name: 'BrantVale World News', desc: 'A newsroom built for the community — stories, announcements, author features, and what\'s happening in the House.', path: '/dashboard/world-news', status: 'live' },
-      { icon: '🎬', name: 'Book Trailers', desc: 'Video trailers for every book in the BrantVale series. Kids see the story before they open the page.', path: '/dashboard/video-trailers', status: 'live' },
+      { icon: '📰', name: 'BrantVale World News', desc: 'A newsroom built for the community — stories, announcements, author features, and what\'s happening in the House.', path: '/world-news', status: 'coming' },
+      { icon: '🎬', name: 'Book Trailers', desc: 'Video trailers for every book in the BrantVale series. Kids see the story before they open the page.', path: '/book-trailers', status: 'live' },
       { icon: '🏆', name: 'Reading Rewards', desc: 'Read 5 books, pass the quiz, earn a reward. Every 8-year-old in America. Nobody left out.', path: '/dashboard/reading-rewards', status: 'coming' },
       { icon: '📖', name: 'Books & Store', desc: '19 books on Amazon KDP and growing. Stories built for young readers who have never been spoken to honestly.', path: '/dashboard/books', status: 'coming' },
     ],
@@ -23,7 +23,7 @@ const DEPARTMENTS = [
   {
     group: 'The Rooms',
     items: [
-      { icon: '🎵', name: 'Music Room', desc: 'Weekly group sessions, real instruments, real instruction.', path: '/dashboard/music-room', status: 'coming' },
+      { icon: '🎵', name: 'Music Room', desc: 'Weekly group sessions, real instruments, real instruction.', path: '/music-room', status: 'live' },
       { icon: '🏺', name: 'Latin Room', desc: 'Latin language instruction. BrantVale absorbs the cost on this one.', path: '/dashboard/latin-room', status: 'coming' },
       { icon: '✍️', name: 'Poetry Room', desc: 'Write it. Read it. Own it. Poetry for every voice, every background.', path: '/dashboard/poetry-room', status: 'coming' },
       { icon: '🤟', name: 'Sign Language Room', desc: 'ASL with Tanya Williams. Professional instruction, paid service.', path: '/dashboard/sign-language', status: 'coming' },
@@ -33,7 +33,7 @@ const DEPARTMENTS = [
     group: 'Services',
     items: [
       { icon: '🎨', name: 'Book Covers & More', desc: 'Professional book cover design and formatting for independent authors. This is how BrantVale started.', path: '/house-covers', status: 'live' },
-      { icon: '📚', name: 'Tutoring', desc: 'One-on-one academic support. Professional tutors, paid service — tutors are never asked to volunteer.', path: '/dashboard/tutoring', status: 'coming' },
+      { icon: '📚', name: 'Tutoring', desc: 'One-on-one academic support. Professional tutors, paid service — tutors are never asked to volunteer.', path: '/tutoring', status: 'live' },
     ],
   },
   {
@@ -215,9 +215,12 @@ export default function LandingPage() {
 
       {/* Footer */}
       <footer style={s.footer}>
-        <div style={s.footerBrand}>BrantVale</div>
+        <div style={s.footerBrand}>Brantvale</div>
         <div>brantvale.com &nbsp;·&nbsp; (512) 676-8893 &nbsp;·&nbsp; Granite Shoals, Texas</div>
-        <div style={{ marginTop: 8 }}>© 2026 BrantVale. All departments built, owned, and operated independently.</div>
+        <div style={{ marginTop: 8 }}>© 2026 Brantvale. All departments built, owned, and operated independently.</div>
+        <div style={{ marginTop: 12 }}>
+          <a href="/how-it-works-brantvale" style={{ color: '#00C2FF', textDecoration: 'none', fontWeight: 600 }}>How Brantvale Works →</a>
+        </div>
       </footer>
     </div>
   );

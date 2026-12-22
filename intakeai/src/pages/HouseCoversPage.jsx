@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { ChevronDown, X } from 'lucide-react';
 import { CATALOG_GENRES, COVERS, HANDWORK_GENRES } from '../data/covers-catalog.js';
 import { Bookshelf, BeforeAfter } from '../components/Bookshelf.jsx';
 
@@ -557,17 +557,83 @@ const PICKS = PICK_IDS.map(id => COVERS.find(c => c.id === id)).filter(Boolean);
 const NEW_ARRIVALS = COVERS.filter(c => c.id.endsWith('-pb')).slice(-10).reverse();
 const BEFORE_AFTER_COVER = COVERS.find(c => c.id === 'dragon-fantasy-04') || COVERS[0];
 
+function CoverLightbox({ cover, onClose }) {
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const typeColor = TYPE_COLORS[cover.type] || TYPE_COLORS.other;
+  const typeLabel = TYPE_LABELS[cover.type] || 'Cover';
+
+  return (
+    <div
+      onClick={onClose}
+      style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,0.88)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}
+    >
+      <div
+        onClick={e => e.stopPropagation()}
+        style={{ position: 'relative', background: '#0f172a', borderRadius: 20, border: '1px solid rgba(255,255,255,0.1)', maxWidth: 520, width: '100%', overflow: 'hidden', boxShadow: '0 40px 80px rgba(0,0,0,0.6)' }}
+      >
+        <button
+          onClick={onClose}
+          style={{ position: 'absolute', top: 14, right: 14, zIndex: 10, background: 'rgba(255,255,255,0.1)', border: 'none', borderRadius: '50%', width: 36, height: 36, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}
+        >
+          <X size={18} />
+        </button>
+
+        <img
+          src={cover.image}
+          alt={cover.title}
+          style={{ width: '100%', maxHeight: '65vh', objectFit: 'contain', background: '#060d1e', display: 'block' }}
+        />
+
+        <div style={{ padding: '20px 24px 24px' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 16 }}>
+            <div>
+              <p style={{ fontWeight: 800, fontSize: 17, color: '#f1f5f9', lineHeight: 1.3, marginBottom: 6 }}>{cover.title}</p>
+              <span className={`${typeColor.bg} ${typeColor.text} ${typeColor.border} px-2.5 py-1 rounded-full text-xs font-bold border`}>{typeLabel}</span>
+            </div>
+            <div style={{ textAlign: 'right', flexShrink: 0 }}>
+              <div style={{ fontSize: 22, fontWeight: 900, color: '#f59e0b' }}>$39</div>
+              <div style={{ fontSize: 11, color: '#64748b' }}>+ $5.99 lettering</div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <a
+              href={`/order-cover?cover=${cover.id}`}
+              style={{ flex: 1, background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 10, padding: '12px 20px', fontWeight: 800, fontSize: 14, cursor: 'pointer', textAlign: 'center', textDecoration: 'none', display: 'block' }}
+            >
+              Order This Cover →
+            </a>
+            <button
+              onClick={onClose}
+              style={{ background: 'transparent', color: '#94a3b8', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, padding: '12px 16px', fontWeight: 600, fontSize: 14, cursor: 'pointer' }}
+            >
+              Back
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const PAGE_SIZE = 12;
 
 function CoverCatalog() {
   const [activeGenre, setActiveGenre] = useState(CATALOG_GENRES[0].id);
   const [page, setPage] = useState(0);
+  const [lightbox, setLightbox] = useState(null);
   const filtered = COVERS.filter(c => c.genre === activeGenre);
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
   const pageCovers = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const activeLabel = CATALOG_GENRES.find(g => g.id === activeGenre)?.label;
 
   return (
+    <>
+    {lightbox && <CoverLightbox cover={lightbox} onClose={() => setLightbox(null)} />}
     <section id="catalog" className="px-5 py-16 bg-gray-900 border-t border-b border-white/5">
       <div className="max-w-6xl mx-auto">
         <p className="text-xs font-bold tracking-widest text-amber-300 uppercase mb-3">Walk the Store</p>
@@ -582,8 +648,8 @@ function CoverCatalog() {
         </div>
 
         {/* Featured shelves */}
-        <Bookshelf covers={PICKS} sign="Shanon's Picks" sub="Hand-chosen favorites" />
-        <Bookshelf covers={NEW_ARRIVALS} sign="New Arrivals" sub="Fresh off the press" />
+        <Bookshelf covers={PICKS} sign="Shanon's Picks" sub="Hand-chosen favorites" onSelect={setLightbox} />
+        <Bookshelf covers={NEW_ARRIVALS} sign="New Arrivals" sub="Fresh off the press" onSelect={setLightbox} />
 
         {/* Before & after */}
         <div className="grid md:grid-cols-2 gap-10 items-center my-16">
@@ -631,6 +697,7 @@ function CoverCatalog() {
               covers={pageCovers}
               sign={activeLabel}
               sub={totalPages > 1 ? `Shelf ${page + 1} of ${totalPages} · ${filtered.length} covers total` : `${filtered.length} on the shelf`}
+              onSelect={setLightbox}
             />
             {totalPages > 1 && (
               <div className="flex items-center justify-between mt-8 pt-6 border-t border-white/5">
@@ -666,6 +733,93 @@ function CoverCatalog() {
         )}
       </div>
     </section>
+    </>
+  );
+}
+
+function KnoxSection() {
+  const [qty, setQty] = useState(1);
+  const [email, setEmail] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState('');
+
+  async function handleBuy(e) {
+    e.preventDefault();
+    if (!email) { setErr('Enter your email first.'); return; }
+    setErr('');
+    setLoading(true);
+    try {
+      const res = await fetch('/api/knox/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ qty, email }),
+      });
+      const data = await res.json();
+      if (data.url) { window.location.href = data.url; }
+      else { setErr(data.error || 'Something went wrong. Try again.'); setLoading(false); }
+    } catch {
+      setErr('Network error. Try again.');
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="px-5 py-16 bg-gray-900 border-t border-b border-white/5">
+      <div className="max-w-2xl mx-auto">
+        <p className="text-xs font-bold tracking-widest uppercase mb-3" style={{ color: '#7fcfc4' }}>Register Your Book</p>
+        <h2 className="text-3xl font-black text-white mb-3">Knox Numbers</h2>
+        <p className="text-gray-400 text-sm leading-relaxed mb-8">
+          A Knox number is your book's permanent ID on the Brantvale platform — no ISBN, no Bowker, no Amazon lock-in.
+          One number per format: paperback, hardcover, and ebook each get their own, the same way ISBNs work.
+        </p>
+
+        <form onSubmit={handleBuy}>
+          {/* Package picker */}
+          <div className="grid grid-cols-2 gap-3 mb-5">
+            {[
+              { q: 1, label: '1 Knox Number', price: '$15', note: 'One format' },
+              { q: 10, label: '10 Knox Numbers', price: '$69', note: 'Save $81' },
+            ].map(({ q, label, price, note }) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => setQty(q)}
+                className={`rounded-2xl p-5 text-left border-2 transition-all ${
+                  qty === q
+                    ? 'border-emerald-500 bg-emerald-950/40'
+                    : 'border-white/10 bg-gray-950 hover:border-white/25'
+                }`}
+              >
+                <p className="font-black text-white text-base mb-0.5">{label}</p>
+                <p className="text-2xl font-black" style={{ color: '#7fcfc4' }}>{price}</p>
+                <p className="text-xs text-gray-500 mt-1">{note}</p>
+              </button>
+            ))}
+          </div>
+
+          {/* Email */}
+          <input
+            type="email"
+            required
+            placeholder="Your email — we'll send your number(s) here"
+            value={email}
+            onChange={e => setEmail(e.target.value)}
+            className="w-full bg-gray-950 border border-white/10 rounded-xl px-4 py-3 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-emerald-500 mb-4"
+          />
+
+          {err && <p className="text-red-400 text-xs mb-3">{err}</p>}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full py-4 rounded-xl font-bold text-white text-sm transition-opacity"
+            style={{ background: '#103D3A', opacity: loading ? 0.6 : 1 }}
+          >
+            {loading ? 'Redirecting to Stripe…' : `Buy ${qty === 10 ? '10 Knox Numbers' : '1 Knox Number'} — ${qty === 10 ? '$69' : '$15'} →`}
+          </button>
+        </form>
+      </div>
+    </section>
   );
 }
 
@@ -676,12 +830,13 @@ export default function HouseCoversPage() {
       {/* Nav */}
       <header className="sticky top-0 z-40 bg-gray-950/95 backdrop-blur border-b border-white/5">
         <div className="max-w-7xl mx-auto px-5 py-3.5 flex items-center gap-3">
-          <a href="/" className="text-xs text-gray-500 hover:text-white transition-colors">← BrantVale</a>
-          <span className="text-gray-700 text-xs">/</span>
-          <div className="flex items-center gap-2 flex-1">
+          <a href="/" className="flex items-center gap-2 flex-1 group">
             <div className="w-7 h-7 rounded-lg bg-violet-600 flex items-center justify-center text-white font-black text-xs">📚</div>
-            <span className="font-extrabold text-white text-base tracking-tight">House Covers & More</span>
-          </div>
+            <div>
+              <div className="font-extrabold text-white text-base tracking-tight leading-none group-hover:text-violet-300 transition-colors">Brantvale</div>
+              <div className="text-xs text-gray-400 leading-none mt-0.5">House Covers & More</div>
+            </div>
+          </a>
           <div className="flex items-center gap-3">
             <a href="tel:+15126768893" className="hidden sm:block text-sm text-gray-400 hover:text-white transition-colors">(512) 676-8893</a>
             <a href="#pub-specs"
@@ -703,7 +858,7 @@ export default function HouseCoversPage() {
         <div className="absolute inset-0 pointer-events-none"
              style={{ background: 'radial-gradient(ellipse at center top, rgba(139,92,246,0.10) 0%, transparent 60%)' }} />
         <div className="relative max-w-3xl mx-auto">
-          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">BrantVale House Covers & More</p>
+          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">Brantvale · House Covers & More</p>
           <h1 className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">
             Book Covers for<br />
             <span className="text-violet-400">Independent Authors</span>
@@ -879,6 +1034,9 @@ export default function HouseCoversPage() {
       {/* Cover Catalog */}
       <CoverCatalog />
 
+      {/* Knox Numbers */}
+      <KnoxSection />
+
       {/* Publisher Specs */}
       <PublisherSpecs />
 
@@ -917,7 +1075,7 @@ export default function HouseCoversPage() {
           <p className="text-xs text-gray-600">© {new Date().getFullYear()} BrantVale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
-            <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>
+            <button onClick={() => { navigator.clipboard.writeText('hello@brantvale.com'); }} className="hover:text-white transition-colors bg-transparent border-none cursor-pointer text-xs text-gray-600 p-0">hello@brantvale.com</button>
           </div>
         </div>
       </footer>

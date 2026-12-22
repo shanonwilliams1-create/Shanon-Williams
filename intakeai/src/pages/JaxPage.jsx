@@ -217,7 +217,9 @@ export default function JaxPage() {
     <div style={s.page}>
       <nav style={s.nav}>
         <span style={s.logo} onClick={() => navigate('/')}>BrantVale</span>
-        <a href={DOWNLOAD_URL} style={{ ...s.dl, padding: '8px 16px', fontSize: 14 }}>Download</a>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <a href={DOWNLOAD_URL} style={{ ...s.dl, padding: '8px 16px', fontSize: 14 }}>Download</a>
+        </div>
       </nav>
 
       <div style={s.wrap}>
@@ -238,26 +240,30 @@ export default function JaxPage() {
           </div>
         </header>
 
-        {/* Download row */}
+        {/* Download + login row */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(260px,100%),1fr))', gap: 14, padding: '0 0 40px' }}>
-          <a href={DOWNLOAD_URL} style={{ display: 'flex', alignItems: 'center', gap: 16, background: '#0B1629', border: '1px solid #1E3A5F', borderRadius: 16, padding: '20px 22px', textDecoration: 'none', color: c.text }}>
-            <span style={{ fontSize: 36 }}>📱</span>
-            <div>
-              <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: c.green, marginBottom: 4 }}>Android · Free</div>
-              <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 2 }}>Download for Android</div>
-              <div style={{ fontSize: 13, color: c.muted }}>Phone or tablet · Android 7+</div>
+          <div style={{ background: '#0B1629', border: '1px solid #1E3A5F', borderRadius: 16, padding: '20px 22px', color: c.text }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+              <span style={{ fontSize: 36 }}>📱</span>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: c.green, marginBottom: 4 }}>Android · Free</div>
+                <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 2 }}>Download for Android</div>
+                <div style={{ fontSize: 13, color: c.muted }}>Phone or tablet · Android 7+</div>
+              </div>
+              <a href={DOWNLOAD_URL} style={{ marginLeft: 'auto', background: c.green, color: '#04210F', borderRadius: 10, padding: '10px 18px', fontWeight: 800, fontSize: 14, whiteSpace: 'nowrap', textDecoration: 'none' }}>⬇ Download</a>
             </div>
-            <div style={{ marginLeft: 'auto', background: c.green, color: '#04210F', borderRadius: 10, padding: '10px 18px', fontWeight: 800, fontSize: 14, whiteSpace: 'nowrap' }}>⬇ Download</div>
-          </a>
-          <a href={DESKTOP_URL} style={{ display: 'flex', alignItems: 'center', gap: 16, background: '#0B1629', border: '1px solid #1E3A5F', borderRadius: 16, padding: '20px 22px', textDecoration: 'none', color: c.text }}>
-            <span style={{ fontSize: 36 }}>💻</span>
-            <div>
-              <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: c.accent, marginBottom: 4 }}>Windows · Free</div>
-              <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 2 }}>Download for Windows</div>
-              <div style={{ fontSize: 13, color: c.muted }}>Family computer · Windows 10+</div>
+          </div>
+          <div style={{ background: '#0B1629', border: '1px solid #1E3A5F', borderRadius: 16, padding: '20px 22px', color: c.text }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+              <span style={{ fontSize: 36 }}>💻</span>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: c.accent, marginBottom: 4 }}>Windows · Free</div>
+                <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 2 }}>Download for Windows</div>
+                <div style={{ fontSize: 13, color: c.muted }}>Family computer · Windows 10+</div>
+              </div>
+              <a href={DESKTOP_URL} style={{ marginLeft: 'auto', background: c.accent, color: '#04210F', borderRadius: 10, padding: '10px 18px', fontWeight: 800, fontSize: 14, whiteSpace: 'nowrap', textDecoration: 'none' }}>⬇ Download</a>
             </div>
-            <div style={{ marginLeft: 'auto', background: c.accent, color: '#04210F', borderRadius: 10, padding: '10px 18px', fontWeight: 800, fontSize: 14, whiteSpace: 'nowrap' }}>⬇ Download</div>
-          </a>
+          </div>
         </div>
 
         <section style={s.section}>

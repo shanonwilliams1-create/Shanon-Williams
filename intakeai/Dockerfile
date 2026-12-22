@@ -14,9 +14,9 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install
 
-# Copy source and pre-built MAX app, then build intakeai frontend
+# Copy source and pre-built dist — skip vite build (pre-built locally)
 COPY . .
-RUN NODE_OPTIONS=--max-old-space-size=1024 npm run build
+RUN if [ ! -f "dist/index.html" ]; then NODE_OPTIONS=--max-old-space-size=1024 npm run build; fi
 
 ENV NODE_ENV=production \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \

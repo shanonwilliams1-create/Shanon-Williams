@@ -21,8 +21,20 @@ export function Book3D({ cover }) {
 // One slot on the shelf: the book, the wood plank under it, and the
 // little price tag hanging off the shelf edge. Slots sit edge to edge
 // so the planks join into one long shelf per row.
-function ShelfSlot({ cover, href }) {
+function ShelfSlot({ cover, href, onSelect }) {
   const handwork = HANDWORK_GENRES.has(cover.genre);
+  if (onSelect) {
+    return (
+      <button onClick={() => onSelect(cover)} className="bv-slot group" title={cover.title} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left' }}>
+        <div className="bv-slot-book"><Book3D cover={cover} /></div>
+        <div className="bv-plank" />
+        <div className="bv-slot-info">
+          <span className={`bv-price-tag ${handwork ? 'bv-price-quote' : ''}`}>{handwork ? 'Quote' : '$39'}</span>
+          <p className="bv-slot-title">{cover.title}</p>
+        </div>
+      </button>
+    );
+  }
   const Tag = href ? 'a' : 'div';
   return (
     <Tag href={href} className="bv-slot group" title={cover.title}>
@@ -53,14 +65,14 @@ export function ShelfSign({ children, sub }) {
 }
 
 // A full bookcase: optional sign on top, books on wood shelves.
-export function Bookshelf({ covers, sign, sub, href = '/order-cover', limit }) {
+export function Bookshelf({ covers, sign, sub, href = '/order-cover', limit, onSelect }) {
   const shown = limit ? covers.slice(0, limit) : covers;
   if (!shown.length) return null;
   return (
     <div className="bv-case">
       {sign && <ShelfSign sub={sub}>{sign}</ShelfSign>}
       <div className="bv-shelf-grid">
-        {shown.map(c => <ShelfSlot key={c.id} cover={c} href={href} />)}
+        {shown.map(c => <ShelfSlot key={c.id} cover={c} href={onSelect ? undefined : href} onSelect={onSelect} />)}
       </div>
     </div>
   );

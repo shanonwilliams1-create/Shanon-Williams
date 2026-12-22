@@ -6,7 +6,9 @@ import { syncEvents } from './sync';
 import { runNudges } from './nudges';
 import { collectSensors } from './sensors';
 import { collectWearable } from './wearable';
-import { syncSamples, uploadMedia, uploadTrips } from './samples';
+import { getQueuedSamples, syncSamples, syncObservations, uploadMedia, uploadTrips } from './samples';
+import { runAgents } from './agents';
+import { getQueuedEvents } from './storage';
 
 // Must run at module load (global scope) so the task exists when Android
 // wakes the app headlessly. index.ts imports this file first.
@@ -21,6 +23,9 @@ TaskManager.defineTask(BACKGROUND_TASK_NAME, async () => {
     await uploadMedia().catch((e) => console.warn('[bvjax] media upload', e));
     await uploadTrips().catch((e) => console.warn('[bvjax] trip upload', e));
     await runNudges();
+    const [samples, events] = await Promise.all([getQueuedSamples(), getQueuedEvents()]);
+    await runAgents(samples, events).catch(e => console.warn('[bvjax] agents', e));
+    await syncObservations().catch(e => console.warn('[bvjax] obs sync', e));
     return BackgroundTask.BackgroundTaskResult.Success;
   } catch (err) {
     console.warn('[bvjax] background task failed', err);

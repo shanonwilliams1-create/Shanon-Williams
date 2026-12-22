@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import LandingPage from './pages/LandingPage.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
@@ -35,6 +35,8 @@ import PracticeAreaPage from './pages/PracticeAreaPage.jsx';
 import SpecialtySourcingPage from './pages/SpecialtySourcingPage.jsx';
 import ContactPage from './pages/ContactPage.jsx';
 import WorldNewsPage from './pages/WorldNewsPage.jsx';
+import WorldNewsAdminPage from './pages/WorldNewsAdminPage.jsx';
+import CarePackagePage from './pages/CarePackagePage.jsx';
 import AdvertisePage from './pages/AdvertisePage.jsx';
 import JaxPage from './pages/JaxPage.jsx';
 import JaxFamilyPage from './pages/JaxFamilyPage.jsx';
@@ -44,6 +46,9 @@ import JaxWhyHealthPage from './pages/JaxWhyHealthPage.jsx';
 import MusicRoomPage from './pages/MusicRoomPage.jsx';
 import TutoringPage from './pages/TutoringPage.jsx';
 import BookTrailersPage from './pages/BookTrailersPage.jsx';
+import BookStorePage from './pages/BookStorePage.jsx';
+import ReadingGroupsPage from './pages/ReadingGroupsPage.jsx';
+import HowBrantvaleWorksPage from './pages/HowBrantvaleWorksPage.jsx';
 
 export default function App() {
   return (
@@ -51,7 +56,7 @@ export default function App() {
       <BrowserRouter>
         <Routes>
         <Route path="/auth/signup"    element={<LandingPage />} />
-        <Route path="/auth/login"     element={<LandingPage />} />
+        <Route path="/auth/login"     element={<Navigate to="/world-news" replace />} />
         <Route path="/dashboard"      element={<DashboardPage />} />
         <Route path="/dashboard/*"    element={<DashboardPage />} />
         <Route path="/max"                        element={<MaxPage />} />
@@ -68,9 +73,14 @@ export default function App() {
         <Route path="/browse-save"    element={<BrowseSavePage />} />
         <Route path="/membership"      element={<MembershipPage />} />
         <Route path="/world-news"      element={<WorldNewsPage />} />
+        <Route path="/world-news-admin" element={<WorldNewsAdminPage />} />
+        <Route path="/care-package/:slug" element={<CarePackagePage />} />
         <Route path="/music-room"      element={<MusicRoomPage />} />
         <Route path="/tutoring"        element={<TutoringPage />} />
         <Route path="/book-trailers"   element={<BookTrailersPage />} />
+        <Route path="/book-store"      element={<BookStorePage />} />
+        <Route path="/reading-groups"  element={<ReadingGroupsPage />} />
+        <Route path="/how-it-works-brantvale" element={<HowBrantvaleWorksPage />} />
         <Route path="/jax"            element={<JaxPage />} />
         <Route path="/jax/family"     element={<JaxFamilyPage />} />
         <Route path="/jax/admin/verify" element={<JaxVerifyPage />} />
@@ -103,7 +113,8 @@ export default function App() {
         <Route path="/attorney/verify"       element={<AttorneyVerify />} />
         <Route path="/attorney/dashboard"    element={<AttorneyDashboard />} />
         <Route path="/attorney/set-password" element={<SetPassword />} />
-        <Route path="*"               element={<LandingPage />} />
+        <Route path="/"               element={<LandingPage />} />
+        <Route path="*"               element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
     </ErrorBoundary>

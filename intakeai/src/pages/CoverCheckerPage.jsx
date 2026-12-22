@@ -611,7 +611,7 @@ function BookInteriorChecker() {
           Drop in your file, pick your platform and what you need fixed. BrantVale goes through it
           and hands you back a submission-ready file — or just a report if you want to fix it yourself.
         </p>
-        <a href="/cover-order"
+        <a href="/order-cover"
           className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-sm transition-colors">
           <ShoppingBag size={16} />
           Order Interior File Prep — $4.99
@@ -907,7 +907,7 @@ function ColoringChecker() {
                     {shortHpx > 0 && ` Height is ${shortHpx} px short (${(shortHpx / 300).toFixed(3)}").`}
                   </p>
                   <p className="text-sm text-gray-300 mb-3">Your art needs to be extended or scaled up to fill the bleed zone. BrantVale can fix this for you.</p>
-                  <a href="/cover-order" className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold transition-colors">
+                  <a href="/order-cover" className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold transition-colors">
                     <ShoppingBag size={14} /> Get it fixed — $20.00
                   </a>
                   <p className="text-xs text-gray-500 mt-2">
@@ -941,7 +941,7 @@ function ColoringChecker() {
               <span className="text-amber-400 font-semibold">Expires {checkerExpiryStr}.</span>{' '}
               Not valid on handwork covers.
             </p>
-            <a href="/cover-order" className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-sm transition-colors">
+            <a href="/order-cover" className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-sm transition-colors">
               <ShoppingBag className="w-4 h-4" />
               Order from BrantVale — discount already applied
             </a>
@@ -1062,7 +1062,7 @@ function MarriageService() {
 
       <div className="text-center space-y-3 pb-4">
         <a
-          href="/cover-order"
+          href="/order-cover"
           className="inline-flex items-center justify-center gap-2 px-8 py-4 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-base transition-colors w-full"
         >
           <ShoppingBag size={18} />
@@ -1146,7 +1146,7 @@ function KnoxChecker() {
             ))}
           </div>
           <a
-            href="/cover-order"
+            href="/order-cover"
             className="flex items-center justify-center gap-2 w-full py-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-base transition-colors"
           >
             <ShoppingBag size={18} />
@@ -2011,7 +2011,7 @@ export default function CoverCheckerPage() {
               </p>
               <p className="text-xs text-gray-300 mb-4 ml-6">Not valid on any handwork covers (hand-painted, hand-drawn, pencil, colored pencil, pen &amp; ink).</p>
               <a
-                href="/cover-order"
+                href="/order-cover"
                 className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-sm transition-colors"
               >
                 <ShoppingBag className="w-4 h-4" />
@@ -2031,7 +2031,7 @@ export default function CoverCheckerPage() {
                 Have BrantVale prep and size your cover file to spec — $4.99. If we prep it and the platform still rejects it for formatting reasons, bring the rejection back and we redo it free.
               </p>
               <a
-                href="/cover-order"
+                href="/order-cover"
                 className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 border border-gray-700 hover:border-violet-600 text-white font-semibold text-sm transition-colors"
               >
                 <ShoppingBag className="w-4 h-4" />
@@ -2100,8 +2100,7 @@ export default function CoverCheckerPage() {
           )}
         </div>
       </div>}
+      <StoreChatWidget />
     </div>
-
-    <StoreChatWidget />
   );
 }

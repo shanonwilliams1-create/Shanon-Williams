@@ -31,6 +31,7 @@ import { registerJaxGuards } from './jaxGuard.js';
 import { ensureJaxContactTable, registerJaxContactRoutes } from './jaxContact.js';
 import { ensureJaxFeedbackTable, registerJaxFeedbackRoutes } from './jaxFeedback.js';
 import { ensureJaxKnoxTable, registerJaxKnoxRoutes } from './jaxKnox.js';
+import { ensureJaxMobileObsTables, registerJaxMobileObsRoutes } from './jaxMobileObs.js';
 import { JAX_AGENT_DASHBOARD_HTML } from './jaxAgentDashboard.js';
 const require = createRequire(import.meta.url);
 const nodemailer = require('nodemailer');
@@ -37540,6 +37541,7 @@ startJaxObserver(() => dbPool);
 startJaxManager(() => dbPool, { notify: (subject, body) => { try { if (emailConfigured() && NOTIFY_EMAIL) sendNotification(NOTIFY_EMAIL, subject, body).catch(() => {}); } catch {} } });
 registerJaxAgentRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
 registerJaxKnoxRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
+registerJaxMobileObsRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 
 // ── Jax Agent Dashboard ───────────────────────────────────────────────────────
 app.get('/jax-agents', (_req, res) => res.send(JAX_AGENT_DASHBOARD_HTML));
@@ -37634,6 +37636,13 @@ app.get('/m/*', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
 
 // Max-built business websites
 app.use('/biz', express.static(join(__dirname, 'public', 'biz')));
+
+// Max Series session runner (private working page, not for search engines)
+app.get(['/runner', '/runner/'], (_req, res) => {
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(join(__dirname, 'public', 'runner.html'));
+});
 
 // Book cover images
 app.use('/covers', express.static(join(__dirname, 'public', 'covers')));
@@ -38672,6 +38681,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureJaxAgentTables(dbPool))
     .then(() => ensureIngestCheckTable(dbPool))
     .then(() => ensureJaxKnoxTable(dbPool))
+    .then(() => ensureJaxMobileObsTables(dbPool))
     .then(() => ensureUploadDedupTable())
     .then(() => ensureReadingGroupTables())
     .then(() => ensureWorldNewsTables())
