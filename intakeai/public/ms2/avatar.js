@@ -316,6 +316,22 @@ function describeState() {
   bIn.disabled = me.inside; bOut.disabled = !me.inside;
 }
 
+/* ---------- ten more minutes in every time block ---------- */
+// The run clock stands still for ten minutes just before each block ends, so everything inside a block keeps its time.
+const ENDS = (ds === 'ds03' ? [17, 34, 50, 66, 75, 83, 100, 116, 133] : [17, 33, 50]).map(m => m * 60), EXTRA = 600;
+const timer = el('div'), badge = el('span'); panel.insertBefore(timer, svg);
+const clockBox = document.getElementById('clock'); if (clockBox) clockBox.after(badge);
+const tell = (line, short) => { if (timer.textContent !== line) timer.textContent = line; if (badge.textContent !== short) badge.textContent = short; };
+window.avatarWarp = t => {
+  let added = 0;
+  for (const end of ENDS) {
+    if (t < end + added) break;
+    if (t < end + added + EXTRA) { const n = Math.ceil((end + added + EXTRA - t) / 60); tell('Avatar time: the block clock is stopped. About ' + n + ' minute' + (n === 1 ? '' : 's') + ' left.', 'avatar time ' + n + ' min'); return end - 0.001; }
+    added += EXTRA;
+  }
+  tell('', ''); return t - added;
+};
+
 /* ---------- the record ---------- */
 const record = { dataset: ds, title: 'Avatar record · ' + ds.toUpperCase(), started_at: null, events: [] };
 function note(thought, result) {

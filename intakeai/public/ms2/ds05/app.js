@@ -6,7 +6,7 @@ const LOSS = (params.has('loss') ? Number(params.get('loss')) : T.loss) / 100;
 let S = null;
 
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
-const now = () => S ? (Date.now() - S.start) * SPEED / 1000 : 0;
+const now = () => { const t = S ? (Date.now() - S.start) * SPEED / 1000 : 0; return window.avatarWarp ? window.avatarWarp(t) : t; };
 const fmt = s => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 const L = text => Math.random() < LOSS ? '' : text;          // labels drop
 const norm = s => s.toLowerCase().replace(/\b(gas|the|a|an)\b/g, '').replace(/[^a-z0-9]/g, '');

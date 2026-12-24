@@ -8,7 +8,7 @@ const hash = s => { let x = 5381; for (const c of s) x = (Math.imul(x, 33) + c.c
 let S = null;
 
 const R = window.R = { $, el, fmt, hash, get S() { return S; } };
-R.now = () => (Date.now() - S.start) * SPEED / 1000;           // seconds on the run clock
+R.now = () => { const t = (Date.now() - S.start) * SPEED / 1000; return window.avatarWarp ? window.avatarWarp(t) : t; };           // seconds on the run clock
 R.total = () => S.before + R.now();                             // seconds since Start, rewinds included
 R.log = (event, id, data) => {
   S.events.push({ at: fmt(R.total()), clock: fmt(R.now()), event, id: id || null, data: data ?? null });
