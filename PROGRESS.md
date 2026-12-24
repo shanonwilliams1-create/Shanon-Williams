@@ -3,6 +3,7 @@
 _Last updated: 2026-12-24 — Jax lights deployed and running automatically._
 
 **Change-log (newest first)**
+- 2026-12-24 — **Saved-runs page deployed** (bv-deploy47, approved by Shanon): brantvale.com/ms2/answers.html. Not yet confirmed that it shows the run on Shanon’s phone.
 - 2026-12-24 — **Saved-runs page built, not deployed.** `intakeai/public/ms2/answers.html` shows the Max Series 2 runs saved in the browser (read only). Shanon ran a dataset for 50 minutes and saw no answers: the apps only offer “Download run log” when the run ends. Needs upload to Railway.
 - 2026-12-24 — **Eight-view Jax lights deployed** (bv-deploy46). `/jax/lights` answers 200 and shows “Eight views”. A real result has not been seen yet.
 - 2026-12-24 — **Jax lights: three more views** (UV-style = blue channel, fluorescent-style = glow, green channel), eight in all. Items already done get the new views on the next automatic run. Tested with real ffmpeg and a stand-in AI. **Not yet deployed:** the live server still runs five views.
