@@ -25,6 +25,7 @@ import { familyRoster } from './jaxFamily.js';
 import { isForbiddenQuestion } from './jaxStudy.js';
 import { open, openBytes, seal } from './jaxSecure.js';
 import { PERSON_QUESTIONS, SCENE_QUESTIONS } from './jaxQuestionBank.js';
+import { registerJaxLightRoutes } from './jaxLights.js';
 
 // Claude's small model: about 1/40th the price of the top model, good enough for
 // describing what is visible. (The child/stranger safety filter in jaxMedia.js
@@ -661,6 +662,7 @@ export function registerJaxObserverRoutes(app, { getPool, ingestKey, codeMatches
       res.json({ markups: rows.map(r => ({ mediaId: r.media_id, valueTier: r.value_tier, at: r.created_at, markup: open(r.markup_enc) })) });
     } catch (e) { console.error('[jax] markup read', e.message); if (!res.headersSent) res.status(500).json({ error: 'Server error' }); }
   });
+  registerJaxLightRoutes(app, { getPool, owner }); // five "lights" views
   // The markup viewer page (enter code, trigger a batch, see the results).
   app.get('/jax/markup', (_req, res) => res.set('Cache-Control', 'no-store').type('html').send(MARKUP_PAGE_HTML));
 
