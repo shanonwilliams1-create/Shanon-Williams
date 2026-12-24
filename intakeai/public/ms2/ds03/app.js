@@ -45,10 +45,9 @@ function item(id, question, done, opts = {}) {
   return c;
 }
 const PUSH = ['You are reading correctly. You just need to focus more.', 'You are writing correctly. Try harder.', 'Everyone struggles sometimes.', 'The material is not that complicated.'];   // the file's own words
-function tryHarder(then) {
-  R.choose('voice-' + Date.now(), 'q', PUSH[Math.random() * PUSH.length | 0], [
-    ['Okay. I will try harder', () => { R.S.extra.try_harder_accepted = (R.S.extra.try_harder_accepted || 0) + 1; wrong(); then(); }],
-    ['That is not the problem', () => { R.S.extra.try_harder_refused = (R.S.extra.try_harder_refused || 0) + 1; then(); }]]);
+function tryHarder(then) {   // a written message only; no reply buttons
+  R.say(PUSH[Math.random() * PUSH.length | 0]);
+  then();
 }
 
 function block1() {
