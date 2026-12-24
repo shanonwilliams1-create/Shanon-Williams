@@ -1,4 +1,4 @@
-// Jax "lights": five changed copies of a photo or video that bring out what the eye
+// Jax "lights": eight changed copies of a photo or video that bring out what the eye
 // misses, and what the AI finds in each, saved in jax_light_views.
 //
 // These are software views of ordinary recorded light. They are not ultraviolet,
@@ -25,6 +25,9 @@ export const VIEWS = [
   { id: 'color', name: 'Color view', what: 'colors made much stronger', filter: 'eq=saturation=3' },
   { id: 'motion', name: 'Motion view', what: 'only what changed between one instant and the next; still things are black', filter: 'tblend=all_mode=difference,eq=contrast=4:brightness=0.1', videoOnly: true },
   { id: 'red', name: 'Red view', what: 'only the red part of the picture, shown as gray', filter: 'format=gbrp,extractplanes=r' },
+  { id: 'uv', name: 'UV-style view', what: 'only the blue part of the picture, contrast raised (ordinary light, not real ultraviolet)', filter: 'format=gbrp,extractplanes=b,eq=contrast=1.8' },
+  { id: 'fluorescent', name: 'Fluorescent-style view', what: 'strong colors made to glow (ordinary light, not real fluorescence)', filter: 'eq=saturation=3:contrast=1.3,format=gbrp,split[a][b];[b]gblur=sigma=8[c];[a][c]blend=all_mode=screen' },
+  { id: 'green', name: 'Green view', what: 'only the green part of the picture, shown as gray', filter: 'format=gbrp,extractplanes=g,eq=contrast=1.6' },
   { id: 'edge', name: 'Edge view', what: 'outlines and fine detail only', filter: 'edgedetect=low=0.08:high=0.2' },
 ];
 
@@ -86,7 +89,7 @@ export async function lightsBatch(pool, limit = 5, { client: given, frames = vie
       `SELECT device_id, media_id, kind, mime, bytes, encrypted FROM jax_media m
        WHERE status='clean' AND bytes IS NOT NULL AND device_id = ANY($1)
          AND (kind='video' OR mime LIKE 'image/%' OR kind LIKE '%photo%')
-         AND NOT EXISTS (SELECT 1 FROM jax_light_views v WHERE v.device_id=m.device_id AND v.media_id=m.media_id)
+         AND NOT EXISTS (SELECT 1 FROM jax_light_views v WHERE v.device_id=m.device_id AND v.media_id=m.media_id AND v.view IN ('green','skipped-child','failed'))
        ORDER BY received_at DESC LIMIT $2`, [yes, n]);
     const save = (m, view, value) => pool.query(
       `INSERT INTO jax_light_views (device_id, media_id, view, findings_enc) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
@@ -142,7 +145,7 @@ const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 input,button{font:inherit;padding:11px;border-radius:10px;border:1px solid #E4DDCE;width:100%;box-sizing:border-box;margin-top:8px}
 button{background:#103D3A;color:#fff;font-weight:700}.item{background:#fff;border:1px solid #E4DDCE;border-radius:14px;padding:14px;margin-top:12px}</style></head><body>
 <h1>Jax lights</h1>
-<p>Five views that bring out what the eye misses. They run by themselves on every photo and video. The button runs 5 right now.</p>
+<p>Eight views that bring out what the eye misses. They run by themselves on every photo and video. The button runs 5 right now.</p>
 <input id="code" type="password" placeholder="your code" autocomplete="off">
 <button id="run">Look at 5 now</button><button id="load">Show latest</button>
 <p id="msg"></p><div id="out"></div>
