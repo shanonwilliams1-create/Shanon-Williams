@@ -231,6 +231,7 @@ function think(thought) {
 /* ---------- the screen ---------- */
 const help = el('section', null, { id: 'avatar-help', className: 'card' });
 help.append(el('b', 'The avatar: getting in and working it'),
+  el('p', 'Get in the avatar and use it. Follow the avatar instructions below.'),
   el('p', '1. Getting in: press "Get in", or write the thought: get in\n2. Working it: write a thought in the box and press "Send thought". Join several with ; (a semicolon).\n3. Getting out: press "Get out", or write: get out'),
   el('p', 'Walking: walk forward 3 ; walk back 1 ; walk left 2 ; turn right 45 ; turn around\nWhole body: squat ; squat 50 ; stand ; back bend 30 ; waist turn left 20 ; reset\nHead and neck: head up 20 ; head down 20 ; head forward 5 ; head back 5 ; head tilt left 15 ; neck turn right 40\nArms: right arm up ; left arm forward ; arms out ; arms down ; right shoulder forward 90 ; right shoulder out 45 ; left elbow bend 90 ; right wrist bend 30 ; right wrist turn left 45\nHands: close right hand ; open right hand ; grip 50% left hand ; right index finger bend 60 ; left thumb joint 2 bend 40\nLegs: left hip forward 40 ; left hip out 20 ; left knee bend 90 ; right ankle up 20 ; right ankle down 20\nThings (ball, box, cup): grab ball ; reach cup ; lift ; lift 90 ; put down. The box needs both hands. Face a thing and be within one step before you grab it. One walking step is 0.4 m.'));
 for (const p of help.querySelectorAll('p')) p.style.whiteSpace = 'pre-wrap';
