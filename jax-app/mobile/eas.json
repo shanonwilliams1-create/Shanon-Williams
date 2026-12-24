@@ -28,6 +28,8 @@
       }
     },
     "production": {
+      "channel": "production",
+      "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_API_URL": "https://www.brantvale.com/api/jax",
         "EXPO_PUBLIC_JAX_KEY": "bvjax-2026-ingest"

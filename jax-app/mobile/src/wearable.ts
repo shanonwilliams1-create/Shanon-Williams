@@ -2,6 +2,7 @@
 // from Android's Health Connect (where Samsung Health, Fitbit, Google Fit and
 // most wearable apps store their data).
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 import {
   SdkAvailabilityStatus,
   getGrantedPermissions,
@@ -27,6 +28,8 @@ const PERMISSIONS = [
 export type WearableStatus = 'ready' | 'not_installed' | 'needs_update' | 'no_permission';
 
 export async function wearableStatus(): Promise<WearableStatus> {
+  // Health Connect is Android only; iPhone and iPad have none.
+  if (Platform.OS !== 'android') return 'not_installed';
   const sdk = await getSdkStatus();
   if (sdk === SdkAvailabilityStatus.SDK_UNAVAILABLE) return 'not_installed';
   if (sdk === SdkAvailabilityStatus.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED) return 'needs_update';
