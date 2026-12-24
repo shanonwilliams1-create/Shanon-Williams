@@ -3,6 +3,7 @@
 _Last updated: 2026-12-24 — Jax lights deployed and running automatically._
 
 **Change-log (newest first)**
+- 2026-12-24 — **Eight-view Jax lights deployed** (bv-deploy46). `/jax/lights` answers 200 and shows “Eight views”. A real result has not been seen yet.
 - 2026-12-24 — **Jax lights: three more views** (UV-style = blue channel, fluorescent-style = glow, green channel), eight in all. Items already done get the new views on the next automatic run. Tested with real ffmpeg and a stand-in AI. **Not yet deployed:** the live server still runs five views.
 - 2026-12-24 — **Jax lights deployed** (bv-deploy45, approved by Shanon). `/jax/lights` answers 200; its data route refuses without the owner code. No errors in the logs after the first automatic run time; a real result has not been seen yet (check `/jax/lights` with the owner code). Still not committed to GitHub: jaxLights.js, jaxObserver.js change, DS03, books, AI runner.
 - 2026-12-24 — **Jax “lights” built, NOT deployed.** New `intakeai/jaxLights.js` (hooked in from `jaxObserver.js`): five software views (dark, color, motion, red, edge) of photos and videos from devices with a standing consent; skips anything with a child; runs by itself (10 items every 5 minutes; `JAX_LIGHTS_AUTO=off` stops it); results in `jax_light_views`; page `/jax/lights`. These are not ultraviolet or infrared. Tested with real ffmpeg, a stand-in database and a stand-in AI. **Not yet:** deployed, committed, or run with real Claude. Deploy folder prepared as bv-deploy45 if present.
