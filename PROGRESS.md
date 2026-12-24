@@ -3,6 +3,7 @@
 _Last updated: 2026-12-24 — Jax lights deployed and running automatically._
 
 **Change-log (newest first)**
+- 2026-12-24 — **The Forge follow-up C wording restored (not deployed).** The app had replaced the file’s 48 “C” questions with one shortened line; it now shows the file’s own wording. Checked DS01–DS06 question sentences against the dataset files: the other unmatched ones are scoring questions, notes, or DS05 questions that are meant to be mixed up.
 - 2026-12-24 — **Saved-runs page deployed** (bv-deploy47, approved by Shanon): brantvale.com/ms2/answers.html. Not yet confirmed that it shows the run on Shanon’s phone.
 - 2026-12-24 — **Saved-runs page built, not deployed.** `intakeai/public/ms2/answers.html` shows the Max Series 2 runs saved in the browser (read only). Shanon ran a dataset for 50 minutes and saw no answers: the apps only offer “Download run log” when the run ends. Needs upload to Railway.
 - 2026-12-24 — **Eight-view Jax lights deployed** (bv-deploy46). `/jax/lights` answers 200 and shows “Eight views”. A real result has not been seen yet.

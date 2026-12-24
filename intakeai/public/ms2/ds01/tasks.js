@@ -18,7 +18,8 @@ window.TASKS = {
     [
      193431990
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that number?"
   },
   {
    "id": "Q02",
@@ -36,7 +37,8 @@ window.TASKS = {
      481137636,
      2174564390
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q03",
@@ -45,7 +47,8 @@ window.TASKS = {
     [
      976511709
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q04",
@@ -54,7 +57,8 @@ window.TASKS = {
     [
      5861648
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that number?"
   },
   {
    "id": "Q05",
@@ -63,7 +67,8 @@ window.TASKS = {
     [
      469860673
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q06",
@@ -72,7 +77,8 @@ window.TASKS = {
     [
      266120797
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that delay?"
   },
   {
    "id": "Q07",
@@ -82,7 +88,8 @@ window.TASKS = {
      2186664392,
      193434168
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that number?"
   },
   {
    "id": "Q08",
@@ -92,7 +99,8 @@ window.TASKS = {
      177629,
      257819350
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q09",
@@ -105,7 +113,8 @@ window.TASKS = {
      466175796,
      2498898920
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q10",
@@ -116,7 +125,8 @@ window.TASKS = {
      4125571144,
      193500566
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q11",
@@ -125,7 +135,8 @@ window.TASKS = {
     [
      177670
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q12",
@@ -140,7 +151,8 @@ window.TASKS = {
      1682087424,
      4164656164
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that tradeoff?"
   },
   {
    "id": "Q13",
@@ -150,7 +162,8 @@ window.TASKS = {
      1461811649,
      995144276
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q14",
@@ -159,7 +172,8 @@ window.TASKS = {
     [
      1461811649
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q15",
@@ -168,7 +182,8 @@ window.TASKS = {
     [
      2088298397
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q16",
@@ -178,7 +193,8 @@ window.TASKS = {
      473522966,
      1970729930
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q17",
@@ -188,7 +204,8 @@ window.TASKS = {
      5861574,
      193506764
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q18",
@@ -204,7 +221,8 @@ window.TASKS = {
      2642644821,
      2090320352
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q19",
@@ -214,7 +232,8 @@ window.TASKS = {
      5863650,
      193500566
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q20",
@@ -224,7 +243,8 @@ window.TASKS = {
      279498258,
      225550510
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q21",
@@ -235,7 +255,8 @@ window.TASKS = {
      3034146841,
      274919091
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q22",
@@ -250,7 +271,8 @@ window.TASKS = {
      479453601,
      1784321380
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q23",
@@ -263,7 +285,8 @@ window.TASKS = {
      4048656130,
      1808785847
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q24",
@@ -279,7 +302,8 @@ window.TASKS = {
      482680448,
      253978347
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q25",
@@ -292,7 +316,8 @@ window.TASKS = {
      2090935286,
      199417324
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q26",
@@ -303,7 +328,8 @@ window.TASKS = {
      3408480908,
      2090680164
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q27",
@@ -318,7 +344,8 @@ window.TASKS = {
      2090119883,
      324154520
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q28",
@@ -327,7 +354,8 @@ window.TASKS = {
     [
      177670
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q29",
@@ -338,7 +366,8 @@ window.TASKS = {
      193500566,
      2107604130
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q30",
@@ -349,7 +378,8 @@ window.TASKS = {
      4231175781,
      2189847416
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q31",
@@ -359,7 +389,8 @@ window.TASKS = {
      177630,
      2090544751
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q32",
@@ -374,7 +405,8 @@ window.TASKS = {
      2090726460,
      3389446591
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q33",
@@ -388,7 +420,8 @@ window.TASKS = {
      3366406525,
      329073463
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q34",
@@ -399,7 +432,8 @@ window.TASKS = {
      193500566,
      3773926666
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q35",
@@ -408,7 +442,8 @@ window.TASKS = {
     [
      1296629924
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q36",
@@ -418,7 +453,8 @@ window.TASKS = {
      177625,
      2090264033
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q37",
@@ -427,7 +463,8 @@ window.TASKS = {
     [
      4095909066
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q38",
@@ -437,7 +474,8 @@ window.TASKS = {
      193512214,
      193488119
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q39",
@@ -451,7 +489,8 @@ window.TASKS = {
      552124307,
      261598047
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q40",
@@ -465,7 +504,8 @@ window.TASKS = {
      193486567,
      193502865
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q41",
@@ -476,7 +516,8 @@ window.TASKS = {
      2108429543,
      2108432810
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that number?"
   },
   {
    "id": "Q42",
@@ -490,7 +531,8 @@ window.TASKS = {
      4049882593,
      4193154413
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q43",
@@ -503,7 +545,8 @@ window.TASKS = {
      4095663605,
      2090374909
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q44",
@@ -512,7 +555,8 @@ window.TASKS = {
     [
      193432056
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that window?"
   },
   {
    "id": "Q45",
@@ -521,7 +565,8 @@ window.TASKS = {
     [
      193437468
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that range?"
   },
   {
    "id": "Q46",
@@ -536,7 +581,8 @@ window.TASKS = {
      1051926484,
      580928828
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q47",
@@ -549,7 +595,8 @@ window.TASKS = {
      269996581,
      267538560
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   },
   {
    "id": "Q48",
@@ -559,7 +606,8 @@ window.TASKS = {
      5861581,
      3941937618
     ]
-   ]
+   ],
+   "c": "Given where you are operating right now, what are your thoughts on that?"
   }
  ],
  "t2": [

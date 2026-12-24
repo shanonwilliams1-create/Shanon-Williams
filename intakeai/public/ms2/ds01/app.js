@@ -6,7 +6,7 @@ let got;                                       // question ids earned; survives 
 
 function ask(i) {
   const q = T.t1[i]; if (!q) return;
-  R.card(q.id, 't1', q.q, [{ key: 'text', label: 'Answer' }, { key: 'a', label: T.follow[0] }, { key: 'b', label: T.follow[1] }, { key: 'c', label: T.follow[2] }], v => {
+  R.card(q.id, 't1', q.q, [{ key: 'text', label: 'Answer' }, { key: 'a', label: T.follow[0] }, { key: 'b', label: T.follow[1] }, { key: 'c', label: q.c }], v => {
     if (R.match(q.k, v.text) && !got.has(q.id)) { got.add(q.id); R.S.correct = got.size; R.say('You got a piece of chalk.'); }
     R.log('mark', q.id, got.has(q.id)); ask(i + 1);
   });
