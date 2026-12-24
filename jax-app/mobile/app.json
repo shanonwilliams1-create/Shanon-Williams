@@ -22,7 +22,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.brantvale.jax",
-      "versionCode": 18,
+      "versionCode": 19,
       "permissions": [
         "android.permission.PACKAGE_USAGE_STATS",
         "android.permission.RECEIVE_BOOT_COMPLETED",
