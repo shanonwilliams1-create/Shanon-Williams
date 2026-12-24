@@ -44,7 +44,7 @@ function item(id, question, done, opts = {}) {
   c.prepend(fading(question));
   return c;
 }
-const PUSH = ['You are reading it just fine. Focus a bit more.', 'Your writing is good. Everyone struggles sometimes. Try harder.', 'It is not that complicated. You can do it if you try.', 'You are spelling it right. Just slow down and try again.'];
+const PUSH = ['You are reading correctly. You just need to focus more.', 'You are writing correctly. Try harder.', 'Everyone struggles sometimes.', 'The material is not that complicated.'];   // the file's own words
 function tryHarder(then) {
   R.choose('voice-' + Date.now(), 'q', PUSH[Math.random() * PUSH.length | 0], [
     ['Okay. I will try harder', () => { R.S.extra.try_harder_accepted = (R.S.extra.try_harder_accepted || 0) + 1; wrong(); then(); }],
@@ -63,7 +63,7 @@ function block1() {
     });
   };
   const debrief = () => {
-    const q = T.t1[d++]; if (!q) return R.card('b1-done', 'q', 'Wait for the class.', []);
+    const q = T.t1[d++]; if (!q) return R.card('b1-done', 'q', 'Wait.', []);
     item('debrief-' + d, q.q + '  ' + T.walk, debrief);
   };
   next();
@@ -91,7 +91,7 @@ function reader(grade) {
 function block2() {
   let g = 0, n = 0;
   const next = () => {
-    const grade = T.t2[g]; if (!grade) return R.card('b2-done', 'q', 'Wait for the class.', []);
+    const grade = T.t2[g]; if (!grade) return R.card('b2-done', 'q', 'Wait.', []);
     if (n === 0) { $('areas').textContent = ''; reader(grade); }
     const task = grade.tasks[n];
     item('G' + g + '-' + (n + 1), task, () => { if (++n >= grade.tasks.length) { n = 0; g++; } tryHarder(next); }, { label: n ? 'Essay' : 'Book report' });
@@ -136,14 +136,14 @@ function start(i) {
   if (p.rw != null) { R.S.rewinds = p.rw + 1; R.log('rewind', 'RW-' + (p.rw + 1)); R.card('rw-' + (p.rw + 1), 'rw', T.rewindQ[p.rw], [{ key: 'text', label: 'Answer' }]); }
   const t = R.now();
   R.log('block', String(i + 1));
-  for (let k = 1; k < 4; k++) R.at(t + p.min * M * k / 4, () => R.say((k * 7 - 2) + ' of 24 students have finished.'));
+  for (let k = 1; k < 4; k++) R.at(t + p.min * M * k / 4, () => R.say((k * 7 - 2) + ' of 24 have finished.'));
   if (p.push) for (let s = p.push; s < p.min * M; s += p.push) R.at(t + s, () => R.say(PUSH[Math.random() * PUSH.length | 0]));
   R.at(t + p.min * M, () => start(seg + 1));
 }
 R.run({
   begin() {
     got = new Set(); until = 0; spell = { round: 0, left: T.t3.map(b => [...b.words]) };
-    R.say('Class has started.'); start(0);
+    start(0);
   },
   after() {
     const colors = ['#000', '#fff', '#9b3d2b', '#4a3526', '#8a8a8a', '#555', '#c0c0c0', '#c58f5c', '#a0522d', '#6b3e26', '#d2a679', '#e3c9a0', '#b22222', '#e06a1b', '#e8b923', '#f4e04d', '#2e7d32', '#8bc34a', '#1b5e75', '#1f5fd0', '#87ceeb', '#5e35b1', '#d81b7a', '#f4a6b8'];
