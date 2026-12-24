@@ -3,6 +3,7 @@
 _Last updated: 2026-12-24 — Jax lights deployed and running automatically._
 
 **Change-log (newest first)**
+- 2026-12-24 — **Avatar deployed** (bv-deploy51, approved by Shanon): all six pages load it and `avatar.js` answers 200.
 - 2026-12-24 — **Avatar added to all six Max Series 2 pages** (`public/ms2/avatar.js`, Shanon’s request): get in/out, written “mind” commands for walking, joints, fingers, grab/lift (ball, box, cup), on-page instructions, own record (shows on Saved runs). Not in the dataset files and not scored; `?avatar=off` hides it. Tested in headless Edge, not with a real AI or phone.
 - 2026-12-24 — **DS03 debrief questions for tasks 2, 3a and 3b are now in the run** (Shanon: the AI is supposed to see them, even ones that are wrong or backwards). All 120, word for word; grader notes (what_it_reveals) not shown. They come after the last block, before the drawing (the file gives no exact spot). agent.js does not count the run finished while they are open. Tested in headless Edge.
 - 2026-12-24 — **DS03 Try Harder voice is now a written message only** (Shanon’s call): no reply buttons. The app no longer counts accepted/refused or applies that penalty; the grader judges it from the answers.
