@@ -14,6 +14,7 @@ const recording = require('./recording');
 const media = require('./media');
 const family = require('./family');
 const notes = require('./notes');
+const proof = require('./proof');
 const questions = require('./questions');
 const held = require('./held');
 const videoFolder = require('./videoFolder');
@@ -59,6 +60,7 @@ function init() {
   recording.init({ hasConsent, isPaused: () => store.getPaused(), onChange: refreshTray, familyOn: () => family.isOn() });
   family.init({ hasConsent, onChange: refreshTray });
   notes.init({ hasConsent });
+  proof.init({ hasConsent });
   questions.init({ hasConsent, onChange: refreshTray, isPaused: () => store.getPaused() });
   held.init({ hasConsent, onChange: refreshTray });
   videoFolder.init({ hasConsent, onChange: refreshTray });
@@ -351,6 +353,7 @@ function refreshTray() {
     { type: 'separator' },
     { label: questions.count() ? `Answer questions (${questions.count()} waiting)…` : `Questions… ${cachedDone.questions ? '✅' : '⬜ not started'}`, enabled: consented, click: () => questions.open() },
     { label: 'What the AI noted…', enabled: consented, click: () => notes.open() },
+    { label: 'Permission and chain of custody…', enabled: consented, click: () => proof.open() },
     { label: `My health / doctor visits… ${cachedDone.health ? '✅' : '⬜ not started'}`, enabled: consented, click: () => health.open() },
     { label: 'Sensitive topics (politics, religion…)…', enabled: consented, click: () => topics.open() },
     { label: 'Ideas & problems (tell Shanon)…', enabled: consented, click: () => feedback.open() },
@@ -409,6 +412,11 @@ async function withdraw() {
     detail: 'Collection and any recording stop on this computer, anything not yet sent (including recordings) is deleted, and the family on this computer is ended. You can consent again later from the tray icon.',
   });
   if (response !== 1) return;
+  // Tell the server first: clearing local data also removes this computer's key.
+  if (!(await proof.withdraw())) {
+    await dialog.showMessageBox({ type: 'warning', title: 'Withdraw consent', message: 'Brantvale could not be told right now.',
+      detail: 'Collection is stopping on this computer. Please also email hello@brantvale.com so our record shows you withdrew.' });
+  }
   recording.withdraw();
   void family.end();
   stopCollecting(null);

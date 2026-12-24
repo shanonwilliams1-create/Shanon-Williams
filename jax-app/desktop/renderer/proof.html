@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Permission</title>
+<style>
+body{margin:0;padding:24px;font:18px/1.55 'Segoe UI',sans-serif;background:#fff;color:#111}
+h1{font-size:30px;margin:0 0 12px}h2{font-size:21px;margin:26px 0 6px}
+.notice{border:3px solid #111;border-radius:12px;padding:18px;font-size:21px;white-space:pre-wrap}
+.no{border-color:#b00020;color:#b00020}
+button{font:inherit;font-weight:600;padding:12px 18px;border-radius:10px;border:0;background:#1d4ed8;color:#fff;cursor:pointer;margin-top:14px}
+li{margin:2px 0}.small{font-size:15px;color:#555;word-break:break-all}
+</style>
+</head>
+<body>
+<h1>Do you really have a yes?</h1>
+<div id="out">Checking…</div>
+<script>
+const out = document.getElementById('out');
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const when = (d) => (d ? new Date(d).toLocaleString() : 'not recorded');
+const list = (title, lines) => { const ul = el('ul'); lines.forEach((l) => ul.append(el('li', l))); out.append(el('h2', title), lines.length ? ul : el('p', 'Nothing yet.')); };
+window.jaxProof.get().then((p) => {
+  out.textContent = '';
+  if (p.error) return out.append(el('div', 'Could not check: ' + p.error, 'notice no'));
+  if (!p.allowed) out.append(el('div', 'No yes is on file for this computer. Brantvale cannot show permission. Open "What this collects…" and agree again, or contact Brantvale.', 'notice no'));
+  else {
+    out.append(el('div', p.notice, 'notice'));
+    const text = p.notice + '\n\nAgreed: ' + when(p.consent.agreedAt) + ' (agreement ' + p.consent.version + ')\nCheck our yes: ' + p.checkUrl;
+    const b = el('button', 'Copy this to send to a company');
+    b.onclick = () => { window.jaxProof.copy(text); b.textContent = 'Copied ✓'; };
+    out.append(b, el('p', 'Check our yes: ' + p.checkUrl, 'small'));
+  }
+  const c = p.consent;
+  if (c) {
+    list('The consent', ['Agreed: ' + when(c.agreedAt), 'Saved by Brantvale: ' + when(c.receivedAt), 'Agreement version: ' + c.version,
+      ...(c.withdrawnAt ? ['Withdrawn: ' + when(c.withdrawnAt)] : [])]);
+    list('Each part that was read', c.parts.map((s) => s.title + ' — ' + (s.listened ? 'read out loud' : s.seconds + ' seconds')));
+  }
+  list('What Brantvale holds from this computer', p.received.map((r) => r.what + ': ' + r.count));
+  list('Chain of custody: who touched it', p.log.map((x) => when(x.at) + ' — ' + x.who + ' — ' + x.did + ' ' + x.what + ' (' + x.records + ')'));
+  out.append(el('p', 'This is our proof. It cannot stop or talk to another company by itself. Send it to them.', 'small'));
+});
+</script>
+</body>
+</html>

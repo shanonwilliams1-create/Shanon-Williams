@@ -124,6 +124,17 @@ export type Workup = {
   counts: { events: number; answered: number; skipped: number; photos: number; clips: number; held: number; highValue: number; lowValue: number; samples: number; trips: number; healthEntries: number; medicines: number };
 };
 export const fetchWorkup = () => call<Workup>('GET', '/me/workup');
+// Permission and chain of custody for this device.
+export type Proof = {
+  allowed: boolean; code: string | null; notice: string | null;
+  consent: null | { version: string; kind: string; agreedAt: string; receivedAt: string; withdrawnAt: string | null;
+    parts: { title: string; seconds: number; listened: boolean }[] };
+  received: { what: string; count: number }[];
+  log: { at: string; who: string; did: string; what: string; records: number }[];
+};
+export const fetchProof = () => call<Proof>('GET', '/me/proof');
+export const proofUrl = (code: string) => `${API_BASE}/permission/${code}`;
+export const sendWithdraw = () => call<{ ok: boolean }>('POST', '/consent-withdraw');
 // My medicines (Health topic on). Fields are all plain text; started is YYYY-MM-DD or ''.
 export type MedFields = { name: string; dose: string; how: string; often: string; why: string; started: string; notes: string;
   pharmacy: string; filled: string; quantity: string; refills: string; prescriber: string };

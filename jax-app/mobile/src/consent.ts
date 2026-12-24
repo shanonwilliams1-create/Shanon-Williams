@@ -3,7 +3,7 @@ import { resetCollectionState, setConsent } from './storage';
 import { registerBackgroundCollection, unregisterBackgroundCollection } from './backgroundTask';
 import { clearStudyPrefs } from './prefs';
 import { clearSamplesAndMedia } from './samples';
-import { queueConsentRecord } from './study';
+import { queueConsentRecord, sendWithdraw } from './study';
 
 export { hasActiveConsent } from './storage';
 
@@ -15,10 +15,14 @@ export async function grantConsent(record: unknown): Promise<void> {
 }
 
 // Withdrawal stops collection and deletes anything not yet sent.
-export async function withdrawConsent(): Promise<void> {
+// Returns false when the server could not be told (so the app can say so).
+export async function withdrawConsent(): Promise<boolean> {
+  // Tell the server first, while this device still has its key.
+  const told = await sendWithdraw().then(() => true).catch(() => false);
   await setConsent({ granted: false, version: CONSENT_VERSION, updatedAt: Date.now() });
   await unregisterBackgroundCollection();
   await resetCollectionState();
   await clearStudyPrefs();
   await clearSamplesAndMedia();
+  return told;
 }

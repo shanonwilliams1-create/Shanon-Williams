@@ -49,6 +49,7 @@ import { SleepScreen } from './src/screens/SleepScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { AboutMeScreen } from './src/screens/AboutMeScreen';
 import { WorkupScreen } from './src/screens/WorkupScreen';
+import { ProofScreen } from './src/screens/ProofScreen';
 import { FeedbackScreen } from './src/screens/FeedbackScreen';
 import { GalleryScreen } from './src/screens/GalleryScreen';
 import { allOn, onDataTypeChange } from './src/prefs';
@@ -140,7 +141,7 @@ async function checkForUpdate(): Promise<{ build: number; url: string } | null> 
   }
 }
 
-const SCREENS: Screen[] = ['home', 'live', 'question', 'sensitive', 'sale', 'record', 'camera', 'sleep', 'profile', 'gallery', 'consent', 'health', 'me', 'feedback', 'workup'];
+const SCREENS: Screen[] = ['home', 'live', 'question', 'sensitive', 'sale', 'record', 'camera', 'sleep', 'profile', 'gallery', 'consent', 'health', 'me', 'feedback', 'workup', 'proof'];
 
 // Every on/off change is sent to the server (logged with a date there), and the
 // Car switch is passed to the native trip recorder.
@@ -189,6 +190,7 @@ export default function App() {
       {screen === 'profile' && <ProfileScreen onBack={home} />}
       {screen === 'me' && <AboutMeScreen onBack={home} />}
       {screen === 'workup' && <WorkupScreen onBack={home} />}
+      {screen === 'proof' && <ProofScreen onBack={home} />}
       {screen === 'feedback' && <FeedbackScreen onBack={home} />}
       {screen === 'gallery' && <GalleryScreen onBack={home} />}
       {screen === 'start' && <StartScreen onOpen={home} />}
@@ -269,7 +271,7 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
   const onWithdraw = () =>
     Alert.alert('Withdraw consent?', 'Collection stops and unsent data on this phone is deleted.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Withdraw', style: 'destructive', onPress: () => run(async () => { await withdrawConsent(); await scheduleQuestionReminders().catch(() => {}); }) },
+      { text: 'Withdraw', style: 'destructive', onPress: () => run(async () => { const told = await withdrawConsent(); await scheduleQuestionReminders().catch(() => {}); if (!told) Alert.alert('Brantvale could not be told', 'Collection stopped on this device. Please also email hello@brantvale.com so our record shows you withdrew.'); }) },
     ]);
 
   const onCollectAndSync = () =>
@@ -431,6 +433,7 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
           {(
             [
               ['workup', 'Your data & value', "What you've put in, how complete you are, and an estimate", null],
+              ['proof', 'Permission & chain of custody', 'Your yes, who touched your data, and proof to send a company', null],
               ['live', 'Live view & pause', 'See what Jax collects and turn things off', null],
               ['me', 'About me', 'How to reach and pay you. Kept private', 'aboutMe'],
               ['profile', 'Your profile', 'Optional questions. Each one raises your data value', 'questions'],

@@ -56,6 +56,7 @@ export async function ensureJaxConsentTable(pool) {
       agreed_at   TIMESTAMPTZ NOT NULL,
       received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE jax_consent_records ADD COLUMN IF NOT EXISTS withdrawn_at TIMESTAMPTZ;
     CREATE INDEX IF NOT EXISTS idx_jax_consent_records_device ON jax_consent_records(device_id);
     CREATE INDEX IF NOT EXISTS idx_jax_consent_records_member ON jax_consent_records(member_id);
   `);

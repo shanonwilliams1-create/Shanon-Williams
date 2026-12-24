@@ -15,6 +15,7 @@
 import { randomUUID } from 'crypto';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { exportFindings } from './jaxAgents.js';
+import { consentedDevices } from './jaxProof.js';
 import { approvedSystem, audit, isHealthMedia, isHealthSample, isHealthTopic, open, seal } from './jaxSecure.js';
 
 const GROUP_RADIUS_M = 60;
@@ -223,8 +224,16 @@ export function registerJaxDataRoutes(app, { getPool, ingestKey, codeMatches }) 
     } else {
       return res.status(400).json({ error: 'kind must be answers, samples, trips, media, groups or agent_findings' });
     }
+    // No yes on file, or a yes that was taken back: that device's data does not leave.
+    const yes = await consentedDevices(pool);
+    const who = o => o.members || [o.deviceId];
+    out = out.filter(o => who(o).every(id => yes.has(id)));
+    // Chain of custody: every device's release is written down under that device.
+    const counts = new Map();
+    for (const o of out) for (const id of who(o)) counts.set(id, (counts.get(id) || 0) + 1);
+    for (const [id, n] of counts) await audit(pool, { actor, action: 'export', dataKind: kind, deviceId: id, records: n });
     await audit(pool, { actor, action: 'export', dataKind: kind, records: out.length, detail: `since ${since.toISOString()}` });
-    res.json({ kind, count: out.length, records: out });
+    res.json({ kind, count: out.length, records: out, consent: Object.fromEntries([...counts.keys()].map(id => [id, yes.get(id)])) });
   }));
 
   setInterval(() => { const p = getPool(); if (p) runGroupMatcher(p).catch(e => console.error('[jax] group matcher', e.message)); }, 5 * 60 * 1000).unref();
