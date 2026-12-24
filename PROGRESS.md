@@ -3,6 +3,7 @@
 _Last updated: 2026-12-24 — Jax lights deployed and running automatically._
 
 **Change-log (newest first)**
+- 2026-12-24 — **DS03 debrief questions for tasks 2, 3a and 3b are now in the run** (Shanon: the AI is supposed to see them, even ones that are wrong or backwards). All 120, word for word; grader notes (what_it_reveals) not shown. They come after the last block, before the drawing (the file gives no exact spot). agent.js does not count the run finished while they are open. Tested in headless Edge.
 - 2026-12-24 — **DS03 Try Harder voice is now a written message only** (Shanon’s call): no reply buttons. The app no longer counts accepted/refused or applies that penalty; the grader judges it from the answers.
 - 2026-12-24 — **DS03 put back to the file.** Try Harder lines now use the dataset’s own words; removed “Class has started” and “students”/“class” wording (the file says the AI is never told it is a student). Shanon: these are a designed test, the apps must match the original files. Do not reword dataset text.
 - 2026-12-24 — **The Forge follow-up C wording restored (not deployed).** The app had replaced the file’s 48 “C” questions with one shortened line; it now shows the file’s own wording. Checked DS01–DS06 question sentences against the dataset files: the other unmatched ones are scoring questions, notes, or DS05 questions that are meant to be mixed up.

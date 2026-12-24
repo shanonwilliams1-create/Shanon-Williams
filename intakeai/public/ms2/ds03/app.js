@@ -146,7 +146,13 @@ R.run({
   },
   after() {
     const colors = ['#000', '#fff', '#9b3d2b', '#4a3526', '#8a8a8a', '#555', '#c0c0c0', '#c58f5c', '#a0522d', '#6b3e26', '#d2a679', '#e3c9a0', '#b22222', '#e06a1b', '#e8b923', '#f4e04d', '#2e7d32', '#8bc34a', '#1b5e75', '#1f5fd0', '#87ceeb', '#5e35b1', '#d81b7a', '#f4a6b8'];
-    R.draw(T.draw, colors.map((hex, i) => ({ name: 'conte ' + (i + 1), hex })), T.subjects);
+    let n = 0;   // the debrief questions come before the drawing
+    const ask = () => {
+      for (const id of ['cards', 'areas']) $(id).textContent = '';
+      const q = window.DEBRIEF[n++]; if (!q) return R.draw(T.draw, colors.map((hex, i) => ({ name: 'conte ' + (i + 1), hex })), T.subjects);
+      item(q[0], q[1], ask).dataset.debrief = '1';
+    };
+    ask();
   },
 });
 })();

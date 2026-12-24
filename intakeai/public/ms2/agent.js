@@ -26,7 +26,7 @@ const TOOLS = [{
 let nextRef = 1, refs = new Map(), seenBlocks = new WeakMap(), voiceSeen = 0;
 const refOf = e => { if (!e.dataset.ref) e.dataset.ref = nextRef++; refs.set(Number(e.dataset.ref), e); return e.dataset.ref; };
 const visible = e => e.checkVisibility ? e.checkVisibility() : e.offsetParent !== null;
-const ended = () => !!document.querySelector('#dl, button.dl');
+const ended = () => !!document.querySelector('#dl, button.dl') && !document.querySelector('[data-debrief]');
 
 function describe(node, out) {
   if (node.nodeType === 3) { const t = node.textContent.trim(); if (t) out.push(t); return; }
