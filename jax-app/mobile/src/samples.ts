@@ -4,6 +4,7 @@
 // them, so nothing is lost if the phone is offline.
 import { getHolds, inHold } from './prefs';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getBig, removeBig, setBig } from './bigStorage';
 import { File } from 'expo-file-system';
 import { API_BASE, INGEST_KEY } from './config';
 import { getDeviceSecret } from './prefs';
@@ -32,7 +33,7 @@ const locked = <T>(fn: () => Promise<T>): Promise<T> => {
   lock = run.catch(() => undefined);
   return run;
 };
-const read = async <T>(k: string): Promise<T[]> => JSON.parse((await AsyncStorage.getItem(k)) ?? '[]');
+const read = async <T>(k: string): Promise<T[]> => JSON.parse((await getBig(k)) ?? '[]');
 
 export const queueSamples = (samples: Sample[]) =>
   samples.length
@@ -41,14 +42,14 @@ export const queueSamples = (samples: Sample[]) =>
         const holds = await getHolds();
         const kept = samples.filter((x) => !inHold(x.at, holds));
         const all = [...(await read<Sample>(KEYS.samples)), ...kept].slice(-MAX_SAMPLES);
-        await AsyncStorage.setItem(KEYS.samples, JSON.stringify(all));
+        await setBig(KEYS.samples, JSON.stringify(all));
       })
     : Promise.resolve();
 
 export const queueMedia = (item: MediaItem) =>
   locked(async () => {
     const all = [...(await read<MediaItem>(KEYS.media)), item];
-    await AsyncStorage.setItem(KEYS.media, JSON.stringify(all));
+    await setBig(KEYS.media, JSON.stringify(all));
   });
 
 export const getQueuedSamples = async (): Promise<Sample[]> => read<Sample>(KEYS.samples);
@@ -88,7 +89,7 @@ export async function syncSamples(): Promise<number> {
     const done = new Set(batch.map((s) => s.id));
     await locked(async () => {
       const rest = (await read<Sample>(KEYS.samples)).filter((s) => !done.has(s.id));
-      await AsyncStorage.setItem(KEYS.samples, JSON.stringify(rest));
+      await setBig(KEYS.samples, JSON.stringify(rest));
     });
     sent += batch.length;
   }
@@ -139,7 +140,7 @@ async function doUploadMedia(): Promise<number> {
 const dropMedia = (id: string) =>
   locked(async () => {
     const rest = (await read<MediaItem>(KEYS.media)).filter((m) => m.id !== id);
-    await AsyncStorage.setItem(KEYS.media, JSON.stringify(rest));
+    await setBig(KEYS.media, JSON.stringify(rest));
   });
 
 // Finished car trips (written by the native trip recorder) go up, then are deleted on the phone.
@@ -188,5 +189,6 @@ export async function clearSamplesAndMedia(): Promise<void> {
       new File(m.uri).delete();
     } catch {}
   }
-  await AsyncStorage.multiRemove([KEYS.samples, KEYS.media]);
+  await removeBig(KEYS.samples);
+  await removeBig(KEYS.media);
 }

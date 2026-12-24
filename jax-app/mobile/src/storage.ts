@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getBig, removeBig, setBig } from './bigStorage';
 import * as Crypto from 'expo-crypto';
 import { CONSENT_VERSION, DEVICE_ID_PREFIX, MAX_QUEUED_EVENTS } from './config';
 import type { BehavioralEvent, ConsentRecord, Participant } from './types';
@@ -95,14 +96,14 @@ export const setCursor = (ms: number) => AsyncStorage.setItem(KEYS.cursor, Strin
 
 // Event queue ---------------------------------------------------------------
 
-export const getQueuedEvents = async () => (await getJson<BehavioralEvent[]>(KEYS.queue)) ?? [];
+export const getQueuedEvents = async (): Promise<BehavioralEvent[]> => JSON.parse((await getBig(KEYS.queue)) ?? '[]');
 
 export function enqueueEvents(events: BehavioralEvent[]): Promise<number> {
   return withQueueLock(async () => {
     const queue = await getQueuedEvents();
     queue.push(...events);
     const trimmed = queue.length > MAX_QUEUED_EVENTS ? queue.slice(-MAX_QUEUED_EVENTS) : queue;
-    await setJson(KEYS.queue, trimmed);
+    await setBig(KEYS.queue, JSON.stringify(trimmed));
     return trimmed.length;
   });
 }
@@ -110,15 +111,12 @@ export function enqueueEvents(events: BehavioralEvent[]): Promise<number> {
 export function removeEvents(ids: Set<string>): Promise<void> {
   return withQueueLock(async () => {
     const queue = await getQueuedEvents();
-    await setJson(
-      KEYS.queue,
-      queue.filter((e) => !ids.has(e.id))
-    );
+    await setBig(KEYS.queue, JSON.stringify(queue.filter((e) => !ids.has(e.id))));
   });
 }
 
 export function clearQueue(): Promise<void> {
-  return withQueueLock(() => AsyncStorage.removeItem(KEYS.queue));
+  return withQueueLock(() => removeBig(KEYS.queue));
 }
 
 // Sync status ---------------------------------------------------------------

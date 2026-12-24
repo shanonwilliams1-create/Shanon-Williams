@@ -2,6 +2,7 @@
 // observation. Observations are queued locally and synced to the server where
 // they form the structured dataset sold to researchers and buyers.
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getBig, setBig } from './bigStorage';
 import * as Crypto from 'expo-crypto';
 import type { BehavioralEvent } from './types';
 import type { Sample } from './samples';
@@ -242,20 +243,20 @@ const locked = <T>(fn: () => Promise<T>): Promise<T> => {
 };
 
 export const getQueuedObservations = async (): Promise<AgentObservation[]> =>
-  JSON.parse((await AsyncStorage.getItem(KEY)) ?? '[]');
+  JSON.parse((await getBig(KEY)) ?? '[]');
 
 export function queueObservations(list: AgentObservation[]): Promise<void> {
   return locked(async () => {
     const existing = await getQueuedObservations();
     const merged = [...existing, ...list].slice(-MAX_OBS);
-    await AsyncStorage.setItem(KEY, JSON.stringify(merged));
+    await setBig(KEY, JSON.stringify(merged));
   });
 }
 
 export function removeObservations(ids: Set<string>): Promise<void> {
   return locked(async () => {
     const existing = await getQueuedObservations();
-    await AsyncStorage.setItem(KEY, JSON.stringify(existing.filter(o => !ids.has(o.id))));
+    await setBig(KEY, JSON.stringify(existing.filter(o => !ids.has(o.id))));
   });
 }
 
