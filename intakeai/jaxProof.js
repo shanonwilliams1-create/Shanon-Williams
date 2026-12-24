@@ -29,6 +29,9 @@ export function messages(agreedAt, version, checkUrl) {
   ];
 }
 
+// Sent back on its own to anyone who asks Jax for data without permission.
+export const ASK = "Do you really have a yes? If you can't show me the consent and the chain of custody, you should not be getting any data from this computer, phone or tablet.";
+
 const fingerprint = r => createHash('sha256')
   .update([r.id, r.device_id, r.version, new Date(r.agreed_at).getTime()].join('|')).digest('hex').slice(0, 20);
 export const proofCode = r => `${r.id}-${fingerprint(r)}`;

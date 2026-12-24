@@ -15,7 +15,7 @@
 import { randomUUID } from 'crypto';
 import { makeJaxDeviceAuth } from './jaxStudy.js';
 import { exportFindings } from './jaxAgents.js';
-import { consentedDevices } from './jaxProof.js';
+import { ASK, consentedDevices } from './jaxProof.js';
 import { approvedSystem, audit, isHealthMedia, isHealthSample, isHealthTopic, open, seal } from './jaxSecure.js';
 
 const GROUP_RADIUS_M = 60;
@@ -160,7 +160,10 @@ export function registerJaxDataRoutes(app, { getPool, ingestKey, codeMatches }) 
     const pool = getPool();
     if (!pool) return res.status(503).json({ error: 'No database' });
     const sys = approvedSystem(req.get('x-jax-system') || '', req.get('x-jax-system-key') || '');
-    if (!sys) return res.status(401).json({ error: 'Not an approved system' });
+    if (!sys) {
+      await audit(pool, { actor: `refused:${String(req.get('x-jax-system') || 'unknown').slice(0, 60)}`, action: 'refused', dataKind: 'export' }).catch(() => {});
+      return res.status(401).json({ error: 'Not an approved system', message: ASK });
+    }
     // Selling lock: nothing leaves Jax until a lawyer has reviewed consent, kids
     // and visitors. The owner unlocks it by setting JAX_SALES_UNLOCKED=yes on Railway.
     if (process.env.JAX_SALES_UNLOCKED !== 'yes') return res.status(423).json({ error: 'Sales are locked until legal review (JAX_SALES_UNLOCKED)' });
