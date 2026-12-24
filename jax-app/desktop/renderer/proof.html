@@ -10,7 +10,7 @@ h1{font-size:30px;margin:0 0 12px}h2{font-size:21px;margin:26px 0 6px}
 .notice{border:3px solid #111;border-radius:12px;padding:18px;font-size:21px;white-space:pre-wrap}
 .no{border-color:#b00020;color:#b00020}
 button{font:inherit;font-weight:600;padding:12px 18px;border-radius:10px;border:0;background:#1d4ed8;color:#fff;cursor:pointer;margin-top:14px}
-li{margin:2px 0}.small{font-size:15px;color:#555;word-break:break-all}
+h3{font-size:18px;margin:14px 0 0}.msg{white-space:pre-wrap}li{margin:2px 0}.small{font-size:15px;color:#555;word-break:break-all}
 </style>
 </head>
 <body>
@@ -27,10 +27,13 @@ window.jaxProof.get().then((p) => {
   if (!p.allowed) out.append(el('div', 'No yes is on file for this computer. Brantvale cannot show permission. Open "What this collects…" and agree again, or contact Brantvale.', 'notice no'));
   else {
     out.append(el('div', p.notice, 'notice'));
-    const text = p.notice + '\n\nAgreed: ' + when(p.consent.agreedAt) + ' (agreement ' + p.consent.version + ')\nCheck our yes: ' + p.checkUrl;
-    const b = el('button', 'Copy this to send to a company');
-    b.onclick = () => { window.jaxProof.copy(text); b.textContent = 'Copied ✓'; };
-    out.append(b, el('p', 'Check our yes: ' + p.checkUrl, 'small'));
+    out.append(el('h2', 'Messages ready to send'));
+    p.messages.forEach((m, i) => {
+      const box = el('details'); box.append(el('summary', 'Read it first'), el('p', m.body, 'small msg'));
+      const mail = el('button', 'Email it'); mail.onclick = () => window.jaxProof.email(i);
+      const copy = el('button', 'Copy it'); copy.onclick = () => { window.jaxProof.copy(m.body); copy.textContent = 'Copied ✓'; };
+      out.append(el('h3', m.title), mail, document.createTextNode(' '), copy, box);
+    });
   }
   const c = p.consent;
   if (c) {

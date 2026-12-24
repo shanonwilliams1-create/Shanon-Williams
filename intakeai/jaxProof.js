@@ -17,6 +17,18 @@ export const NOTICE = [
   "If you can't show me the consent and the chain of custody, you should not be getting any data from this computer, phone or tablet.",
 ].join('\n\n');
 
+// Ready to send: one tap, then the owner picks who gets it.
+export function messages(agreedAt, version, checkUrl) {
+  const proof = `Our yes: given ${new Date(agreedAt).toUTCString()}, agreement ${version}.\nCheck it here: ${checkUrl}`;
+  return [
+    { title: 'Do you really have a yes?', subject: 'Do you really have a yes?', body: `${NOTICE}\n\n${proof}` },
+    { title: 'Show me your consent', subject: 'Show me your consent and chain of custody',
+      body: `You are getting data from a device that is part of Brantvale Jax.\n\nSend me:\n1. The consent: who said yes, to what, and when.\n2. The chain of custody: where the data has gone and who has it now.\n\nIf you can't show both, stop getting data from this device.\n\n${proof}` },
+    { title: 'Second ask: stop now', subject: 'Second request: stop collecting from this device',
+      body: `I asked you to show the consent and chain of custody for data you get from this device. I have not seen them.\n\nStop collecting from this computer, phone or tablet. Delete what you hold from it, and tell me in writing that you did.\n\n${proof}` },
+  ];
+}
+
 const fingerprint = r => createHash('sha256')
   .update([r.id, r.device_id, r.version, new Date(r.agreed_at).getTime()].join('|')).digest('hex').slice(0, 20);
 export const proofCode = r => `${r.id}-${fingerprint(r)}`;
@@ -59,10 +71,13 @@ export function registerJaxProofRoutes(app, { getPool, ingestKey, codeMatches })
     } catch { /* audit table not set up yet */ }
     const allowed = !!r && !r.withdrawn_at;
     const names = titles();
+    const checkUrl = allowed ? `https://${req.get('host')}/api/jax/permission/${proofCode(r)}` : null;
     res.json({
       allowed,
       code: allowed ? proofCode(r) : null,
       notice: allowed ? NOTICE : null,
+      checkUrl,
+      messages: allowed ? messages(r.agreed_at, r.version, checkUrl) : [],
       consent: r ? {
         version: r.version, kind: r.kind, agreedAt: r.agreed_at, receivedAt: r.received_at, withdrawnAt: r.withdrawn_at,
         parts: r.sections.map(s => ({ title: names.get(s.id) || s.id, seconds: s.seconds, listened: s.listened })),

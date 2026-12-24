@@ -126,14 +126,14 @@ export type Workup = {
 export const fetchWorkup = () => call<Workup>('GET', '/me/workup');
 // Permission and chain of custody for this device.
 export type Proof = {
-  allowed: boolean; code: string | null; notice: string | null;
+  allowed: boolean; code: string | null; notice: string | null; checkUrl: string | null;
+  messages: { title: string; subject: string; body: string }[];
   consent: null | { version: string; kind: string; agreedAt: string; receivedAt: string; withdrawnAt: string | null;
     parts: { title: string; seconds: number; listened: boolean }[] };
   received: { what: string; count: number }[];
   log: { at: string; who: string; did: string; what: string; records: number }[];
 };
 export const fetchProof = () => call<Proof>('GET', '/me/proof');
-export const proofUrl = (code: string) => `${API_BASE}/permission/${code}`;
 export const sendWithdraw = () => call<{ ok: boolean }>('POST', '/consent-withdraw');
 // My medicines (Health topic on). Fields are all plain text; started is YYYY-MM-DD or ''.
 export type MedFields = { name: string; dose: string; how: string; often: string; why: string; started: string; notes: string;

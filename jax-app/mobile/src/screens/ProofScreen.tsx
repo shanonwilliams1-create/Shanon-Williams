@@ -2,7 +2,7 @@
 // consent record and chain of custody, with a proof code a company can check.
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Share, Text } from 'react-native';
-import { fetchProof, proofUrl, type Proof } from '../study';
+import { fetchProof, type Proof } from '../study';
 import { Card, Page, colors, s } from '../ui';
 
 const when = (d: string | null) => (d ? new Date(d).toLocaleString() : 'not recorded');
@@ -28,8 +28,7 @@ export function ProofScreen({ onBack }: { onBack: () => void }) {
   if (!p) return <Page title="Permission" onBack={onBack}><ActivityIndicator /></Page>;
 
   const c = p.consent;
-  const url = p.code ? proofUrl(p.code) : '';
-  const send = () => Share.share({ message: `${p.notice}\n\nAgreed: ${when(c!.agreedAt)} (agreement ${c!.version})\nCheck our yes: ${url}` }).catch(() => {});
+  const send = (m: Proof['messages'][number]) => Share.share({ title: m.subject, message: m.body }, { subject: m.subject }).catch(() => {});
 
   return (
     <Page title="Permission" onBack={onBack}>
@@ -37,9 +36,11 @@ export function ProofScreen({ onBack }: { onBack: () => void }) {
         {p.allowed ? (
           <>
             <Text style={[s.body, { fontWeight: '700' }]}>{p.notice}</Text>
-            <Pressable onPress={send} style={{ backgroundColor: '#1d4ed8', borderRadius: 10, padding: 14, marginTop: 12 }}>
-              <Text style={{ color: '#fff', fontWeight: '700', textAlign: 'center', fontSize: 16 }}>Send this to a company</Text>
-            </Pressable>
+            {p.messages.map((m) => (
+              <Pressable key={m.title} onPress={() => send(m)} style={{ backgroundColor: '#1d4ed8', borderRadius: 10, padding: 14, marginTop: 12 }}>
+                <Text style={{ color: '#fff', fontWeight: '700', textAlign: 'center', fontSize: 16 }}>Send: {m.title}</Text>
+              </Pressable>
+            ))}
           </>
         ) : (
           <Text style={[s.body, { color: colors.red }]}>No yes is on file for this device. Brantvale cannot show permission. Give consent again, or contact Brantvale.</Text>

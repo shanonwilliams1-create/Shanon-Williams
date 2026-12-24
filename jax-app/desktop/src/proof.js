@@ -1,13 +1,14 @@
 // "Do you really have a yes?" — this computer's permission notice, consent
 // record and chain of custody, with a proof code another company can check.
 const path = require('path');
-const { BrowserWindow, ipcMain, screen, clipboard } = require('electron');
+const { BrowserWindow, ipcMain, screen, clipboard, shell } = require('electron');
 const { API_BASE } = require('./config');
 const { headers } = require('./media');
 const { bringToFront } = require('./family');
 
 let win = null;
 let hooks = null; // { hasConsent }
+let ready = []; // messages from the last proof loaded
 const mine = (e) => win && e.sender === win.webContents && hooks.hasConsent();
 
 function open() {
@@ -43,10 +44,17 @@ function init(h) {
     try {
       const res = await fetch(`${API_BASE}/me/proof`, { headers: headers() });
       const j = await res.json().catch(() => ({}));
-      return res.ok ? { ...j, checkUrl: j.code ? `${API_BASE}/permission/${j.code}` : null } : { error: j.error || `Server responded ${res.status}` };
+      ready = (res.ok && j.messages) || [];
+      return res.ok ? j : { error: j.error || `Server responded ${res.status}` };
     } catch (err) {
       return { error: err.message };
     }
+  });
+  // Opens the owner's mail program with the message filled in. They choose who
+  // gets it and press Send.
+  ipcMain.on('proof-email', (e, i) => {
+    const m = mine(e) && ready[i];
+    if (m) void shell.openExternal(`mailto:?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`);
   });
   ipcMain.on('proof-copy', (e, text) => { if (mine(e)) clipboard.writeText(String(text).slice(0, 5000)); });
 }
