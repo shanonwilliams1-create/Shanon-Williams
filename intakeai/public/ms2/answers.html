@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saved runs</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:0;padding:16px;max-width:700px}
+button{font:inherit;font-weight:700;padding:12px;width:100%;margin:8px 0;border:0;border-radius:10px}
+section{border:1px solid #444;border-radius:12px;padding:12px;margin:14px 0}
+p{white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<h1>Saved runs</h1>
+<p>Max Series 2 runs saved in this browser. This page only reads them.</p>
+<div id="out"></div>
+<script>
+(function () {
+  var out = document.getElementById('out'), found = 0;
+  function add(tag, text, parent) { var e = document.createElement(tag); e.textContent = text; parent.appendChild(e); return e; }
+  Object.keys(localStorage).filter(function (k) { return /-last-run$/.test(k); }).sort().forEach(function (key) {
+    var run;
+    try { run = JSON.parse(localStorage.getItem(key)); } catch (e) { return; }
+    if (!run) return;
+    found++;
+    var box = add('section', '', out);
+    add('h2', run.title || run.dataset || key, box);
+    add('div', 'Started ' + new Date(run.started_at).toLocaleString(), box);
+    var save = add('button', 'Download this run', box);
+    save.onclick = function () {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(run, null, 2)], { type: 'application/json' }));
+      a.download = key + '.json'; document.body.appendChild(a); a.click(); a.remove();
+    };
+    (run.events || []).forEach(function (ev) {
+      if (ev.event === 'voice' || ev.data === null || ev.data === undefined || ev.data === '') return;
+      var d = typeof ev.data === 'string' ? ev.data : JSON.stringify(ev.data);
+      add('p', ev.at + '  ' + (ev.id || ev.event) + ': ' + d, box);
+    });
+  });
+  if (!found) add('p', 'No saved runs in this browser. Open this page on the same phone or computer, in the same browser, that you used for the run.', out);
+})();
+</script>
+</body>
+</html>
