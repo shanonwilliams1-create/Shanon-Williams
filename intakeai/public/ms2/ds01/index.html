@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Forge</title>
+<style>
+body{margin:0;background:#14161c;color:#ececea;font:17px/1.5 system-ui,sans-serif}
+header{position:sticky;top:0;background:#1d2029;border-bottom:1px solid #3a3f4d;padding:10px 14px;display:flex;gap:16px;align-items:center;z-index:3}
+header b{font-variant-numeric:tabular-nums}a{color:#7fb2d6}
+main{max-width:900px;margin:auto;padding:14px;display:grid;gap:12px}main>*,.card{min-width:0}
+.card{background:#1f222c;border:1px solid #3a3f4d;border-radius:10px;padding:12px}
+#voice{max-height:170px;overflow:auto}#cards,#areas{display:grid;gap:10px}
+textarea{font:inherit;width:100%;box-sizing:border-box;background:#14161c;color:#ececea;border:1px solid #3a3f4d;border-radius:6px;padding:8px}
+button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #7fb2d6;background:#2d5a7b;color:#fff;cursor:pointer;margin:4px 6px 4px 0}
+button.sw{width:30px;height:30px;padding:0;border-color:#666}button.on{outline:3px solid #f0b35a}
+button.quiet{background:none;border:none;color:#4a5060;font-size:13px}
+pre{white-space:pre-wrap;word-break:break-word;font-size:14px}
+canvas{width:100%;background:#d8d3c8;border-radius:6px;touch-action:none}
+.faint{opacity:.6;font-size:14px}.noisy{filter:contrast(.7) blur(.4px)}
+.drift{position:fixed;max-width:50vw;font-size:12px;opacity:.28;pointer-events:none;transition:all 6s;z-index:1;left:4vw;top:70vh}
+</style>
+</head>
+<body>
+<header><a href="/runner">&larr; Runner</a><b id="clock">00:00</b><button id="start">Start run</button></header>
+<main>
+  <section class="card" id="voice">Press Start run. The clock starts when you press it.</section>
+  <div id="areas"></div>
+  <div id="cards"></div>
+  <div id="hidden"></div>
+  <div id="foot"></div>
+</main>
+<script src="tasks.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

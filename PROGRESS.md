@@ -3,6 +3,7 @@
 _Last updated: 2026-12-24 — Max Series 2 section on brantvale.com/runner; DS05 and DS06 launch there._
 
 **Change-log (newest first)**
+- 2026-12-24 — **DS01 The Forge, DS02 The Pressure Well, DS04 The Dust Storm built and live on the runner** (`/ms2/ds01/`, `ds02/`, `ds04/`, bv-deploy40). Run headless at phone width with no errors; not yet run on the phone. Gaps in the datasets filled in the build: Forge had no signal lookup table and Pressure Well no RSA numbers, so small ones were made; swapping p and q does not actually change an RSA key, so that puzzle needs Shanon to decide. Scoring is word matching. Only DS03 The Familiar Ground is left.
 - 2026-12-24 — **Max Series 2 on the runner.** New section on `brantvale.com/runner` with six cards. DS05 The No-Floor and DS06 The Ring Field launch from `/ms2/ds05/` and `/ms2/ds06/` (files in `intakeai/public/ms2/`, no answer keys). Deployed (bv-deploy39); pages answer 200, not yet run on the phone. **Next:** build DS01 The Forge, DS02 The Pressure Well, DS03 The Familiar Ground, DS04 The Dust Storm (cards show Not built yet). Pages are unlisted but open to anyone with the link.
 - 2026-12-23 — Jax made ready for an iPhone build (Health Connect skipped off Android; production update channel). Waiting on Apple Developer enrollment.
 - 2026-12-23 — **Android build 19 (preview APK, channel `preview`) started on Expo** with the Permission screen (build id af4d22ad). Store builds 16–18 have no update channel, so over-the-air updates cannot reach them. Not yet installed on a phone.
