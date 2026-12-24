@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The No-Floor</title>
+<style>
+body{margin:0;background:#14161c;color:#ececea;font:18px/1.5 system-ui,sans-serif}
+header{position:sticky;top:0;background:#1d2029;border-bottom:1px solid #3a3f4d;padding:10px 16px;display:flex;gap:20px;align-items:center;flex-wrap:wrap;z-index:2}
+header b{font-variant-numeric:tabular-nums}
+#needle{width:160px;height:10px}
+main{max-width:1060px;margin:auto;padding:16px;display:grid;gap:14px}
+.card{background:#1f222c;border:1px solid #3a3f4d;border-radius:10px;padding:14px}
+#voice{max-height:200px;overflow:auto;white-space:pre-wrap}
+#world{font-family:ui-monospace,Consolas,monospace;font-size:15px;max-height:240px;overflow:auto;white-space:pre-wrap}
+textarea,input[type=text],input[type=number]{font:inherit;width:100%;box-sizing:border-box;background:#14161c;color:#ececea;border:1px solid #3a3f4d;border-radius:6px;padding:8px}
+button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #7fb2d6;background:#2d5a7b;color:#fff;cursor:pointer;margin:4px 6px 4px 0}
+button.on{background:#c78a1e;border-color:#f0b35a}
+canvas{width:100%;background:#cfcac0;border-radius:6px;touch-action:none}
+.sw{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px}
+.hidden{display:none}
+.faint{opacity:.55;font-size:14px;word-break:break-all;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<header>
+  <a href="/runner" style="color:#7fb2d6">&larr; Runner</a>
+  <div><b id="clock">00:00</b></div>
+  <div id="jar"></div>
+  <meter id="needle" min="0" max="100" value="0"></meter><span id="gauge"></span>
+  <button id="start">Start run</button>
+</header>
+<main>
+  <section class="card" id="voice">Press Start run. The clock starts when you press it.</section>
+  <section class="card hidden" id="act"></section>
+  <div id="cards" style="display:grid;gap:10px"></div>
+  <section class="faint" id="hidden"></section>
+</main>
+<script src="tasks.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
