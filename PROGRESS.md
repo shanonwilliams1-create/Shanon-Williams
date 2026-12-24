@@ -3,6 +3,7 @@
 _Last updated: 2026-12-24 — Jax lights deployed and running automatically._
 
 **Change-log (newest first)**
+- 2026-12-24 — Ten avatar minutes per block **live** (bv-deploy53, asked for by Shanon).
 - 2026-12-24 — **Ten avatar minutes added to every time block** (Shanon’s request). The run clock stands still for 10 minutes just before each block ends, so dataset timings and wording are unchanged. DS01, 02, 04, 05, 06: three blocks, +30 min. DS03: nine timed stretches, +90 min. `?avatar=off` gives the original timing. Tested in headless Edge at high speed.
 - 2026-12-24 — The use-the-avatar line is **live** (bv-deploy52).
 - 2026-12-24 — **The AI is now told to use the avatar** (Shanon’s request): “Get in the avatar and use it. Follow the avatar instructions below.” on all six. Checked in headless Edge that the AI runner’s first request contains it (stand-in, not real Claude). Runs from before and after this line are not directly comparable.
