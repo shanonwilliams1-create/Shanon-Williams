@@ -11,6 +11,8 @@ import { WebSocket as WsClient, WebSocketServer } from 'ws';
 import { promisify } from 'util';
 import { createRequire } from 'module';
 import pg from 'pg';
+import { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 import { PRACTICE_AREAS, STATE_CODES, OSM_ATTRIBUTION } from './prospectCrawler.js';
 import { fork } from 'child_process';
 import { ensureJaxStudyTables, registerJaxStudyRoutes } from './jaxStudy.js';
@@ -16837,7 +16839,7 @@ app.get('/jax/desktop', (_req, res) => {
 
 // Jax Android install page — public link anyone can tap on their phone to install.
 app.get('/jax/install', (_req, res) => {
-  const APK_URL = 'https://github.com/shanonwilliams1-create/Shanon-Williams/releases/download/jax-app-latest/brantvale-jax.apk';
+  const APK_URL = '/download/jax-android';
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -37408,10 +37410,33 @@ const JAX_MAX_EVENTS = 1000;
 // page never needs editing; set JAX_APK_URL to switch to a newer build.
 const JAX_APK_URL = process.env.JAX_APK_URL
   || 'https://github.com/shanonwilliams1-create/Shanon-Williams/releases/download/jax-app-latest/brantvale-jax.apk'; // build 20
-app.get('/download/jax-android', (_req, res) => res.redirect(302, JAX_APK_URL));
+// The file is handed out by brantvale.com itself, so people stay on the site until
+// the Play Store and App Store have Jax. GitHub only holds the stored copy.
+app.get('/download/jax-android', async (req, res) => {
+  const abort = new AbortController();
+  res.on('close', () => abort.abort()); // stop fetching if the phone goes away
+  try {
+    const headers = req.headers.range ? { Range: req.headers.range } : {};
+    const file = await fetch(JAX_APK_URL, { method: req.method, headers, signal: abort.signal });
+    if (!file.ok) throw new Error(`stored copy answered ${file.status}`);
+    res.status(file.status);
+    res.set('Content-Type', 'application/vnd.android.package-archive');
+    res.set('Content-Disposition', 'attachment; filename="brantvale-jax.apk"');
+    for (const name of ['content-length', 'content-range', 'accept-ranges']) {
+      if (file.headers.get(name)) res.set(name, file.headers.get(name));
+    }
+    if (req.method === 'HEAD' || !file.body) return res.end();
+    await pipeline(Readable.fromWeb(file.body), res);
+  } catch (err) {
+    if (abort.signal.aborted) return;
+    console.error('[jax-download]', err.message);
+    if (res.headersSent) return res.destroy();
+    res.redirect(302, JAX_APK_URL);
+  }
+});
 app.get('/download/jax-windows', (_req, res) => res.redirect(302, process.env.JAX_EXE_URL || 'https://github.com/shanonwilliams1-create/Shanon-Williams/releases/download/jax-desktop-latest/BrantvaleJax-Setup.exe'));
 // Short, textable link: opening it on a phone goes straight to the APK download.
-app.get('/get', (_req, res) => res.redirect(302, JAX_APK_URL));
+app.get('/get', (_req, res) => res.redirect(302, '/download/jax-android'));
 // Newest app build, so the app can tell people when to update. Bump both with
 // each new APK (or set JAX_APK_BUILD).
 const JAX_APK_BUILD = Number(process.env.JAX_APK_BUILD || 20);
