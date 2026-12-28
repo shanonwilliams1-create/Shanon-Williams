@@ -5,7 +5,7 @@ export const CONSENT_TEXT = {
   "maxWaitSeconds": 10,
   "note": {
     "id": "note",
-    "tick": "I read Shanon's note about how data collection works and why she built Jax.",
+    "tick": "I read Shanon's note about how data collection works and why he built Jax.",
     "title": "A note from Shanon",
     "label": "This is me talking. It's my opinion only, and it's not part of the agreement.",
     "body": [
@@ -34,6 +34,11 @@ export const CONSENT_TEXT = {
         "phone": [
           "Always, once you say yes: when your screen turns on and off, when your phone locks and unlocks, and which apps you open and for how long. Only the app's name, never what you type or what's on the screen.",
           "Only if you turn them on, one at a time: your location and steps, sound or video recordings you start yourself, sleep sounds at night, your watch's heart rate and sleep, your drives, and photos or videos you choose to share.",
+          "Short questions now and then. You can always skip."
+        ],
+        "iphone": [
+          "On an iPhone or iPad, Jax does not see which apps you open and does not watch your screen. Apple does not allow that.",
+          "Only if you turn them on, one at a time: your location and how much your phone is moving, sound or video recordings you start yourself, sleep sounds at night, and photos or videos you choose to share.",
           "Short questions now and then. You can always skip."
         ],
         "computer": [

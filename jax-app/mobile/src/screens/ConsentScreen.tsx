@@ -3,7 +3,7 @@
 // at a slow pace, or until "Read it to me" finishes. Each part needs its tick.
 // At the end the person agrees; the record goes to the server as proof.
 import { useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Platform, Text, View } from 'react-native';
 import * as Speech from 'expo-speech';
 import { CONSENT_TEXT } from '../consentText';
 import { Button, Card, Checkbox, Page, colors, s } from '../ui';
@@ -14,7 +14,7 @@ export type ConsentReadRecord = { version: string; agreed: true; agreedAt: numbe
 type Part = { id: string; title: string; label?: string; tick: string; body: readonly string[] };
 const PARTS: Part[] = [
   { id: CONSENT_TEXT.note.id, title: CONSENT_TEXT.note.title, label: CONSENT_TEXT.note.label, tick: CONSENT_TEXT.note.tick, body: CONSENT_TEXT.note.body },
-  ...CONSENT_TEXT.sections.map((sec) => ({ id: sec.id, title: sec.title, tick: sec.tick, body: Array.isArray(sec.body) ? (sec.body as readonly string[]) : (sec.body as { phone: readonly string[] }).phone })),
+  ...CONSENT_TEXT.sections.map((sec) => ({ id: sec.id, title: sec.title, tick: sec.tick, body: Array.isArray(sec.body) ? (sec.body as readonly string[]) : (sec.body as { phone: readonly string[]; iphone: readonly string[] })[Platform.OS === 'ios' ? 'iphone' : 'phone'] })),
 ];
 const pace = (body: readonly string[]) =>
   Math.min(CONSENT_TEXT.maxWaitSeconds, Math.max(4, Math.round((body.join(' ').split(/\s+/).filter(Boolean).length / CONSENT_TEXT.readingWordsPerMinute) * 60)));

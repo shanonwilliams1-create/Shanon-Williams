@@ -33,6 +33,7 @@ import { ensureJaxContactTable, registerJaxContactRoutes } from './jaxContact.js
 import { ensureJaxFeedbackTable, registerJaxFeedbackRoutes } from './jaxFeedback.js';
 import { ensureJaxKnoxTable, registerJaxKnoxRoutes } from './jaxKnox.js';
 import { ensureJaxMobileObsTables, registerJaxMobileObsRoutes } from './jaxMobileObs.js';
+import { ensureJaxReferralTables, registerJaxReferralRoutes } from './jaxReferral.js';
 import { JAX_AGENT_DASHBOARD_HTML } from './jaxAgentDashboard.js';
 const require = createRequire(import.meta.url);
 const nodemailer = require('nodemailer');
@@ -37406,15 +37407,15 @@ const JAX_MAX_EVENTS = 1000;
 // Android APK download for the /jax page. Points at the current build so the
 // page never needs editing; set JAX_APK_URL to switch to a newer build.
 const JAX_APK_URL = process.env.JAX_APK_URL
-  || 'https://expo.dev/artifacts/eas/HxmdCF18l574XCw-PZsDhn_sXZIOiMfo30Fmhs_DE4g.apk'; // build 9
+  || 'https://github.com/shanonwilliams1-create/Shanon-Williams/releases/download/jax-app-latest/brantvale-jax.apk'; // build 20
 app.get('/download/jax-android', (_req, res) => res.redirect(302, JAX_APK_URL));
 app.get('/download/jax-windows', (_req, res) => res.redirect(302, process.env.JAX_EXE_URL || 'https://github.com/shanonwilliams1-create/Shanon-Williams/releases/download/jax-desktop-latest/BrantvaleJax-Setup.exe'));
 // Short, textable link: opening it on a phone goes straight to the APK download.
 app.get('/get', (_req, res) => res.redirect(302, JAX_APK_URL));
 // Newest app build, so the app can tell people when to update. Bump both with
 // each new APK (or set JAX_APK_BUILD).
-const JAX_APK_BUILD = Number(process.env.JAX_APK_BUILD || 9);
-app.get('/api/jax/app-latest', (_req, res) => res.json({ build: JAX_APK_BUILD, url: 'https://intakeai-production.up.railway.app/download/jax-android' }));
+const JAX_APK_BUILD = Number(process.env.JAX_APK_BUILD || 20);
+app.get('/api/jax/app-latest', (_req, res) => res.json({ build: JAX_APK_BUILD, url: 'https://www.brantvale.com/download/jax-android' }));
 
 async function ensureJaxTables() {
   if (!dbPool) return;
@@ -37542,6 +37543,7 @@ registerJaxObserverRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_ING
 startJaxObserver(() => dbPool);
 startJaxManager(() => dbPool, { notify: (subject, body) => { try { if (emailConfigured() && NOTIFY_EMAIL) sendNotification(NOTIFY_EMAIL, subject, body).catch(() => {}); } catch {} } });
 registerJaxAgentRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
+registerJaxReferralRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches, adminKey: () => process.env.JAX_ADMIN_KEY || '' });
 registerJaxKnoxRoutes(app, { getPool: () => dbPool, adminKey: () => process.env.JAX_ADMIN_KEY || '', codeMatches });
 registerJaxMobileObsRoutes(app, { getPool: () => dbPool, ingestKey: () => JAX_INGEST_KEY, codeMatches });
 
@@ -38683,6 +38685,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureJaxAgentTables(dbPool))
     .then(() => ensureIngestCheckTable(dbPool))
     .then(() => ensureJaxKnoxTable(dbPool))
+    .then(() => ensureJaxReferralTables(dbPool))
     .then(() => ensureJaxMobileObsTables(dbPool))
     .then(() => ensureUploadDedupTable())
     .then(() => ensureReadingGroupTables())

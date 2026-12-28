@@ -1,7 +1,7 @@
 // Live view: what Jax is collecting right now, with an on/off switch per data
 // type. Optional types are off until turned on here, one by one, on this device.
 import { useCallback, useEffect, useState } from 'react';
-import { Switch, Text, View } from 'react-native';
+import { Platform, Switch, Text, View } from 'react-native';
 import type { Screen } from '../nudges';
 import { DATA_TYPES, getPaused, getRecent, getRemindersOn, isOn, setOn, setRemindersOn, type DataType, type RecentEvent } from '../prefs';
 import { pendingCounts } from '../samples';
@@ -96,12 +96,12 @@ export function LiveScreen({ onBack, onOpen }: { onBack: () => void; onOpen: (s:
       <Card>
         <Text style={s.label}>Waiting to send</Text>
         <Text style={s.body}>
-          {pending.samples} sensor/wearable reading{pending.samples === 1 ? '' : 's'} · {pending.media} recording
+          {pending.samples} {Platform.OS === 'ios' ? 'sensor' : 'sensor/wearable'} reading{pending.samples === 1 ? '' : 's'} · {pending.media} recording
           {pending.media === 1 ? '' : 's'}/photo{pending.media === 1 ? '' : 's'}
         </Text>
       </Card>
 
-      <Card>
+      {Platform.OS !== 'ios' && <Card>
         <Text style={s.label}>Recently collected</Text>
         {recent.length === 0 ? (
           <Text style={s.muted}>Nothing yet. Tap Collect & sync now on the home screen.</Text>
@@ -113,7 +113,7 @@ export function LiveScreen({ onBack, onOpen }: { onBack: () => void; onOpen: (s:
             </Text>
           ))
         )}
-      </Card>
+      </Card>}
     </Page>
   );
 }

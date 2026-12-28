@@ -42,7 +42,7 @@ export type TopicId = (typeof TOPICS)[number]['id'];
 const DATA_NAMES: Record<string, string> = { route: 'Driving routes', precise_location: 'Precise location' };
 export const topicName = (id: string) => TOPICS.find((t) => t.id === id)?.name ?? DATA_NAMES[id] ?? id;
 
-async function call<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
+export async function call<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
   if (!API_BASE) throw new Error('EXPO_PUBLIC_API_URL is not set');
   const [{ id }, secret] = await Promise.all([getParticipant(), getDeviceSecret()]);
   const res = await fetch(`${API_BASE}${path}`, {

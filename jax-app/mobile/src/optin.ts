@@ -1,7 +1,7 @@
 // Turning on an optional data type: explain what it collects, ask for the
 // Android permissions it needs, then switch it on. Used by the Live view and
 // by the Record buttons on the home screen.
-import { Alert, PermissionsAndroid } from 'react-native';
+import { Alert, PermissionsAndroid, Platform } from 'react-native';
 import { requestRecordingPermissionsAsync } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import { DATA_TYPES, isOn, setOn, type DataType, isHeld } from './prefs';
@@ -10,7 +10,10 @@ import { openWearableSettings, requestWearablePermissions } from './wearable';
 
 // What each optional type collects, shown before it's turned on.
 export const CONSENT: Partial<Record<DataType, string>> = {
-  sensors: 'Jax will record your location, your step count and how much your phone is moving, about every 15 minutes, in the background.',
+  sensors:
+    Platform.OS === 'ios'
+      ? 'Jax will record your location and how much your phone is moving from time to time, when iPhone allows it.'
+      : 'Jax will record your location, your step count and how much your phone is moving, about every 15 minutes, in the background.',
   microphone: 'You can make sound recordings in Jax. Jax only records when you tap Start. AI removes other people\'s voices and any child before anything is used.',
   camera: 'You can take photos and short videos in Jax. Jax only uses the camera when you tap a button. AI removes anything with a child in it before it is used.',
   wearable: 'Jax will read heart rate, steps and sleep from your watch or fitness band through Health Connect. Connecting a wearable makes your data more complete and increases your payout.',
@@ -88,7 +91,7 @@ export function enableWithConsent(t: DataType): Promise<boolean> {
       } else if (t !== 'wearable') { // Wearable already showed its own, clearer message
         Alert.alert(
           'Permission not given',
-          `${name} needs that permission. If you said no before, open your phone's Settings > Apps > Brantvale Jax > Permissions and allow it there.`
+          `${name} needs that permission. If you said no before, open your phone's ${Platform.OS === 'ios' ? 'Settings > Brantvale Jax' : 'Settings > Apps > Brantvale Jax > Permissions'} and allow it there.`
         );
         resolve(false);
       }

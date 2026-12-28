@@ -1,7 +1,7 @@
 // The first thing you see when you open Jax: Pause, Stop, or go into the app.
 // While paused or stopped, nothing is collected (see holds in prefs.ts).
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { currentHold, endHold, startHold, type Hold } from '../prefs';
 import { colors } from '../ui';
@@ -18,7 +18,7 @@ function Big({ label, sub, color, onPress }: { label: string; sub?: string; colo
   );
 }
 
-export function StartScreen({ onOpen }: { onOpen: () => void }) {
+export function StartScreen({ onOpen, onInvite }: { onOpen: () => void; onInvite: () => void }) {
   const [hold, setHold] = useState<Hold | null | undefined>(undefined);
   const refresh = () => void currentHold().then(setHold);
   useEffect(() => {
@@ -40,7 +40,7 @@ export function StartScreen({ onOpen }: { onOpen: () => void }) {
     ]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg, padding: 22, paddingTop: 70, gap: 18 }}>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 22, paddingTop: 70, paddingBottom: 40, gap: 18 }}>
       <StatusBar style="dark" />
       <Text style={{ fontSize: 28, fontWeight: '800', color: colors.text, textAlign: 'center' }}>Brantvale Jax</Text>
       {hold === undefined ? null : hold ? (
@@ -60,6 +60,7 @@ export function StartScreen({ onOpen }: { onOpen: () => void }) {
         </>
       )}
       <Big label="Open Jax" sub="Questions, family, health, settings" color={colors.blue} onPress={onOpen} />
-    </View>
+      <Big label="Get $10 per friend" sub="Share your link. Paid when data sells." color={colors.green} onPress={onInvite} />
+    </ScrollView>
   );
 }

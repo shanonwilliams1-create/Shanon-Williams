@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
+import { Platform } from 'react-native';
 import type { UsageEventType } from '../modules/usage-stats';
 
 // Every kind of data Jax can collect. Only some exist in the app today; the
@@ -7,10 +8,10 @@ import type { UsageEventType } from '../modules/usage-stats';
 // on this device.
 export type DataType = 'standard' | 'questions' | 'sensors' | 'microphone' | 'camera' | 'wearable' | 'sleep_sounds' | 'car' | 'groups' | 'gallery';
 
-export const DATA_TYPES: { type: DataType; name: string; desc: string; optIn: boolean }[] = [
+const ALL_DATA_TYPES: { type: DataType; name: string; desc: string; optIn: boolean }[] = [
   { type: 'standard', name: 'Standard data', desc: 'Screen on/off, lock/unlock and which apps you use', optIn: false },
   { type: 'questions', name: 'Pop-up questions', desc: 'Short questions at random times. You can always skip.', optIn: false },
-  { type: 'sensors', name: 'Sensors', desc: 'Motion, steps and location, about every 15 minutes', optIn: true },
+  { type: 'sensors', name: 'Sensors', desc: Platform.OS === 'ios' ? 'Motion and location, when iPhone allows it' : 'Motion, steps and location, about every 15 minutes', optIn: true },
   { type: 'microphone', name: 'Microphone', desc: 'Sound recordings you start yourself', optIn: true },
   { type: 'camera', name: 'Camera', desc: 'Photos and short videos you take in Jax', optIn: true },
   { type: 'wearable', name: 'Wearable', desc: 'Heart rate, sleep and steps from your watch or band (through Health Connect)', optIn: true },
@@ -19,6 +20,11 @@ export const DATA_TYPES: { type: DataType; name: string; desc: string; optIn: bo
   { type: 'groups', name: 'Group sessions', desc: 'Tags time spent near other Jax users as a group session', optIn: true },
   { type: 'gallery', name: 'Share photos & videos', desc: 'Share photos and videos you choose from your gallery', optIn: true },
 ];
+
+// Apple does not let apps see screen or app use, and this app has no car
+// recorder or Health Connect there, so iPhone and iPad do not offer those.
+export const DATA_TYPES =
+  Platform.OS === 'ios' ? ALL_DATA_TYPES.filter((d) => !['standard', 'car', 'wearable'].includes(d.type)) : ALL_DATA_TYPES;
 
 const KEYS = {
   secret: 'bvjax:deviceSecret',
@@ -90,7 +96,7 @@ export async function getPaused(): Promise<Partial<Record<DataType, number>>> {
   const st = await getState();
   return Object.fromEntries(Object.entries(st).filter(([, v]) => typeof v === 'number')) as Partial<Record<DataType, number>>;
 }
-const optIn = (t: DataType) => DATA_TYPES.find((d) => d.type === t)?.optIn ?? true;
+const optIn = (t: DataType) => ALL_DATA_TYPES.find((d) => d.type === t)?.optIn ?? true;
 export async function isOn(t: DataType): Promise<boolean> {
   const v = (await getState())[t];
   return v === 'on' || (v === undefined && !optIn(t));

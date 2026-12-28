@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { hasUsageAccess, isUsageStatsAvailable, queryEvents } from '../modules/usage-stats';
 import { CONSENT_VERSION, INITIAL_LOOKBACK_MS } from './config';
 import { getConsent, getCursor, getParticipant, enqueueEvents, setCursor } from './storage';
@@ -18,6 +19,9 @@ export async function collectEvents(): Promise<CollectResult> {
   const consent = await getConsent();
   if (!consent?.granted || consent.version !== CONSENT_VERSION) {
     return { status: 'skipped', reason: 'No active consent' };
+  }
+  if (Platform.OS === 'ios') {
+    return { status: 'skipped', reason: 'Checked for new data.' };
   }
   if (!isUsageStatsAvailable) {
     return { status: 'skipped', reason: 'Native module unavailable (use an Android dev build, not Expo Go)' };

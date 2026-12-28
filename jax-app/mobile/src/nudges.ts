@@ -24,7 +24,7 @@ import { hasActiveConsent } from './storage';
 import { isDriving } from '../modules/usage-stats';
 import { fetchQuestionSettings, fetchQuestions, healthCheckin, sendPendingConsentRecord, fetchSaleRequests, topicName, type QuestionSettings } from './study';
 
-export type Screen = 'home' | 'live' | 'question' | 'sensitive' | 'sale' | 'record' | 'camera' | 'sleep' | 'profile' | 'gallery' | 'consent' | 'health' | 'start' | 'me' | 'feedback' | 'workup' | 'proof';
+export type Screen = 'home' | 'live' | 'question' | 'sensitive' | 'sale' | 'record' | 'camera' | 'sleep' | 'profile' | 'gallery' | 'consent' | 'health' | 'start' | 'me' | 'feedback' | 'workup' | 'proof' | 'referral';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({

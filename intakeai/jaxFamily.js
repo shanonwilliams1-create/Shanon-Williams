@@ -20,7 +20,7 @@ import { CONSENT_VERSION, checkConsentRecord, ensureJaxConsentTable, saveConsent
 export const FAMILY_CONSENT_VERSION = CONSENT_VERSION;
 // Referral bonus per person who joins through a family's invite link (planned:
 // shown as planned until payouts exist). JAX_REFERRAL_BONUS_CENTS changes it.
-export const REFERRAL_BONUS_CENTS = () => Number(process.env.JAX_REFERRAL_BONUS_CENTS) || 2000;
+export const REFERRAL_BONUS_CENTS = () => Number(process.env.JAX_REFERRAL_BONUS_CENTS) || 1000;
 const INVITE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_MEMBERS = 8;
@@ -101,6 +101,8 @@ export async function ensureJaxFamilyTables(pool) {
         bonus_status   TEXT NOT NULL DEFAULT 'planned',
         created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      ALTER TABLE jax_referrals ADD COLUMN IF NOT EXISTS sold_at TIMESTAMPTZ;
+      ALTER TABLE jax_referrals ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ;
     `);
   } catch (e) {
     console.error('[jax] family table setup failed:', e.message);

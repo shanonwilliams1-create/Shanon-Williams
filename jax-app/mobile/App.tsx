@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -50,6 +51,8 @@ import { ProfileScreen } from './src/screens/ProfileScreen';
 import { AboutMeScreen } from './src/screens/AboutMeScreen';
 import { WorkupScreen } from './src/screens/WorkupScreen';
 import { ProofScreen } from './src/screens/ProofScreen';
+import { ReferralScreen } from './src/screens/ReferralScreen';
+import { claimSavedFriendCode, codeFromLink, saveFriendCode } from './src/referral';
 import { FeedbackScreen } from './src/screens/FeedbackScreen';
 import { GalleryScreen } from './src/screens/GalleryScreen';
 import { allOn, onDataTypeChange } from './src/prefs';
@@ -130,7 +133,8 @@ const fmt = (ms: number) => new Date(ms).toLocaleString();
 // Asks the server for the newest app build; returns it if this phone is behind.
 async function checkForUpdate(): Promise<{ build: number; url: string } | null> {
   try {
-    if (!API_BASE) return null;
+    // The download is an Android APK; iPhones update through TestFlight.
+    if (!API_BASE || Platform.OS !== 'android') return null;
     const res = await fetch(`${API_BASE}/app-latest`);
     if (!res.ok) return null;
     const latest = (await res.json()) as { build: number; url: string };
@@ -141,7 +145,7 @@ async function checkForUpdate(): Promise<{ build: number; url: string } | null> 
   }
 }
 
-const SCREENS: Screen[] = ['home', 'live', 'question', 'sensitive', 'sale', 'record', 'camera', 'sleep', 'profile', 'gallery', 'consent', 'health', 'me', 'feedback', 'workup', 'proof'];
+const SCREENS: Screen[] = ['home', 'live', 'question', 'sensitive', 'sale', 'record', 'camera', 'sleep', 'profile', 'gallery', 'consent', 'health', 'me', 'feedback', 'workup', 'proof', 'referral'];
 
 // Every on/off change is sent to the server (logged with a date there), and the
 // Car switch is passed to the native trip recorder.
@@ -166,6 +170,19 @@ export default function App() {
     void hasActiveConsent().then((on) => {
       if (on) setScreen((cur) => (cur === 'home' ? 'start' : cur));
     });
+  }, []);
+
+  // A friend's link (brantvalejax://ref/CODE): keep the code, and use it now if we've said yes.
+  useEffect(() => {
+    const take = async (url: string | null | undefined) => {
+      const code = codeFromLink(url);
+      if (!code) return;
+      await saveFriendCode(code);
+      if (await hasActiveConsent()) setScreen('referral');
+    };
+    void Linking.getInitialURL().then(take);
+    const sub = Linking.addEventListener('url', (e) => void take(e.url));
+    return () => sub.remove();
   }, []);
 
   // Tapping a Jax notification opens its screen (also when it launched the app).
@@ -193,7 +210,8 @@ export default function App() {
       {screen === 'proof' && <ProofScreen onBack={home} />}
       {screen === 'feedback' && <FeedbackScreen onBack={home} />}
       {screen === 'gallery' && <GalleryScreen onBack={home} />}
-      {screen === 'start' && <StartScreen onOpen={home} />}
+      {screen === 'start' && <StartScreen onOpen={home} onInvite={() => setScreen('referral')} />}
+      {screen === 'referral' && <ReferralScreen onBack={home} onPayInfo={() => setScreen('me')} />}
       {screen === 'health' && <HealthScreen onBack={home} />}
       {screen === 'question' && <QuestionScreen onDone={home} />}
       {screen === 'consent' && (
@@ -204,6 +222,7 @@ export default function App() {
               await grantConsent(record);
               await setupNotifications();
               await scheduleQuestionReminders().catch(() => {});
+              await claimSavedFriendCode().catch(() => {});
               home();
             } catch (err) {
               Alert.alert('Error', String(err));
@@ -239,6 +258,7 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
           await registerBackgroundCollection();
           await setupNotifications();
           await syncAllSettings();
+          await claimSavedFriendCode().catch(() => {});
           await scheduleQuestionReminders().catch(() => {});
         }
       } catch (err) {
@@ -300,6 +320,12 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <StatusBar style="dark" />
       <Text style={styles.brand}>Brantvale Jax</Text>
+      <Pressable style={[styles.card, { backgroundColor: '#1a7f37', borderColor: '#1a7f37' }]} onPress={() => onOpen(snap.consentActive ? 'referral' : 'consent')}>
+        <Text style={{ color: '#fff', fontSize: 30, fontWeight: '800' }}>Get $10 per friend</Text>
+        <Text style={{ color: '#dcfce7', fontSize: 17 }}>
+          {snap.consentActive ? 'Tap to share your link. Paid when data sells.' : 'Say yes to Jax, then share your link. Paid when data sells.'}
+        </Text>
+      </Pressable>
       {snap.update && (
         <Pressable style={[styles.card, { backgroundColor: '#fef3c7', borderColor: '#f59e0b' }]} onPress={() => Linking.openURL(snap.update!.url)}>
           <Text style={[styles.status, { color: '#92400e' }]}>A new version of Jax is ready</Text>
@@ -378,8 +404,8 @@ function Home({ onOpen }: { onOpen: (s: Screen) => void }) {
       {snap.consentActive && (
         <View style={styles.card}>
           <Text style={styles.label}>Collection</Text>
-          <Line k="Usage access" v={!isUsageStatsAvailable ? 'Unavailable in this build' : snap.usageAccess ? 'Granted' : 'Not granted'} />
-          <Line k="Background task" v={snap.backgroundRegistered ? 'Scheduled (~15 min)' : 'Not scheduled'} />
+          {Platform.OS === 'android' && <Line k="Usage access" v={!isUsageStatsAvailable ? 'Unavailable in this build' : snap.usageAccess ? 'Granted' : 'Not granted'} />}
+          <Line k="Background task" v={snap.backgroundRegistered ? Platform.OS === 'ios' ? 'On' : 'Scheduled (~15 min)' : Platform.OS === 'ios' ? 'Off' : 'Not scheduled'} />
           <Line k="Events waiting to send" v={String(snap.queued)} />
           <Line
             k="Last sync"

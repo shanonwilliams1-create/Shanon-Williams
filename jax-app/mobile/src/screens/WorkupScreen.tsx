@@ -2,7 +2,7 @@
 // are, and an ESTIMATED value. The value is a guess, not money earned — nothing
 // has sold yet. Worked up fresh from the server each time this opens.
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Text, View } from 'react-native';
 import { fetchWorkup, type Workup } from '../study';
 import { Card, Page, colors, s } from '../ui';
 
@@ -50,7 +50,7 @@ export function WorkupScreen({ onBack }: { onBack: () => void }) {
 
       <Card>
         <Text style={[s.body, { fontWeight: '700', marginBottom: 6 }]}>What you&rsquo;ve put in</Text>
-        {rows.map(([label, n]) => (
+        {rows.filter(([label]) => Platform.OS !== 'ios' || !['Drives', 'Usage events'].includes(label)).map(([label, n]) => (
           <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 }}>
             <Text style={s.body}>{label}</Text>
             <Text style={[s.body, { fontWeight: '700' }]}>{n}</Text>
